@@ -140,7 +140,7 @@ export function bundleStorageExists(source: {
   return assetBundleOf(source).exists();
 }
 
-/** Forget what the adapters read of their keyrings and vaults. The CLI calls it per command and Desktop per request: a store changes between them. */
+/** Forget what the adapters read of their keyrings and vaults. Desktop calls it per request: a store changes between them. (A CLI process runs one command.) */
 export function clearAdapterCaches(): void {
   clearRegistryCaches();
 }

@@ -45,10 +45,7 @@ import {
 } from "../../core/write-source";
 import { resolveSourceEntries, type SearchSource, sourceAtPath } from "../../indexer/search/search-source";
 import { storeSecretResolver } from "../../sources/snapshot-fetchers/secret-seam";
-import {
-  fetchWebsiteMarkdownSnapshot,
-  shouldAllowPrivateWebsiteUrlForTests,
-} from "../../sources/snapshot-fetchers/website-ingest";
+import { shouldAllowPrivateWebsiteUrlForTests } from "../../sources/website-url";
 import { writeSupersededEdge } from "../improve/memory/memory-belief";
 
 const MAX_CAPTURED_ASSET_SLUG_LENGTH = 64;
@@ -149,6 +146,7 @@ export async function readKnowledgeInput(
   options?: { stashDir?: string; allowPrivateHosts?: boolean },
 ): Promise<{ content: string; preferredName?: string }> {
   if (!isHttpUrl(source)) return readKnowledgeContent(source);
+  const { fetchWebsiteMarkdownSnapshot } = await import("../../sources/snapshot-fetchers/website-ingest");
   const snapshot = await fetchWebsiteMarkdownSnapshot(source, {
     stashDir: options?.stashDir,
     resolveSecret: storeSecretResolver.resolveSecret,

@@ -16,7 +16,6 @@
  * shares one `--bundle <bundle>` axis.
  */
 
-import { type ParsedArgs, parseArgs } from "citty";
 import { parsePositiveIntFlag, parseTimeoutFlags } from "../../cli/parse-args";
 import { executeTask, TASK_BUNDLE_ARG, TASK_RUN_SCHEMA, taskInputReaders } from "../../cli/run/task";
 import { RETIRED_ENGINE_ARG, SELECTION_ARGS, selectionFromArgs } from "../../cli/selection";
@@ -121,20 +120,6 @@ export const tasksRunCommand = defineJsonCommand({
   ...TASK_RUN_SCHEMA,
   run: ({ args, rawArgs }) => executeTask(args, rawArgs),
 });
-
-/**
- * Whether the tokens after `task` are `run <id> …`. Such a run reads the config itself, so that a scheduled one records
- * its failure to start; undeclared input flags (`--scope all`) do not change the answer.
- */
-export function namesTaskToRun(taskArgs: readonly string[]): boolean {
-  if (taskArgs[0] !== "run") return false;
-  try {
-    const parsed: ParsedArgs<typeof TASK_RUN_SCHEMA.args> = parseArgs(taskArgs.slice(1), TASK_RUN_SCHEMA.args);
-    return typeof parsed.id === "string" && parsed.id.length > 0;
-  } catch {
-    return false;
-  }
-}
 
 const tasksEnableCommand = defineJsonCommand({
   meta: { name: "enable", description: "Enable a task in this host's scheduler configuration and sync it" },

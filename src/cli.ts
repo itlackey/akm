@@ -45,97 +45,50 @@ installCrashHandlers();
 
 import fs from "node:fs";
 import { stripVTControlCharacters } from "node:util";
-import { type ArgsDef, type CommandDef, type ParsedArgs, renderUsage, runCommand } from "citty";
-import { type CommandTraits, commandsOnPath, defineCommand, HELP_SECTIONS, withTraits } from "./cli/command-traits";
-import { installCrashHandlers } from "./cli/crash-handlers";
-import { warnDeprecatedUse } from "./cli/deprecations";
-import {
-  type CittyArgsDefinitionForScan,
-  cittyComparableName,
-  findCittyTopLevelCommandIndex,
-  resolveHelpMigrateVersionArg,
-} from "./cli/invocation";
+import { type ArgsDef, type CommandDef, parseArgs, renderUsage, runCommand } from "citty";
 import {
   defineGroupCommand,
   EXIT_CODES,
   emitJsonError,
-  failResult,
   GLOBAL_OUTPUT_ARGS,
-  output,
   runWithJsonErrors,
   withoutHelpHiddenArgs,
-} from "./cli/shared";
+} from "./cli/command";
+import {
+  commandsOnPath,
+  defineCommand,
+  HELP_SECTIONS,
+  loadSubCommand,
+  loadSubCommands,
+  subCommandOf,
+  subCommandsOf,
+} from "./cli/command-traits";
+import { installCrashHandlers } from "./cli/crash-handlers";
+import { warnDeprecatedUse } from "./cli/deprecations";
+import {
+  type CittyArgsDefinitionForScan,
+  findCittyTopLevelCommandIndex,
+  resolveHelpMigrateVersionArg,
+} from "./cli/invocation";
+import { isUnresolvedScheduledRun, runPassthroughFrom, setRunTarget } from "./cli/run-target";
 import {
   assertKnownFlags,
   assertNoStrayPositionals,
   consumeConfigFileFlag,
   type FlagScanCommand,
-  scanRoot,
 } from "./cli/unknown-flags";
 import { startUsage, type UsageCommand, usageCaptureOff } from "./cli/usage";
-import { reportUsageIfDue } from "./cli/usage-report";
-import { agentCommand, lintCommand } from "./commands/agent/contribute-cli";
-import { backupsCommand } from "./commands/backups-cli";
-import { commandCommand } from "./commands/command/command-cli";
-import { generateBashCompletions, installBashCompletions } from "./commands/completions";
-import { configCommand } from "./commands/config-cli";
-import { doctorExplainCommand, doctorSchedulerCommand } from "./commands/doctor-cli";
-import { envCommand } from "./commands/env/env-cli";
-import { secretCommand } from "./commands/env/secret-cli";
-import { feedbackCommand } from "./commands/feedback-cli";
-import { akmHealth } from "./commands/health";
-import { doctorMetricsCommand } from "./commands/metrics/usage-cli";
-import { akmTasksDoctor } from "./commands/tasks/tasks";
-import { clearAdapterCaches } from "./core/assets/gate";
-import { embedPendingWrites } from "./core/assets/type";
-import { closestMatch } from "./core/closest-match";
-import {
-  createParsedInvocation,
-  getParsedInvocation,
-  type ParsedInvocation,
-  parseAllFlagValues,
-  setParsedInvocation,
-} from "./core/invocation";
-import { isTerminal, stdout } from "./core/stdio";
-import "./commands/health/renderers";
-import "./commands/metrics/md-report";
 import { DOCTOR_ALIASES } from "./commands/doctor-aliases";
-import { execCommand } from "./commands/exec-cli";
-import type { WindowSpec } from "./commands/health/types";
-import { parseWindowSpec } from "./commands/health/windows";
-import { doctorPromptCommand, improveCommand } from "./commands/improve/improve-cli";
-import { judgeCommand } from "./commands/judge-cli";
-import { migrateCommand } from "./commands/migrate-cli";
-import { modelsCommand } from "./commands/models-cli";
-import { doctorLogCommand } from "./commands/observability-cli";
-import { proposalCommand } from "./commands/proposal/proposal-cli";
-import { rememberCommand } from "./commands/read/remember-cli";
-import { rulesCommand } from "./commands/read/rules-cli";
-import { curateCommand, searchCommand, showCommand } from "./commands/read/search-cli";
-import { registryCommand } from "./commands/registry-cli";
-import {
-  isUnresolvedScheduledRun,
-  resolveRunTarget,
-  runAssetCommand,
-  runPassthroughFrom,
-  runRefIndex,
-  setRunTarget,
-} from "./commands/run-cli";
-import { bundleCommand } from "./commands/sources/bundle-cli";
-import { renderMigrationHelp } from "./commands/sources/migration-help";
-import { cloneCommand, syncCommand, upgradeCommand } from "./commands/sources/sources-cli";
-import { importKnowledgeCommand, indexCommand, infoCommand } from "./commands/sources/stash-cli";
-import { namesTaskToRun, taskCommand } from "./commands/tasks/tasks-cli";
-import { workflowCommand } from "./commands/workflow-cli";
-import { DEFAULT_CONFIG, loadConfig } from "./core/config/config";
+import { closestMatch } from "./core/closest-match";
+import type { AkmConfig } from "./core/config/config";
 import { UsageError, type UsageErrorCode } from "./core/errors";
+import { createParsedInvocation, type ParsedInvocation, setParsedInvocation } from "./core/invocation";
 import { getConfigPath } from "./core/paths";
-import { DURATION_UNITS, parseDuration } from "./core/time";
+import { hasPendingEmbeddings } from "./core/pending-embeddings";
+import { isTerminal, stdout } from "./core/stdio";
 import { plainize, shouldDecorate } from "./core/tty";
-import { info, isQuiet, setQuiet, setVerbose, warn, warnOnce } from "./core/warn";
-import { installLlmUsagePersistenceIfAbsent } from "./llm/usage-persist";
-import { EMBEDDED_HINTS, EMBEDDED_HINTS_FULL } from "./output/cli-hints";
-import { getOutputMode, initOutputMode, parseDetailLevel } from "./output/context";
+import { info, setQuiet, setVerbose, warn } from "./core/warn";
+import { initOutputMode } from "./output/context";
 import { consumeSchedulerContextArg } from "./tasks/scheduler-invocation";
 import { pkgVersion } from "./version";
 
@@ -150,470 +103,12 @@ export function applyEarlyStderrFlags(invocation: ParsedInvocation): void {
 }
 
 /**
- * Stderr-only human-friendly hint after a non-interactive `setup` invocation.
- * Default --format is `json`, so a CI or piped consumer sees only the JSON on
- * stdout. But an interactive user running `akm setup --yes` would otherwise
- * see only the JSON blob with no obvious next step. When stderr is a TTY and
- * the JSON went to stdout, print a short summary to stderr telling the user
- * (a) where the stash landed, (b) what runs where, and (c) what to run next.
- *
- * Silent when: stderr is not a TTY (CI, pipes), --format=text/yaml (the user
- * already gets readable output), --quiet, or the result is missing fields.
- */
-function printSetupTtyHint(result: {
-  bundleDir?: string;
-  configPath?: string;
-  runs?: { modelCalls: string; agentWork: string; embeddings: string };
-}): void {
-  if (!isTerminal(2)) return;
-  const mode = getOutputMode();
-  if (mode.format !== "json" && mode.format !== "jsonl") return;
-  if (isQuiet()) return;
-  if (!result?.bundleDir) return;
-  const runs = result.runs
-    ? `  Model calls:  ${result.runs.modelCalls}\n  Agent work:   ${result.runs.agentWork}\n  Embeddings:   ${result.runs.embeddings}\n`
-    : "";
-  console.error(
-    plainize(
-      `\n✓ Bundle created at ${result.bundleDir}\n${runs}` +
-        '  Next: `akm bundle add <source>`, `akm index`, `akm search "<query>"`, `akm hints`',
-    ),
-  );
-}
-/**
  * Module Naming:
  * - sources/*           : Asset operations (search, show, add, clone)
  * - sources/providers/* : Runtime data source providers (filesystem, git, website, npm)
  * - registry/*          : Discovery from remote registries (npm, GitHub)
  * - installed-stashes   : Unified source operations (list, remove, update)
  */
-
-const setupCommand = defineCommand({
-  help: { section: "SYSTEM", order: 10 },
-  bypassConfig: true,
-  positionalFlag: "--dir",
-  meta: {
-    name: "setup",
-    description:
-      "Interactive configuration wizard. Enables agent programs (Claude Code, Codex, OpenCode, ...), sets up a model connection and embeddings, and picks bundle sources and registries. Flags answer individual questions; --yes takes the detected default for the rest, for scripting.",
-  },
-  args: {
-    // `setup` is a raw `defineCommand` (not `defineJsonCommand`), so it does
-    // not get `GLOBAL_OUTPUT_ARGS` for free. Three of its four run branches
-    // call `output()`; spreading this in is a `--help` visibility fix.
-    ...GLOBAL_OUTPUT_ARGS,
-    endpoint: {
-      type: "string",
-      description: "OpenAI-compatible endpoint to add or update as a connection, e.g. http://localhost:11434/v1",
-    },
-    "api-key-env": {
-      type: "string",
-      description: "Environment variable holding the connection's API key (never passed on the command line)",
-    },
-    name: {
-      type: "string",
-      description: "Name for a further connection (with --endpoint); the first connection is named default",
-    },
-    harness: {
-      type: "string",
-      description: "Agent programs to enable, comma-separated (claude,codex,opencode,...); the first is the default",
-    },
-    embedding: {
-      type: "string",
-      description: "Embeddings: a model the connection serves, `local`, or `off`",
-    },
-    "embedding-endpoint": {
-      type: "string",
-      description: "Another endpoint that serves the --embedding model",
-    },
-    "embedding-api-key-env": {
-      type: "string",
-      description: "Name of the environment variable holding the embedding endpoint's API key",
-    },
-    from: {
-      type: "string",
-      description: "Config file (JSON or YAML) to bootstrap from",
-    },
-    yes: {
-      type: "boolean",
-      default: false,
-      description: "Take the detected default for every unanswered question; no prompts",
-    },
-    dir: {
-      type: "string",
-      description: "Bundle directory path (overrides defaultBundle in config)",
-    },
-    learning: {
-      type: "string",
-      description:
-        "on|off: turn background learning on or off on this host, for all bundles. Writes improve.enabled and nothing else; alone it needs no --yes",
-    },
-    // Declared as the POSITIVE name with `default: true` so citty's native
-    // `--no-<name>` negation (it strips a leading `--no-` from ANY token and
-    // negates the remainder BEFORE consulting the declared-args table) does
-    // the work, matching the `sync --push/--no-push` pattern. A flag
-    // DECLARED as `no-init` can never be negated: `--no-init` parses as
-    // "negate `init`", a name nothing declared, leaving the real key at its
-    // default forever.
-    init: {
-      type: "boolean",
-      default: true,
-      description: "Scaffold the bundle directory (--no-init skips it)",
-    },
-    // There is no `--probe`: probing is the default, so only the opt-out is declared. citty parses `--no-probe`
-    // as the negation of `probe` whether or not `probe` is declared, so the value is `args.probe === false`;
-    // declaring `no-probe` is what puts the flag in `--help` and keeps the unknown-flag check from refusing it.
-    "no-probe": {
-      type: "boolean",
-      description: "Offline run: contact and download nothing",
-    },
-  },
-  async run({ args }) {
-    await runWithJsonErrors(async () => {
-      const noInit = !args.init;
-      const noProbe = (args as { probe?: boolean }).probe === false;
-      const { hasSetupFlags, parseSetupFlags } = await import("./setup/setup-flags");
-      const flags = parseSetupFlags({
-        endpoint: args.endpoint,
-        apiKeyEnv: args["api-key-env"],
-        name: args.name,
-        harness: args.harness,
-        embedding: args.embedding,
-        embeddingEndpoint: args["embedding-endpoint"],
-        embeddingApiKeyEnv: args["embedding-api-key-env"],
-      });
-      if (args.learning !== undefined) {
-        // Alone it is one step: it writes the one switch and nothing else.
-        if (args.learning !== "on" && args.learning !== "off")
-          throw new UsageError("--learning takes `on` or `off`.", "INVALID_FLAG_VALUE");
-        if (hasSetupFlags(flags) || args.from || args.dir)
-          throw new UsageError(
-            "--learning runs on its own; do not combine it with --endpoint, --harness, --dir or the other answer flags.",
-            "INVALID_FLAG_VALUE",
-          );
-        for (const [given, flag] of [
-          [args.yes, "--yes"],
-          [noProbe, "--no-probe"],
-          [noInit, "--no-init"],
-        ] as const)
-          if (given) warnOnce(`setup-learning:${flag}`, `[setup] ${flag} is ignored with --learning.`);
-        const { setLearning } = await import("./setup/learning");
-        output("setup", { learning: setLearning(args.learning === "on") });
-        return;
-      }
-      if (args.from) {
-        if (hasSetupFlags(flags) && !args.yes) {
-          throw new UsageError(
-            "--from takes --endpoint, --harness and the other answer flags only with --yes.",
-            "INVALID_FLAG_VALUE",
-          );
-        }
-        // File-based bootstrap. `loadSetupConfigFromFile` expands a leading
-        // `~`, resolves relative paths against cwd, picks the YAML or JSON
-        // parser based on the file extension, and surfaces any
-        // read/parse/shape errors as ConfigError("INVALID_CONFIG_FILE").
-        // `runSetupFromConfig` is fully non-interactive; with `--yes` it also
-        // fills defaults for keys the file leaves missing.
-        const { loadSetupConfigFromFile, runSetupFromConfig } = await import("./setup/setup");
-        const loaded = await loadSetupConfigFromFile(args.from);
-        const result = await runSetupFromConfig({
-          configJson: loaded.configJson,
-          dir: args.dir,
-          noInit,
-          noProbe,
-          flags,
-          applyDefaults: args.yes,
-        });
-        output("setup", result);
-        printSetupTtyHint(result);
-      } else if (args.yes) {
-        // Defaults mode — no prompts
-        const { runSetupWithDefaults } = await import("./setup/setup");
-        const result = await runSetupWithDefaults({ dir: args.dir, noInit, noProbe, flags });
-        output("setup", result);
-        printSetupTtyHint(result);
-      } else {
-        // Interactive wizard. Guard the TTY first: the wizard's prompts read
-        // from stdin, so a piped/redirected/CI invocation would render the
-        // first prompt and then block forever instead of failing — and `akm
-        // setup` is the first command users automate.
-        if (!isTerminal(0)) {
-          throw new UsageError(
-            "Interactive setup requires a TTY. Pass --yes to take the detected defaults (flags such as --endpoint answer questions), or --from <file> to configure from a file.",
-            "NON_INTERACTIVE_REQUIRES_YES",
-          );
-        }
-        const { runSetupWizard } = await import("./setup/setup");
-        await runSetupWizard({ dir: args.dir, noInit, noProbe, flags });
-      }
-    });
-  },
-});
-
-const healthArgs = {
-  // `health` is a raw `defineCommand` (not `defineJsonCommand`), so it does
-  // not get `GLOBAL_OUTPUT_ARGS` for free. `--format`/`--detail`/
-  // `--output` parse correctly here regardless (this command has
-  // no positional for a stray value to fall into), so this is purely a
-  // `--help` visibility / consistency measure.
-  ...GLOBAL_OUTPUT_ARGS,
-  since: {
-    type: "string",
-    description: "Rolling window start (ISO timestamp, date, epoch ms, or shorthand like 24h / 7d)",
-  },
-  "group-by": {
-    type: "string",
-    description: "Group rows by: run (one row per improve_runs entry). Omit for the default summary.",
-  },
-  "window-compare": {
-    type: "string",
-    description: "Compare current window vs prior window of the same duration (e.g. 24h, 7d, 30m)",
-  },
-  windows: {
-    type: "string",
-    description: "Comparison window 'name=...,since=ISO,until=ISO' (repeatable, up to 4; not with --window-compare)",
-  },
-  report: {
-    type: "boolean",
-    description: "Fetch the full report dataset (per-run rows, trend deltas, pending proposals)",
-    default: false,
-  },
-  "read-only": {
-    type: "boolean",
-    default: false,
-    description: "Read existing state without creating or migrating it; skip the database write/read probe",
-  },
-  // #914: citty strips any `--no-X` argument and treats it as negating `X`
-  // (see `parseArgs` in citty's dist), regardless of whether an arg literally
-  // named "no-X" is declared — declaring "no-probe" directly would silently
-  // never populate `args["no-probe"]` and the flag would do nothing. Declare
-  // the positive flag instead; `--no-probe` is citty's automatic negation of
-  // it (rendered in `--help` via `negativeDescription`).
-  probe: {
-    type: "boolean",
-    default: true,
-    description: "Probe connections, harnesses, newer releases and the scheduler binary (on by default)",
-    negativeDescription:
-      "Skip the reachability probes, the harness `--version` runs, the update check, the Claude plugin tag lookup, and the scheduler-binary version check (for an offline or air-gapped host).",
-  },
-} satisfies ArgsDef;
-
-const healthCommand = defineCommand({
-  meta: {
-    name: "health",
-    description:
-      "Deprecated, removed in 0.11: use `akm doctor`. Check akm runtime health, artifacts, and improve metrics",
-  },
-  args: healthArgs,
-  async run(context) {
-    await runHealth(context.args, false);
-  },
-});
-
-/** `akm health`, and bare `akm doctor` with the task scheduler checks (`task doctor`) added. */
-async function runHealth(args: ParsedArgs<typeof healthArgs>, scheduler: boolean): Promise<void> {
-  {
-    let resultStatus: "pass" | "warn" | "fail" | undefined;
-    const exitCodeBeforeRun = process.exitCode;
-    await runWithJsonErrors(async () => {
-      // citty only surfaces the last value of a repeated flag, so read --windows
-      // directly from argv to support multi-window comparison.
-      const rawWindows = parseAllFlagValues("--windows");
-      const windows: WindowSpec[] | undefined =
-        rawWindows.length > 0 ? rawWindows.map((raw) => parseWindowSpec(raw)) : undefined;
-      const groupBy = args["group-by"];
-      const report = args.report === true;
-
-      // `--report` is a DATA flag: it selects the richer read (per-run rows +
-      // window-compare deltas + the proposal queue) and nothing about the read
-      // depends on --format. The registered md renderer is a pure
-      // function of the result — a report-shaped result renders as the rich
-      // report, any other shape falls through to the generic rendering.
-      //
-      // The compare window defaults to the report's own `--since` window so the
-      // deltas are like-for-like (e.g. last 7d vs the prior 7d). A fixed 24h
-      // default made a `--since 7d` report compare its 7-day totals against a
-      // 24-hour prior window, producing meaningless deltas.
-      // Comparison-window precedence. An explicit `--window-compare` always
-      // wins. Otherwise `--report` seeds a like-for-like comparison from
-      // `--since`, but only when `--since` is a DURATION: `resolveWindowCompare`
-      // parses durations only, so feeding it an absolute date, ISO timestamp, or
-      // epoch value throws. And explicit `--windows` gets no implicit value at
-      // all — the two are mutually exclusive, so synthesizing one turned a valid
-      // invocation into a usage error.
-      const explicitWindows = windows !== undefined && windows.length > 0;
-      const sinceIsDuration = args.since !== undefined && parseDuration(args.since, DURATION_UNITS) !== null;
-      const implicitCompare = explicitWindows ? undefined : ((sinceIsDuration ? args.since : undefined) ?? "24h");
-      const windowCompare = report ? (args["window-compare"] ?? implicitCompare) : args["window-compare"];
-      const base = await akmHealth({
-        since: args.since,
-        groupBy: report ? "run" : (groupBy as "run" | undefined),
-        windowCompare,
-        windows,
-        probe: args.probe !== false,
-        readOnly: args["read-only"] === true,
-      });
-      const reportCompare =
-        windowCompare ??
-        (explicitWindows
-          ? [...(base.windows ?? [])]
-              .sort((a, b) => new Date(a.since).getTime() - new Date(b.since).getTime())
-              .map((window) => window.name)
-              .join(" → ")
-          : undefined) ??
-        "24h";
-      const schedulerReport = scheduler ? await akmTasksDoctor() : undefined;
-      const schedulerChecks = schedulerReport ? { scheduler: schedulerReport } : {};
-      // A strategy that cannot be resolved is named in the scheduler report, and the status is a warning at least.
-      const status = base.status === "pass" && schedulerReport?.improveStrategy ? ("warn" as const) : base.status;
-      resultStatus = status;
-      // A degraded state-db result has no runs. Keep its native failure instead
-      // of reopening the unavailable database to build the report's extra data.
-      if (report && base.runs !== undefined) {
-        const { resolveStashDir } = await import("./core/common");
-        const { withReadonlyStateDb } = await import("./storage/state-db");
-        const { listProposalsReadOnly } = await import("./commands/proposal/repository");
-        const { computeAcceptRateBySource } = await import("./commands/health/accept-rate");
-        const proposals = withReadonlyStateDb(
-          (db) => {
-            const stash = resolveStashDir();
-            return {
-              pendingProposals: listProposalsReadOnly(stash, { status: "pending" }, { db }).map(
-                ({ ref, source, createdAt }) => ({ ref, source, createdAt }),
-              ),
-              acceptRateBySource: computeAcceptRateBySource(stash, { db }),
-            };
-          },
-          { pendingProposals: [], acceptRateBySource: [] },
-        );
-        output("health", {
-          ...base,
-          status,
-          ...schedulerChecks,
-          report: {
-            window: args.since ?? "24h",
-            compare: reportCompare,
-            comparisonMode: explicitWindows ? "custom" : "duration",
-            ...proposals,
-          },
-        });
-        return;
-      }
-      output("health", { ...base, status, ...schedulerChecks });
-    });
-    // `emitJsonError` (src/cli/shared.ts) does not force-exit on the error
-    // path — it sets `process.exitCode` and returns, so a `--report`
-    // failure thrown AFTER `resultStatus` was already assigned (e.g. the
-    // proposal-queue read above) would otherwise leave `resultStatus`
-    // populated here too. Skip the status-derived exit entirely once
-    // `runWithJsonErrors` has already recorded a classified failure, so it is
-    // never clobbered by a mismatched health status.
-    if (process.exitCode !== exitCodeBeforeRun) return;
-    if (resultStatus === "fail") {
-      failResult("HEALTH_CHECK_FAILED");
-    }
-    // HEALTH_WARN (4): advisories fired but no hard check failed. CI monitors can map 0=pass, 4=warn, 1=fail.
-    if (resultStatus === "warn") {
-      process.exitCode = EXIT_CODES.HEALTH_WARN;
-    }
-  }
-}
-
-const doctorSubCommands = {
-  prompt: doctorPromptCommand,
-  metrics: doctorMetricsCommand,
-  info: infoCommand,
-  log: doctorLogCommand,
-  judge: judgeCommand,
-  scheduler: doctorSchedulerCommand,
-  backups: backupsCommand,
-  explain: doctorExplainCommand,
-};
-const doctorScanArgs = Object.assign({}, healthArgs, ...Object.values(doctorSubCommands).map((cmd) => cmd.args));
-
-const doctorCommand = defineCommand({
-  help: { section: "SYSTEM", order: 40 },
-  ...defineGroupCommand({
-    meta: {
-      name: "doctor",
-      description:
-        "Check runtime health, or inspect metrics, system information, events and model judges. Exits 0 when healthy, 4 on a warning, 1 on a failure",
-    },
-    args: healthArgs,
-    subCommands: doctorSubCommands,
-    async defaultRun(context) {
-      await runHealth(context.args, true);
-    },
-  }),
-  setup({ rawArgs }) {
-    const index = findCittyTopLevelCommandIndex(rawArgs, doctorScanArgs);
-    const subcommand = index >= 0 ? rawArgs[index] : undefined;
-    const ownArgs = getParsedInvocation().ownArgsOf(rawArgs);
-    if (subcommand === undefined) {
-      assertKnownFlags(scanRoot(["doctor"], healthCommand as FlagScanCommand), ["doctor", ...ownArgs]);
-      return;
-    }
-    if (!(subcommand in doctorSubCommands)) return;
-    // Citty discards parent options when dispatching a child. Only global
-    // options work before the child; they are already read from the invocation.
-    try {
-      assertKnownFlags({ args: GLOBAL_OUTPUT_ARGS }, ownArgs.slice(0, index));
-    } catch (error) {
-      if (!(error instanceof UsageError)) throw error;
-      throw new UsageError(
-        `Put options for doctor ${subcommand} after the subcommand.`,
-        "INVALID_FLAG_VALUE",
-        `Use \`akm doctor ${subcommand} <options>\`; health options belong to bare \`akm doctor\`.`,
-      );
-    }
-    let childArgs = ownArgs.slice(index + 1);
-    if (subcommand === "info") {
-      // The root already warned about unknown info flags, except health flags
-      // it treated as inherited. Warn about those once here, without refusing.
-      childArgs = childArgs.filter((token) => {
-        if (!token.startsWith("--")) return false;
-        const name = cittyComparableName(token.slice(2).split("=")[0]!);
-        return Object.entries(healthArgs).some(([key, def]) => {
-          if (key in GLOBAL_OUTPUT_ARGS) return false;
-          const flag = cittyComparableName(key);
-          return name === flag || (def.type === "boolean" && name === cittyComparableName(`no-${key}`));
-        });
-      });
-    }
-    // Validate the child without health's parent flags, so unsupported options
-    // cannot be silently accepted merely because bare doctor declares them.
-    assertKnownFlags(
-      scanRoot(["doctor"], { subCommands: doctorSubCommands } as FlagScanCommand),
-      ["doctor", subcommand, ...childArgs],
-      { untilTarget: true },
-    );
-  },
-});
-
-const hintsCommand = defineCommand({
-  help: { section: "SYSTEM", order: 140 },
-  bypassConfig: true,
-  formatExempt: true,
-  meta: {
-    name: "hints",
-    description:
-      "Print agent instructions on how to use akm — the short guide by default; pass --detail full for the complete one",
-  },
-  args: {
-    detail: {
-      type: "string",
-      description:
-        "Hints detail level (brief|normal|full). `brief` (default) prints the short guide; `normal`/`full` print the complete guide (Deprecated, removed in 0.11).",
-      default: "brief",
-    },
-  },
-  run({ args }) {
-    return runWithJsonErrors(() => {
-      const detail = parseDetailLevel(args.detail as string | undefined) ?? "brief";
-      stdout().write(detail === "brief" ? EMBEDDED_HINTS : EMBEDDED_HINTS_FULL);
-    });
-  },
-});
 
 const completionsCommand = defineCommand({
   help: { section: "SYSTEM", order: 160 },
@@ -641,10 +136,12 @@ const completionsCommand = defineCommand({
     // stays a raw `defineCommand` rather than `defineJsonCommand`, but still
     // needs the same error-classification wrapper other bare `defineCommand`s
     // in this file use, e.g. `help migrate` below).
-    return runWithJsonErrors(() => {
+    return runWithJsonErrors(async () => {
       if (args.shell !== "bash") {
         throw new UsageError(`Unsupported shell: ${args.shell}. Only bash is supported.`);
       }
+      const { generateBashCompletions, installBashCompletions } = await import("./commands/completions");
+      await loadSubCommands(main);
       const script = generateBashCompletions(main);
       if (args.install) {
         const dest = installBashCompletions(script);
@@ -657,40 +154,43 @@ const completionsCommand = defineCommand({
   },
 });
 
+/**
+ * The top-level commands. Each is imported when it is typed ({@link loadInvokedCommand}), so a command loads its own
+ * code and no other's; the command overview and completions, which read them all, import them all.
+ */
 const commands = {
-  setup: setupCommand,
-  index: indexCommand,
-  doctor: doctorCommand,
-  health: withTraits(healthCommand, { help: { section: "SYSTEM", order: 50 }, doctorPath: ["doctor"] }),
+  setup: () => import("./commands/setup-cli").then((m) => m.setupCommand),
+  index: () => import("./commands/sources/stash-cli").then((m) => m.indexCommand),
+  doctor: () => import("./commands/health-cli").then((m) => m.doctorCommand),
   ...DOCTOR_ALIASES,
-  bundle: bundleCommand,
-  upgrade: upgradeCommand,
-  search: searchCommand,
-  curate: curateCommand,
-  show: showCommand,
-  rules: rulesCommand,
-  run: runAssetCommand,
-  exec: execCommand,
-  workflow: workflowCommand,
-  remember: rememberCommand,
-  import: importKnowledgeCommand,
-  sync: syncCommand,
-  clone: cloneCommand,
-  registry: registryCommand,
-  migrate: migrateCommand,
-  config: configCommand,
-  models: modelsCommand,
-  feedback: feedbackCommand,
-  agent: agentCommand,
-  command: commandCommand,
-  lint: lintCommand,
-  improve: improveCommand,
-  proposal: proposalCommand,
+  bundle: () => import("./commands/sources/bundle-cli").then((m) => m.bundleCommand),
+  upgrade: () => import("./commands/sources/sources-cli").then((m) => m.upgradeCommand),
+  search: () => import("./commands/read/search-cli").then((m) => m.searchCommand),
+  curate: () => import("./commands/read/search-cli").then((m) => m.curateCommand),
+  show: () => import("./commands/read/search-cli").then((m) => m.showCommand),
+  rules: () => import("./commands/read/rules-cli").then((m) => m.rulesCommand),
+  run: () => import("./commands/run-cli").then((m) => m.runAssetCommand),
+  exec: () => import("./commands/exec-cli").then((m) => m.execCommand),
+  workflow: () => import("./commands/workflow-cli").then((m) => m.workflowCommand),
+  remember: () => import("./commands/read/remember-cli").then((m) => m.rememberCommand),
+  import: () => import("./commands/sources/stash-cli").then((m) => m.importKnowledgeCommand),
+  sync: () => import("./commands/sources/sources-cli").then((m) => m.syncCommand),
+  clone: () => import("./commands/sources/sources-cli").then((m) => m.cloneCommand),
+  registry: () => import("./commands/registry-cli").then((m) => m.registryCommand),
+  migrate: () => import("./commands/migrate-cli").then((m) => m.migrateCommand),
+  config: () => import("./commands/config-cli").then((m) => m.configCommand),
+  models: () => import("./commands/models-cli").then((m) => m.modelsCommand),
+  feedback: () => import("./commands/feedback-cli").then((m) => m.feedbackCommand),
+  agent: () => import("./commands/agent/contribute-cli").then((m) => m.agentCommand),
+  command: () => import("./commands/command/command-cli").then((m) => m.commandCommand),
+  lint: () => import("./commands/agent/contribute-cli").then((m) => m.lintCommand),
+  improve: () => import("./commands/improve/improve-cli").then((m) => m.improveCommand),
+  proposal: () => import("./commands/proposal/proposal-cli").then((m) => m.proposalCommand),
   completions: completionsCommand,
-  env: envCommand,
-  secret: secretCommand,
-  task: taskCommand,
-  hints: hintsCommand,
+  env: () => import("./commands/env/env-cli").then((m) => m.envCommand),
+  secret: () => import("./commands/env/secret-cli").then((m) => m.secretCommand),
+  task: () => import("./commands/tasks/tasks-cli").then((m) => m.taskCommand),
+  hints: () => import("./commands/hints-cli").then((m) => m.hintsCommand),
 };
 
 /** Help as every akm output is: citty colors it, and the color stays only where akm's one color rule (`shouldDecorate`) allows it. */
@@ -706,11 +206,11 @@ async function showCommandUsage(command: AnyCittyCommand, path: readonly string[
   console.log("Global flags: --format, --detail, --output, -q/--quiet, --verbose (see `akm --help`)");
 }
 
-function commandHelpTopic(name: string, command: AnyCittyCommand): AnyCittyCommand {
+function commandHelpTopic(name: string): AnyCittyCommand {
   return defineCommand({
     meta: { name, description: `Print help for akm ${name}` },
     async run() {
-      await showCommandUsage(command, [name]);
+      await showCommandUsage((await loadSubCommand(main as AnyCittyCommand, name)) as AnyCittyCommand, [name]);
     },
   });
 }
@@ -722,9 +222,9 @@ function commandHelpTopic(name: string, command: AnyCittyCommand): AnyCittyComma
 // prints migration guidance, not `migrate`'s own `--help` usage block. That
 // usage block is still reachable directly via `akm migrate --help`.
 const commandHelpTopics = Object.fromEntries(
-  Object.entries(commands)
-    .filter(([name]) => name !== "migrate")
-    .map(([name, command]) => [name, commandHelpTopic(name, command)]),
+  Object.keys(commands)
+    .filter((name) => name !== "migrate")
+    .map((name) => [name, commandHelpTopic(name)]),
 );
 
 const helpCommand = defineGroupCommand({
@@ -752,7 +252,7 @@ const helpCommand = defineGroupCommand({
         },
       },
       run({ args }) {
-        return runWithJsonErrors(() => {
+        return runWithJsonErrors(async () => {
           const version = resolveHelpMigrateVersionArg(typeof args.version === "string" ? args.version : undefined);
           if (!version?.trim()) {
             throw new UsageError(
@@ -761,6 +261,7 @@ const helpCommand = defineGroupCommand({
               "Pass a version like `0.6.0`, `v0.6.0`, `0.6.0-rc1`, or `latest`.",
             );
           }
+          const { renderMigrationHelp } = await import("./commands/sources/migration-help");
           stdout().write(renderMigrationHelp(version));
         });
       },
@@ -771,7 +272,7 @@ const helpCommand = defineGroupCommand({
   },
 });
 
-// Root `--help` text for the exit-code table. `EXIT_CODES` (src/cli/shared.ts)
+// Root `--help` text for the exit-code table. `EXIT_CODES` (src/cli/command.ts)
 // is the single source of the numbers; this only supplies the prose next to
 // each one, so there is no third, independently-drifting copy of the table
 // (the other copy is errors.ts's doc comment, which documents by reference
@@ -802,17 +303,15 @@ export const main = defineCommand({
       `Exit codes:\n${renderExitCodesHelp()}`,
   },
   args: {
-    // Single-sourced from GLOBAL_OUTPUT_ARGS (src/cli/shared.ts) so root help
+    // Single-sourced from GLOBAL_OUTPUT_ARGS (src/cli/command.ts) so root help
     // and leaf help state identical text. format/detail get their `default`
     // added here only — the description text itself is never redeclared.
     ...GLOBAL_OUTPUT_ARGS,
     format: { ...GLOBAL_OUTPUT_ARGS.format, default: "json" },
     detail: { ...GLOBAL_OUTPUT_ARGS.detail, default: "brief" },
   },
-  subCommands: {
-    ...commands,
-    help: helpCommand,
-  },
+  // No prototype: citty takes any name `in` this for a command, and `akm constructor` is none.
+  subCommands: Object.assign(Object.create(null), commands, { help: helpCommand }),
 });
 
 const MAIN_TOP_LEVEL_ARGS = main.args as ArgsDef;
@@ -825,8 +324,15 @@ const MAIN_TOP_LEVEL_ARGS = main.args as ArgsDef;
  */
 export function isTaskRunWithId(argv: readonly string[]): boolean {
   const args = argv.slice(2);
-  const commandIndex = findCittyTopLevelCommandIndex(args, MAIN_TOP_LEVEL_ARGS);
-  return args[commandIndex] === "task" && namesTaskToRun(args.slice(commandIndex + 1));
+  const taskIndex = findCittyTopLevelCommandIndex(args, MAIN_TOP_LEVEL_ARGS);
+  if (args[taskIndex] !== "task" || args[taskIndex + 1] !== "run") return false;
+  const [, run] = commandsOnPath(main as AnyCittyCommand, ["task", "run"]);
+  try {
+    const { id }: Record<string, unknown> = parseArgs(args.slice(taskIndex + 2), run?.args as ArgsDef);
+    return typeof id === "string" && id.length > 0;
+  } catch {
+    return false;
+  }
 }
 
 /** Recovery/setup surfaces must remain reachable when config.json is invalid. */
@@ -852,14 +358,7 @@ export function shouldBypassConfigStartup(invocation: ParsedInvocation): boolean
  * throws here and the command never runs.
  */
 export function isInfoCommand(invocation: ParsedInvocation): boolean {
-  const args = invocation.ownArgs;
-  const commandIndex = findCittyTopLevelCommandIndex(args, MAIN_TOP_LEVEL_ARGS);
-  const command = commandIndex >= 0 ? args[commandIndex] : undefined;
-  if (command === "info") return true;
-  if (command !== "doctor") return false;
-  const doctorArgs = args.slice(commandIndex + 1);
-  const subcommandIndex = findCittyTopLevelCommandIndex(doctorArgs, doctorCommand.args as ArgsDef);
-  return subcommandIndex >= 0 && doctorArgs[subcommandIndex] === "info";
+  return ["info", "doctor info"].includes(resolveCittyCommandPath(main, invocation.ownArgs).join(" "));
 }
 
 // ── Top-level driver (replaces citty's `runMain`) ───────────────────────────
@@ -886,7 +385,7 @@ export function isInfoCommand(invocation: ParsedInvocation): boolean {
 const HELP_FLAGS = ["--help", "-h"];
 const VERSION_FLAGS = ["--version", "-v"];
 
-// biome-ignore lint/suspicious/noExplicitAny: citty command tree uses dynamic shapes (same precedent as src/commands/completions.ts and defineGroupCommand in src/cli/shared.ts)
+// biome-ignore lint/suspicious/noExplicitAny: citty command tree uses dynamic shapes (same precedent as src/commands/completions.ts and defineGroupCommand in src/cli/command.ts)
 type AnyCittyCommand = CommandDef<any>;
 
 /**
@@ -902,19 +401,6 @@ function isCittyCliError(error: unknown): error is Error {
   return error instanceof Error && error.name === "CLIError";
 }
 
-function findCittySubCommandByName(
-  subCommands: Record<string, AnyCittyCommand>,
-  name: string,
-): AnyCittyCommand | undefined {
-  if (name in subCommands) return subCommands[name];
-  for (const sub of Object.values(subCommands)) {
-    const alias = (sub.meta as { alias?: string | string[] } | undefined)?.alias;
-    const aliases = Array.isArray(alias) ? alias : alias ? [alias] : [];
-    if (aliases.includes(name)) return sub;
-  }
-  return undefined;
-}
-
 /**
  * Re-implementation of citty's own (unexported) `resolveSubCommand`: walks
  * `rawArgs` down the subcommand tree the same way its private
@@ -923,16 +409,7 @@ function findCittySubCommandByName(
  * citty's own `runMain` would have shown.
  */
 function resolveDeepestCittyCommand(cmd: AnyCittyCommand, rawArgs: readonly string[]): AnyCittyCommand {
-  const subCommands = cmd.subCommands as Record<string, AnyCittyCommand> | undefined;
-  if (subCommands && Object.keys(subCommands).length > 0) {
-    const idx = findCittyTopLevelCommandIndex(rawArgs, (cmd.args ?? {}) as CittyArgsDefinitionForScan);
-    const name = idx >= 0 ? rawArgs[idx] : undefined;
-    if (name !== undefined) {
-      const sub = findCittySubCommandByName(subCommands, name);
-      if (sub) return resolveDeepestCittyCommand(sub, rawArgs.slice(idx + 1));
-    }
-  }
-  return cmd;
+  return (commandsOnPath(cmd, resolveCittyCommandPath(cmd, rawArgs)).at(-1) as AnyCittyCommand | undefined) ?? cmd;
 }
 
 function resolveCittyCommandPath(
@@ -940,14 +417,11 @@ function resolveCittyCommandPath(
   rawArgs: readonly string[],
   path: readonly string[] = [],
 ): string[] {
-  const subCommands = cmd.subCommands as Record<string, AnyCittyCommand> | undefined;
-  if (!subCommands || Object.keys(subCommands).length === 0) return [...path];
+  if (!cmd.subCommands) return [...path];
   const index = findCittyTopLevelCommandIndex(rawArgs, (cmd.args ?? {}) as CittyArgsDefinitionForScan);
-  const token = index >= 0 ? rawArgs[index] : undefined;
-  if (token === undefined) return [...path];
-  const sub = findCittySubCommandByName(subCommands, token);
-  if (!sub) return [...path];
-  const name = Object.entries(subCommands).find(([, candidate]) => candidate === sub)?.[0] ?? token;
+  const name = index >= 0 ? rawArgs[index] : undefined;
+  const sub = name === undefined ? undefined : subCommandOf(cmd, name);
+  if (name === undefined || !sub) return [...path];
   return resolveCittyCommandPath(sub, rawArgs.slice(index + 1), [...path, name]);
 }
 
@@ -1007,7 +481,7 @@ function firstSentence(text: string): string {
 }
 
 function topLevelCommandDescription(name: string): string {
-  const sub = (main.subCommands as Record<string, AnyCittyCommand> | undefined)?.[name];
+  const sub = subCommandOf(main as AnyCittyCommand, name);
   return firstSentence((sub?.meta as { description?: string } | undefined)?.description ?? "");
 }
 
@@ -1017,7 +491,7 @@ function formatCommandRows(names: readonly string[]): string {
 }
 
 function renderCommandSections(): string {
-  const listed = Object.entries(main.subCommands as Record<string, CommandTraits>).flatMap(([name, { help }]) =>
+  const listed = subCommandsOf(main as AnyCittyCommand).flatMap(([name, { help }]) =>
     help ? [{ name, ...help }] : [],
   );
   return HELP_SECTIONS.map((title) => {
@@ -1035,6 +509,7 @@ function renderCommandSections(): string {
  * `akm hints` pointer. Every root-help site prints this, in the color `helpText` allows.
  */
 async function renderSectionedRootHelp(): Promise<string> {
+  await loadSubCommands(main);
   const base = await renderUsage(main as CommandDef, undefined);
   const commandsHeadingIndex = base.indexOf("COMMANDS");
   // Cut at the START of the heading's own line, not the word itself — the
@@ -1069,16 +544,15 @@ function findUnknownCommandAttempt(
   let args = rawArgs;
   const parentPath: string[] = [];
   for (;;) {
-    const subCommands = cmd.subCommands as Record<string, AnyCittyCommand> | undefined;
-    if (!subCommands || Object.keys(subCommands).length === 0) return undefined;
+    if (!cmd.subCommands) return undefined;
     const idx = findCittyTopLevelCommandIndex(args, (cmd.args ?? {}) as CittyArgsDefinitionForScan);
     const token = idx >= 0 ? args[idx] : undefined;
     if (token === undefined) return undefined;
-    const sub = findCittySubCommandByName(subCommands, token);
+    const sub = subCommandOf(cmd, token);
     if (!sub)
       return {
         attempted: token,
-        candidates: Object.keys(subCommands),
+        candidates: Object.keys(cmd.subCommands),
         parentPath,
       };
     parentPath.push(token);
@@ -1159,15 +633,30 @@ export function insertBareListSubcommand(argv: string[]): string[] {
 }
 
 /**
+ * Import the command `argv` names and put it in the tree, for every reader of the tree that follows. A word that is
+ * no command imports nothing here: citty reports it. A scheduler row of an earlier release may start with
+ * `--scheduler-context <file>`, which is no declared flag, so the command is the word after its value where one reader
+ * looks and that value where another does: both are imported.
+ */
+export async function loadInvokedCommand(argv: readonly string[]): Promise<void> {
+  const args = argv.slice(2);
+  for (const declared of [MAIN_TOP_LEVEL_ARGS, { ...MAIN_TOP_LEVEL_ARGS, "scheduler-context": { type: "string" } }]) {
+    const name = args[findCittyTopLevelCommandIndex(args, declared as ArgsDef)];
+    if (name !== undefined) await loadSubCommand(main as AnyCittyCommand, name);
+  }
+}
+
+/**
  * The CLI's real startup sequence, extracted into a function so error paths
  * can `return` early — top-level `return` is a syntax error in an ES module.
- * `emitJsonError` (src/cli/shared.ts) only records `process.exitCode` and
+ * `emitJsonError` (src/cli/command.ts) only records `process.exitCode` and
  * returns, so every direct call site here needs its own explicit `return;` to
  * stop the rest of startup from running after a fatal early error.
  */
 export async function runCli(): Promise<void> {
   const originalArgs = process.argv.slice(2);
   let schedulerError: unknown;
+  await loadInvokedCommand(process.argv);
   try {
     process.argv = consumeSchedulerContextArg(process.argv, process.env, provisionalInvocation(process.argv));
   } catch (error) {
@@ -1195,7 +684,12 @@ export async function runCli(): Promise<void> {
     0,
     originalArgs.length - (invocation.userArgs.length - invocation.ownArgs.length),
   );
-  const finishUsage = startUsage(main as UsageCommand, usageArgs, invocation.passthroughArgs().length, pkgVersion);
+  const finishUsage = await startUsage(
+    main as UsageCommand,
+    usageArgs,
+    invocation.passthroughArgs().length,
+    pkgVersion,
+  );
   try {
     if (schedulerError !== undefined) {
       emitJsonError(schedulerError);
@@ -1209,10 +703,12 @@ export async function runCli(): Promise<void> {
   } finally {
     // Deliver catchable signals queued during synchronous child execution.
     await new Promise<void>((resolve) => setImmediate(resolve));
-    finishUsage();
-    // After the command's own work; never changes output or exit code (see src/cli/usage-report.ts).
-    if (!usageCaptureOff(main as UsageCommand, usageArgs))
+    // After the command's own work; never changes output or exit code (see src/cli/usage-report.ts). At most one
+    // command a day has a report to send, so no other loads it. The command itself may have turned capture off.
+    if (finishUsage() && !usageCaptureOff(main as UsageCommand, usageArgs)) {
+      const { reportUsageIfDue } = await import("./cli/usage-report");
       await reportUsageIfDue({ surface: "cli", version: pkgVersion, commands: main as UsageCommand });
+    }
   }
 }
 
@@ -1233,7 +729,11 @@ function selectConfigFile(): void {
 function findRunCommand(userArgs: readonly string[]): { commandIndex: number; refIndex: number } | undefined {
   const commandIndex = findCittyTopLevelCommandIndex(userArgs, MAIN_TOP_LEVEL_ARGS);
   if (userArgs[commandIndex] !== "run") return undefined;
-  return { commandIndex, refIndex: runRefIndex(userArgs.slice(commandIndex + 1)) };
+  const run = subCommandOf(main as AnyCittyCommand, "run");
+  return {
+    commandIndex,
+    refIndex: findCittyTopLevelCommandIndex(userArgs.slice(commandIndex + 1), run?.args as ArgsDef),
+  };
 }
 
 /**
@@ -1262,6 +762,7 @@ export async function mintInvocation(argv: readonly string[]): Promise<ParsedInv
   }
   // Resolving loads the config, which warns: `--quiet` before the ref already holds.
   applyEarlyStderrFlags(provisional);
+  const { resolveRunTarget } = await import("./commands/run-cli");
   const target = await resolveRunTarget(provisional.userArgs.slice(run.commandIndex + 1));
   setRunTarget(target);
   const from = runPassthroughFrom(target);
@@ -1274,8 +775,6 @@ export function requestsHelp(invocation: ParsedInvocation): boolean {
 }
 
 async function runCliInvocation(invocation: ParsedInvocation): Promise<void> {
-  // What an adapter read of a keyring or vault lives for one command: a run in this process after another reads afresh.
-  clearAdapterCaches();
   // Resolve output mode once at startup from the invocation's own tokens and persisted
   // config. All subsequent output() calls read from this in-memory singleton.
   // `initOutputMode` can throw a UsageError when --format/--detail values are
@@ -1283,30 +782,26 @@ async function runCliInvocation(invocation: ParsedInvocation): Promise<void> {
   // rather than letting the raw exception escape with a stack trace.
   try {
     applyEarlyStderrFlags(invocation);
-    const bypassConfig = shouldBypassConfigStartup(invocation);
     // Off the bypass allowlist, every command reads config here exactly as
     // it always has: an invalid config.json throws, `emitJsonError` reports
     // it, and the command never runs — no side effect of its own body ever
     // happens (a lock taken, a network call made, a database opened
     // read-write). `akm info` is the ONE exception (see `assembleInfo`'s
     // doc comment, src/commands/sources/info.ts): only ITS read is
-    // best-effort, falling back to `DEFAULT_CONFIG.output` instead of
+    // best-effort, falling back to the built-in defaults instead of
     // throwing. Scoped narrowly on purpose — an earlier version of this fix
     // made the read best-effort for every command, which silently changed
     // outcomes across the CLI (some commands that should refuse at exit 78
     // ran anyway; `health`/`index`/`config set`/`feedback` still failed,
     // but only after already taking a lock, opening a database read-write,
     // or making a network call).
-    let outputDefaults = DEFAULT_CONFIG.output ?? {};
-    if (!bypassConfig) {
-      if (isInfoCommand(invocation)) {
-        try {
-          outputDefaults = loadConfig().output ?? {};
-        } catch {
-          outputDefaults = DEFAULT_CONFIG.output ?? {};
-        }
-      } else {
-        outputDefaults = loadConfig().output ?? {};
+    let outputDefaults: AkmConfig["output"];
+    if (!shouldBypassConfigStartup(invocation)) {
+      const { loadConfig } = await import("./core/config/config");
+      try {
+        outputDefaults = loadConfig().output;
+      } catch (error) {
+        if (!isInfoCommand(invocation)) throw error;
       }
     }
     initOutputMode(invocation.ownArgs, outputDefaults);
@@ -1361,10 +856,7 @@ async function runCliInvocation(invocation: ParsedInvocation): Promise<void> {
   })();
 
   const rawArgs = invocation.cittyArgs;
-  // Persist LLM usage for every command, not only `improve` and `proposal
-  // drain`. A per-run sink installed inside a command layers over this one and
-  // restores it on dispose.
-  const disposeLlmUsageSink = installLlmUsagePersistenceIfAbsent();
+  let disposeLlmUsageSink = () => {};
   try {
     if (invocation.userArgs.length === 0) {
       stdout().write(`${await renderSectionedRootHelp()}\n`);
@@ -1400,6 +892,13 @@ async function runCliInvocation(invocation: ParsedInvocation): Promise<void> {
     // An undeclared positional is ignored the same way.
     assertKnownFlags(main as FlagScanCommand, invocation.ownArgs, { untilTarget: true });
     assertNoStrayPositionals(main as FlagScanCommand, rawArgs);
+    // Persist LLM usage for every command, not only `improve` and `proposal
+    // drain`. A per-run sink installed inside a command layers over this one and
+    // restores it on dispose. `hints` and `help` print text akm carries and call no model.
+    if (!commandsOnPath(main, commandPath).some((command) => command.bypassConfig && command.formatExempt)) {
+      const { installLlmUsagePersistenceIfAbsent } = await import("./llm/usage-persist");
+      disposeLlmUsageSink = installLlmUsagePersistenceIfAbsent();
+    }
     await runCommand(main, { rawArgs: [...rawArgs] });
   } catch (error) {
     if (isCittyCliError(error)) {
@@ -1427,7 +926,10 @@ async function runCliInvocation(invocation: ParsedInvocation): Promise<void> {
   } finally {
     disposeLlmUsageSink();
     // The vectors of the rows this command's writes recorded (fail-open); a write that awaits its own has none left.
-    await embedPendingWrites();
+    if (hasPendingEmbeddings()) {
+      const { embedPendingWrites } = await import("./core/assets/type");
+      await embedPendingWrites();
+    }
   }
 }
 

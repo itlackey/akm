@@ -8,7 +8,7 @@
  * range is only claimed when there is enough data to have a usual.
  */
 
-import { metricsWindow, readLlmRows, readUsageRows } from "../commands/metrics/metrics";
+import { metricsWindow, readLlmRows, readSearchRows, readUsageRows } from "../commands/metrics/metrics";
 import type { MetricsUsageRow } from "../commands/metrics/types";
 import { listStateProposals } from "../commands/proposal/read-records";
 import { stateBundleId } from "../core/bundle-at-dir";
@@ -16,10 +16,10 @@ import { resolveStashDir } from "../core/common";
 import { defaultConnection, loadConfig } from "../core/config/config";
 import { isOwnChange, proposalWaitingSince } from "../proposals/proposal-types";
 import { learningStatus } from "../setup/learning";
-import { queryImproveRuns } from "../storage/repositories/improve-runs-repository";
+import { listImproveRunOutcomes } from "../storage/repositories/improve-runs-repository";
 import { queryTaskHistory } from "../storage/repositories/task-history-repository";
 import { againstUsual, classifyOutcome, MIN_USUAL_WEEKS } from "./derive";
-import { isUserSearch, missesFromRows } from "./misses";
+import { missesFromRows } from "./misses";
 import { stateDbUnavailable, withReadonlyStateDb } from "./readers";
 import { nearestRank } from "./stats";
 
@@ -33,9 +33,10 @@ export function overviewPulse() {
   const window = metricsWindow("70d", now);
   const state = withReadonlyStateDb(
     (db) => ({
-      usage: readUsageRows(db, window),
+      searches: readSearchRows(db, window),
+      feedback: readUsageRows(db, window, { eventType: "feedback" }),
       llm: readLlmRows(db, window),
-      runs: queryImproveRuns(db, weekAgo),
+      runs: listImproveRunOutcomes(db, weekAgo),
       tasks: queryTaskHistory(db, { since: weekAgo }),
       proposals: listStateProposals(db, { bundleId: stateBundleId(resolveStashDir()), withContent: false }).filter(
         (proposal) => !isOwnChange(proposal),
@@ -44,10 +45,9 @@ export function overviewPulse() {
     null,
   );
   if (!state) return stateDbUnavailable();
-  const rows = state.usage;
 
   // Found nothing: this week's share against the eight weeks before.
-  const searches = rows.filter(isUserSearch);
+  const { searches } = state;
   const current = searches.filter((row) => row.at >= weekAgo);
   const baseline = searches.filter((row) => row.at >= baselineStart && row.at < weekAgo);
   const miss = (list: MetricsUsageRow[]) => list.filter((row) => row.resultCount === 0).length;
@@ -60,7 +60,7 @@ export function overviewPulse() {
   };
 
   // Negative feedback: a count this week against the weekly counts before it.
-  const negative = rows.filter((row) => row.eventType === "feedback" && row.signal === "negative");
+  const negative = state.feedback.filter((row) => row.signal === "negative");
   const negativeNow = negative.filter((row) => row.at >= weekAgo);
   const perWeek = Array.from({ length: 8 }, (_, i) => {
     const from = iso(now - 63 * DAY + i * 7 * DAY);

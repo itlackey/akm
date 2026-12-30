@@ -257,37 +257,50 @@ export interface IndexedMarkdownFragment {
  */
 export function rebuildFts(db: Database): void {
   db.transaction(() => {
-    // `delete-all` also resets the BM25 totals, which a plain DELETE leaves as they were (#1048).
-    db.exec(
-      isContentlessFts(db) ? "INSERT INTO entries_fts(entries_fts) VALUES('delete-all')" : "DELETE FROM entries_fts",
-    );
-    deleteMeta(db, FTS_TOTALS_STALE_META);
-    // Keyset pages, so a large index is never held in memory at once.
-    const page = db.prepare("SELECT id, document_json FROM entries WHERE id > ? ORDER BY id LIMIT 500");
-    const insertStmt = db.prepare(INSERT_FTS_SQL);
-
-    let skipped = 0;
-    let afterId = -1;
-    for (;;) {
-      const rows = page.all(afterId) as Array<{ id: number; document_json: string }>;
-      if (rows.length === 0) break;
-      afterId = rows[rows.length - 1]!.id;
-      for (const row of rows) {
-        let fields: ReturnType<typeof buildSearchFields>;
-        try {
-          fields = buildSearchFields(JSON.parse(row.document_json) as IndexDocument);
-        } catch {
-          skipped++;
-          continue;
-        }
-        insertStmt.run(row.id, row.id, fields.name, fields.description, fields.tags, fields.hints, fields.content);
-      }
-    }
-
-    if (skipped > 0) {
-      warn(`[db] rebuildFts: skipped ${skipped} entr${skipped === 1 ? "y" : "ies"} with invalid document_json`);
-    }
+    emptyFts(db);
+    fillFts(db);
   })();
+}
+
+/** Take every row out of `entries_fts`, inside the caller's transaction. */
+export function emptyFts(db: Database): void {
+  // `delete-all` also resets the BM25 totals, which a plain DELETE leaves as they were (#1048).
+  db.exec(
+    isContentlessFts(db) ? "INSERT INTO entries_fts(entries_fts) VALUES('delete-all')" : "DELETE FROM entries_fts",
+  );
+  deleteMeta(db, FTS_TOTALS_STALE_META);
+}
+
+/** Write the `entries_fts` row of every entry that has none, inside the caller's transaction. */
+export function fillFts(db: Database): void {
+  // Keyset pages, so a large index is never held in memory at once.
+  const page = db.prepare(
+    `SELECT id, document_json FROM entries
+        WHERE id > ? AND NOT EXISTS (SELECT 1 FROM entries_fts WHERE rowid = entries.id) ORDER BY id LIMIT 500`,
+  );
+  const insertStmt = db.prepare(INSERT_FTS_SQL);
+
+  let skipped = 0;
+  let afterId = -1;
+  for (;;) {
+    const rows = page.all(afterId) as Array<{ id: number; document_json: string }>;
+    if (rows.length === 0) break;
+    afterId = rows[rows.length - 1]!.id;
+    for (const row of rows) {
+      let fields: ReturnType<typeof buildSearchFields>;
+      try {
+        fields = buildSearchFields(JSON.parse(row.document_json) as IndexDocument);
+      } catch {
+        skipped++;
+        continue;
+      }
+      insertStmt.run(row.id, row.id, fields.name, fields.description, fields.tags, fields.hints, fields.content);
+    }
+  }
+
+  if (skipped > 0) {
+    warn(`[db] rebuildFts: skipped ${skipped} entr${skipped === 1 ? "y" : "ies"} with invalid document_json`);
+  }
 }
 
 /**

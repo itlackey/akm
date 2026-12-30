@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Every `akm` command starts faster, because it loads its own code and no other command's: `akm hints` takes about a fifth of the time it took. `akm doctor metrics`, Desktop's **Home** and **Activity** read only the rows their figures are made of, and a command records its usage in one write.
+- `akm index` reads only the files that changed, not every file of their folder, and `akm index --full` writes the search table once.
+
+### Fixed
+
+- `akm toString`, and any other name JavaScript gives every object, is an unknown command. It printed nothing and exited 0.
+
 ## [0.10.261214] - 2026-12-29
 
 ### Added

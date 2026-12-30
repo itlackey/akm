@@ -4,11 +4,15 @@
 
 import { describe, expect, test } from "bun:test";
 import { main } from "../../src/cli";
+import { loadSubCommands } from "../../src/cli/command-traits";
 import { commandCommand } from "../../src/commands/command/command-cli";
 import { configCommand } from "../../src/commands/config-cli";
 import { indexCommand } from "../../src/commands/sources/stash-cli";
 import { taskCommand } from "../../src/commands/tasks/tasks-cli";
 import { workflowCommand } from "../../src/commands/workflow-cli";
+
+// These tests read the whole command tree, whose commands are imported on demand.
+await loadSubCommands(main);
 
 type DynamicCommand = {
   args?: Record<string, { type?: string; required?: boolean }>;

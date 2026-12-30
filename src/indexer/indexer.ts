@@ -21,9 +21,11 @@ import { resolveSourcesForOrigin } from "../registry/origin-resolve";
  * embedding vectors. Each pass keeps its own cursor, so a change to one
  * pass's inputs re-runs only that pass:
  *
- *   - entries / FTS: `entries.content_hash` per file plus the per-directory
- *     walk fingerprint (`index_dir_state`); the FTS rows are written in the
- *     same transaction as the entries row (`upsertEntry`), never separately.
+ *   - entries / FTS: `entries.content_hash` per file plus, per directory, the
+ *     walk fingerprint and the stat of each file (`index_dir_state`); the FTS
+ *     rows are written in the same transaction as the entries row
+ *     (`upsertEntry`). A run that replaced or removed a row then writes the
+ *     table once more, for its BM25 totals (`rebuildFtsIfTotalsStale`).
  *   - embeddings: `embeddings.model` per row; a row whose search text changed
  *     is deleted by `upsertEntry`, a row whose model differs from the
  *     configured one is re-embedded by the next pass.

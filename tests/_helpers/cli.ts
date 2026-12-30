@@ -63,6 +63,7 @@ import {
   applyEarlyStderrFlags,
   insertBareListSubcommand,
   isInfoCommand,
+  loadInvokedCommand,
   main,
   mintInvocation,
   normalizeCittyCliError,
@@ -165,6 +166,7 @@ export async function runCliCapture(args: string[]): Promise<CliResult> {
   // sinks, so the patched console.log isn't relied on across an await boundary
   // (see module docstring). For the normal command path nothing is awaited
   // before runCommand, so this only matters for --version.
+  await loadInvokedCommand(["bun", "cli.ts", ...args]);
   const argv = insertBareListSubcommand(["bun", "cli.ts", ...args]);
   const cmd = main as Parameters<typeof runCommand>[0];
 

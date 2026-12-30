@@ -4,7 +4,10 @@
 
 import { describe, expect, test } from "bun:test";
 import { main } from "../../src/cli";
-import { type CommandTraits, commandsOnPath, HELP_SECTIONS } from "../../src/cli/command-traits";
+import { type CommandTraits, commandsOnPath, HELP_SECTIONS, loadSubCommands } from "../../src/cli/command-traits";
+
+// These tests read the whole command tree, whose commands are imported on demand.
+await loadSubCommands(main);
 
 type Command = CommandTraits & { meta?: { description?: string } };
 const topLevel = Object.entries(main.subCommands as Record<string, Command>);

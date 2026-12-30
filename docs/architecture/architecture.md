@@ -185,6 +185,13 @@ calling `sync()`.
 could not be walked completely keeps its previously indexed rows and the index
 run warns; a bundle whose adapter id is unknown is skipped with a warning.
 
+An incremental run stats every file and reads the ones that changed: a directory whose files all have the size, mtime
+and ctime of its last scan is skipped, and in one that changed only the files that differ are read, together with those
+that have no row (`index_dir_state`, `src/indexer/passes/dir-staleness.ts`). `akm index --full` reads every file. It
+empties the search table first and writes each row once. After an edit, `akm index` writes the whole search table again
+from `entries`, without reading files: SQLite cannot take a replaced row out of the table's BM25 totals, and with those
+off, scores differ from a fresh index of the same files (`src/storage/repositories/index-fts-repository.ts`).
+
 ---
 
 ## Refs
@@ -514,7 +521,7 @@ there is no regex chain parsing error messages.
 
 All four extend a shared abstract base `AkmError` carrying a `kind`
 discriminant (`"config" | "usage" | "not-found" | "transient"`). The CLI
-exit-code classifier (`classifyExitCode` in `src/cli/shared.ts`) switches
+exit-code classifier (`classifyExitCode` in `src/cli/command.ts`) switches
 exhaustively on `kind` (`never`-checked via `assertNever`), so adding a new
 error class is a compile-time error until its exit code is mapped. Any thrown
 value that is **not** an `AkmError` is treated as an unexpected internal
@@ -768,8 +775,8 @@ expires by age. There is no shared barrier or activity registry around them;
 
 | Module | Responsibility |
 | --- | --- |
-| `src/cli.ts` | composition root; per-family parsing lives in `commands/<family>/*-cli.ts` |
-| `src/cli/` | citty composition helpers |
+| `src/cli.ts` | composition root; per-family parsing lives in `commands/<family>/*-cli.ts`, each imported when its command is typed (see [What a command loads](#what-a-command-loads)) |
+| `src/cli/` | citty composition helpers: `command.ts` defines commands and reports their errors, `shared.ts` adds `output()`, which loads every output format |
 | `src/core/asset/asset-placement.ts` | asset type registry and canonical source directories (`PLACEMENT_SPECS`) |
 | `src/core/asset/asset-ref.ts` | asset ref parsing and normalization (`parseBundleRef`) |
 | `src/core/adapter/` | the `BundleAdapter` contract, the two bases (`DirectoryAdapterBase`, `SecretManagerAdapterBase`), the registry and the built-in adapters (see [Adapters](adapters.md)) |
@@ -827,6 +834,18 @@ expires by age. There is no shared barrier or activity registry around them;
 | `src/llm/structured-call.ts` | bounded structured-LLM adapter through the common resolved/lowered execution seam |
 | `src/judges/` | the judge registry |
 | `src/integrations/agent/detect.ts` | PATH-based agent CLI detection for `akm setup` |
+
+### What a command loads
+
+`src/cli.ts` lists each top-level command as a function that imports it. Startup imports the command that was typed and
+puts it in the tree (`loadInvokedCommand`), so `akm hints` loads about 80 files of `src/` and no command loads another's
+code. Root help, completions, the daily usage report and a line with an unknown flag read every command and import them
+all first (`loadSubCommands`). The readers of the tree in `src/cli/command-traits.ts` throw on a command that is still
+to import, so a missing import is an error and never a command that seems to have no flags.
+
+What startup imports statically, every command pays for. `src/cli.ts` therefore reaches the config schema, `state.db`
+and the output formats only behind an `import()`, and the website crawler is imported where a website is fetched.
+`tests/integration/command-startup-modules.test.ts` reads the modules real runs loaded.
 
 ### Import direction
 

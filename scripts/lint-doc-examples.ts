@@ -74,6 +74,10 @@ import fs from "node:fs";
 import path from "node:path";
 import type { ArgDef, ArgsDef, CommandMeta } from "citty";
 import { main } from "../src/cli";
+import { loadSubCommands } from "../src/cli/command-traits";
+
+// This reads the whole command tree, whose commands are imported on demand.
+await loadSubCommands(main);
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const DOC_ROOTS = ["docs", "src/assets/hints"];

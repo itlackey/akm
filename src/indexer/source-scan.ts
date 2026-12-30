@@ -28,6 +28,7 @@ import {
   type DirStaleReason,
   getCachedDirState,
   getDirIndexState,
+  unchangedFileRefs,
 } from "./passes/dir-staleness";
 import type { IndexDocument, StashFile } from "./passes/metadata";
 import { drainDirDocuments, indexRowEntry } from "./scan/drain-dir";
@@ -59,6 +60,8 @@ type DirectoryRecord = {
    * `stashDirFor` re-derivation (D-R3 identity fidelity for non-akm adapters).
    */
   conceptIdByFile?: Map<string, string>;
+  /** The refs of the files left unread because they are as the last drain found them: their rows stay as they are. */
+  unchangedRefs?: readonly string[];
   /** Adapter id/version folded into incremental directory freshness. */
   indexVariant?: string;
   /** Persisted directory omitted by the current successful adapter walk. */
@@ -433,20 +436,26 @@ export async function scanSourceDirs(
       // Drain the dir's `IndexDocument` stream via the
       // bundle's dispatched `adapter.recognize` (broken workflows dropped-with-
       // warning at the drain layer) and reconstruct the durable `IndexDocument`s.
-      drainObserverForTests?.(dirPath, ctxs.length);
+      const unchanged =
+        isIncremental && !forceScan
+          ? unchangedFileRefs(db, dirPath, bundle.id, indexVariant, fingerprint)
+          : new Map<string, string>();
+      const toDrain = ctxs.filter((ctx) => !unchanged.has(ctx.absPath));
+      drainObserverForTests?.(dirPath, toDrain.length);
       const drained = drainDirDocuments(
         { id: scan.adapterId, recognize: (_bundle, entry) => scan.recognize(entry) },
         bundle,
-        ctxs,
+        toDrain,
       );
       if (drained.warnings.length) warnings.push(...drained.warnings);
-      generatedCount += drained.entries.length;
+      generatedCount += drained.entries.length + unchanged.size;
       const stash = drained.entries.length > 0 ? { entries: drained.entries } : null;
       // Freshness is judged over the files the entries came from (every walked
       // file when none was recognized).
-      const entryFiles = new Set(
-        drained.entries.flatMap((entry) => (entry.filename ? [path.join(dirPath, entry.filename)] : [])),
-      );
+      const entryFiles = new Set([
+        ...unchanged.keys(),
+        ...drained.entries.flatMap((entry) => (entry.filename ? [path.join(dirPath, entry.filename)] : [])),
+      ]);
       const staleFiles = entryFiles.size > 0 ? [...entryFiles] : indexableFiles;
 
       // Incremental freshness gate: consult the persisted dir state and record
@@ -483,6 +492,7 @@ export async function scanSourceDirs(
         persistedRowCount,
         hashByFile: drained.hashByFile,
         conceptIdByFile: drained.conceptIdByFile,
+        unchangedRefs: [...unchanged.values()],
         indexVariant,
       });
       reportDirDecision("scan", dirPath, source, reason, persistedRowCount);
@@ -519,7 +529,7 @@ let drainObserverForTests: ((dirPath: string, fileCount: number) => void) | unde
 /**
  * TEST-ONLY. Observe every directory that actually reaches
  * `drainDirDocuments` — the per-file read/sha256-hash/frontmatter-parse step
- * (#900) — with the directory path and its walked file count. `undefined`
+ * (#900) — with the directory path and how many of its files are read. `undefined`
  * restores. A directory the pre-drain gate (`getCachedDirState`) skips never
  * fires this observer, so it is the
  * seam #900's own tests use to assert an unchanged directory's files are

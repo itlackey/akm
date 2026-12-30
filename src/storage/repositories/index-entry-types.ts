@@ -79,6 +79,11 @@ export interface IndexDirState {
    * recorded, which re-persist every entry once.
    */
   indexVariant?: string;
+  /**
+   * The size, mtime and ctime of each readable walked file at that drain, by file name: which files of a changed
+   * directory changed. `undefined` on a row written before it was recorded, whose directory is drained whole once.
+   */
+  fileStats?: Readonly<Record<string, string>>;
 }
 
 /** Parameters for `rekeyEntryInPlace`. */

@@ -10,7 +10,7 @@ import { resolveAkmInvocation } from "../tasks/resolve-akm-bin";
 import { CommandError } from "./action";
 import { redactForUi } from "./redact";
 
-/** The error kind behind each exit code of the CLI contract (`EXIT_CODES`, `src/cli/shared.ts`). */
+/** The error kind behind each exit code of the CLI contract (`EXIT_CODES`, `src/cli/command.ts`). */
 const KIND_BY_EXIT: Record<number, AkmErrorKind> = { 1: "not-found", 2: "usage", 75: "transient", 78: "config" };
 
 /**

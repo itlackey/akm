@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { main } from "../../src/cli";
+import { loadSubCommands } from "../../src/cli/command-traits";
 import { conceptIdFromTypeName } from "../../src/core/asset/resolve-ref";
 import { writeAssets } from "../../src/core/assets/write";
 import { getDbPath } from "../../src/core/paths";
@@ -24,6 +25,9 @@ import {
   writeWorkflowTestConfig,
 } from "../_helpers/sandbox";
 import { withSeam } from "../_helpers/seams";
+
+// These tests read the whole command tree, whose commands are imported on demand.
+await loadSubCommands(main);
 
 let storage: IsolatedAkmStorage;
 const sourceDirs: SandboxedDir[] = [];

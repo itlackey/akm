@@ -13,10 +13,13 @@
  *   1. The `entries` rows already indexed for the directory (`getEntriesByDir`).
  *   2. The `index_dir_state` row (`getIndexDirState`): the fingerprint of the
  *      directory's walked file set (basename set + max mtime, `computeDirFingerprint`)
- *      as of its last drain, plus the row count that drain persisted.
+ *      as of its last drain, plus the row count that drain persisted and the
+ *      stat of each file.
  *
  * `getCachedDirState` is the pre-drain gate (#900): a directory whose walked
- * fingerprint still matches its row is skipped before any file is read.
+ * fingerprint still matches its row is skipped before any file is read. In a
+ * directory that did change, `unchangedFileRefs` names the files that did not,
+ * which are not read either.
  */
 
 import { createHash } from "node:crypto";
@@ -24,7 +27,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { compareCodePoints } from "../../core/common";
 import type { Database } from "../../storage/database";
-import { getEntriesByDir } from "../../storage/repositories/index-entries-repository";
+import { getEntriesByDir, getStoredEntriesInDirectory } from "../../storage/repositories/index-entries-repository";
 import type { DbIndexedEntry } from "../../storage/repositories/index-entry-types";
 import { getIndexDirState } from "../../storage/repositories/index-meta-repository";
 import type { StashFile } from "./metadata";
@@ -62,6 +65,8 @@ export interface DirFingerprint {
   fileSetHash: string;
   /** Newest mtime in the directory. Diagnostic only — the digest above decides. */
   fileMtimeMaxMs: number;
+  /** What the digest covers, by basename, for each file that could be read ({@link unchangedFileRefs}). */
+  fileStats: Record<string, string>;
 }
 
 /**
@@ -134,6 +139,32 @@ export function getCachedDirState(
   return state;
 }
 
+/**
+ * The files of a changed directory that need no drain, each with the ref of its row: its stat is as it was at the last
+ * drain under the same variant, which names the adapter, and that drain left one row of the bundle with a content hash.
+ * A file with no row is drained again, for the adapter may have a warning to give about it.
+ */
+export function unchangedFileRefs(
+  db: Database,
+  dirPath: string,
+  bundleId: string,
+  indexVariant: string,
+  fingerprint: DirFingerprint,
+): Map<string, string> {
+  const unchanged = new Map<string, string>();
+  const last = getIndexDirState(db, dirPath);
+  if (!last?.fileStats || last.indexVariant !== indexVariant) return unchanged;
+  const seen = new Set<string>();
+  for (const { filePath, itemRef, contentHash } of getStoredEntriesInDirectory(db, dirPath, bundleId)) {
+    const stat = fingerprint.fileStats[path.basename(filePath)];
+    const same = stat !== undefined && stat === last.fileStats[path.basename(filePath)];
+    if (seen.has(filePath)) unchanged.delete(filePath);
+    else if (same && contentHash !== null) unchanged.set(filePath, itemRef);
+    seen.add(filePath);
+  }
+  return unchanged;
+}
+
 export function computeDirFingerprint(_dirPath: string, files: string[], indexVariant = ""): DirFingerprint {
   // One `statSync` per file — the same call this function has always made — but
   // every field it returns that can witness a change is kept, per file, instead
@@ -150,6 +181,7 @@ export function computeDirFingerprint(_dirPath: string, files: string[], indexVa
   // (chmod/chown) and after copying a tree, which costs an unnecessary rescan.
   // That direction is safe — extra work, never stale content.
   const entries: string[] = [];
+  const fileStats: Record<string, string> = {};
   let fileMtimeMaxMs = 0;
   for (const file of [...new Set(files)].sort(compareCodePoints)) {
     const name = path.basename(file);
@@ -160,7 +192,8 @@ export function computeDirFingerprint(_dirPath: string, files: string[], indexVa
       // asset-io: state the directory scan's incremental state (principled exception 6)
       const stat = fs.statSync(file, { bigint: true });
       fileMtimeMaxMs = Math.max(fileMtimeMaxMs, Number(stat.mtimeMs));
-      entries.push(`${name}\0${stat.size}\0${stat.mtimeNs}\0${stat.ctimeNs}`);
+      fileStats[name] = `${stat.size}\0${stat.mtimeNs}\0${stat.ctimeNs}`;
+      entries.push(`${name}\0${fileStats[name]}`);
     } catch {
       // Unreadable or vanished: record it as such so the digest differs from
       // any run where the file could be read, forcing a rescan.
@@ -170,7 +203,7 @@ export function computeDirFingerprint(_dirPath: string, files: string[], indexVa
   const digest = createHash("sha256")
     .update([indexVariant, ...entries].join("\n"), "utf8")
     .digest("hex");
-  return { fileSetHash: digest, fileMtimeMaxMs };
+  return { fileSetHash: digest, fileMtimeMaxMs, fileStats };
 }
 
 function getDirStaleReason(

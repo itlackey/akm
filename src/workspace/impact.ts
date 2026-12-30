@@ -86,7 +86,7 @@ function rowsByRef(rows: MetricsUsageRow[]): Map<string, MetricsUsageRow[]> {
 
 function harmLog(
   proposals: Proposal[],
-  usage: MetricsUsageRow[],
+  feedback: MetricsUsageRow[],
   reopened: Array<{ ts: string; ref?: string }>,
   sinceIso: string,
 ) {
@@ -114,7 +114,7 @@ function harmLog(
       items.push({ kind: "reopened", ref: event.ref, at: event.ts, detail: "a rejection was reopened" });
   }
   // A flag after a change: negative feedback on an asset within two weeks after improve changed it.
-  const negative = rowsByRef(usage.filter((row) => row.eventType === "feedback" && row.signal === "negative"));
+  const negative = rowsByRef(feedback.filter((row) => row.signal === "negative"));
   for (const p of proposals) {
     if (p.status !== "accepted" && p.status !== "reverted") continue;
     const at = decidedAt(p);
@@ -133,39 +133,43 @@ function harmLog(
   return items.sort((a, b) => b.at.localeCompare(a.at));
 }
 
-/** Before and after counts of how an asset was found and rated, around the day improve changed it. */
-function changedAssets(proposals: Proposal[], usage: MetricsUsageRow[], now: number, usageSince: string) {
-  const byRef = rowsByRef(usage);
+/** The changes improve made last, newest first: those `changedAssets` compares. */
+function latestChanges(proposals: Proposal[]): Proposal[] {
   return proposals
     .filter((p) => (p.status === "accepted" || p.status === "reverted") && !isRetireProposal(p))
     .sort((a, b) => decidedAt(b).localeCompare(decidedAt(a)))
-    .slice(0, 50)
-    .map((p) => {
-      const at = Date.parse(decidedAt(p));
-      const count = (from: number, to: number) => {
-        const fromIso = new Date(from).toISOString();
-        const toIso = new Date(to).toISOString();
-        const mine = (byRef.get(p.ref) ?? []).filter((row) => row.at >= fromIso && row.at < toIso);
-        return {
-          hits: mine.filter((row) => row.eventType === "search" || row.eventType === "show").length,
-          negative: mine.filter((row) => row.signal === "negative").length,
-        };
-      };
-      const afterDays = Math.min(COMPARE_DAYS, Math.floor((now - at) / DAY));
+    .slice(0, 50);
+}
+
+/** Before and after counts of how an asset was found and rated, around the day improve changed it. */
+function changedAssets(changes: Proposal[], usage: MetricsUsageRow[], now: number, usageSince: string) {
+  const byRef = rowsByRef(usage);
+  return changes.map((p) => {
+    const at = Date.parse(decidedAt(p));
+    const count = (from: number, to: number) => {
+      const fromIso = new Date(from).toISOString();
+      const toIso = new Date(to).toISOString();
+      const mine = (byRef.get(p.ref) ?? []).filter((row) => row.at >= fromIso && row.at < toIso);
       return {
-        ref: p.ref,
-        source: p.source,
-        outcome: classifyOutcome(p),
-        decidedAt: decidedAt(p),
-        before: count(at - COMPARE_DAYS * DAY, at),
-        after: count(at, at + COMPARE_DAYS * DAY),
-        afterDays,
-        // Fewer than four weeks since the change: the "after" side is still filling.
-        complete: afterDays >= COMPARE_DAYS,
-        // The "before" side starts earlier than the usage rows read (the window or the retention): it is not recorded.
-        beforeComplete: at - COMPARE_DAYS * DAY >= Date.parse(usageSince),
+        hits: mine.filter((row) => row.eventType === "search" || row.eventType === "show").length,
+        negative: mine.filter((row) => row.signal === "negative").length,
       };
-    });
+    };
+    const afterDays = Math.min(COMPARE_DAYS, Math.floor((now - at) / DAY));
+    return {
+      ref: p.ref,
+      source: p.source,
+      outcome: classifyOutcome(p),
+      decidedAt: decidedAt(p),
+      before: count(at - COMPARE_DAYS * DAY, at),
+      after: count(at, at + COMPARE_DAYS * DAY),
+      afterDays,
+      // Fewer than four weeks since the change: the "after" side is still filling.
+      complete: afterDays >= COMPARE_DAYS,
+      // The "before" side starts earlier than the usage rows read (the window or the retention): it is not recorded.
+      beforeComplete: at - COMPARE_DAYS * DAY >= Date.parse(usageSince),
+    };
+  });
 }
 
 function judgeAndYou(proposals: Proposal[]) {
@@ -190,18 +194,21 @@ export function improveImpact(input: { since?: string } = {}) {
   const errors: Record<string, string> = {};
   // The store reads are what can fail (one malformed proposal row throws), so each degrades on its own; the
   // derivations below are pure functions of what was read.
-  const state = withReadonlyStateDb(
-    (db) => ({
-      proposals: attempt(
-        errors,
-        "proposals",
-        () =>
-          // What a person did themselves was never a suggestion, so neither it nor its undo says how suggestions did.
-          listStateProposals(db, { bundleId: stateBundleId(resolveStashDir()), withContent: false }).filter(
-            (proposal) => !isOwnChange(proposal),
-          ),
-        [],
-      ),
+  const state = withReadonlyStateDb((db) => {
+    const proposals = attempt(
+      errors,
+      "proposals",
+      () =>
+        // What a person did themselves was never a suggestion, so neither it nor its undo says how suggestions did.
+        listStateProposals(db, { bundleId: stateBundleId(resolveStashDir()), withContent: false }).filter(
+          (proposal) => !isOwnChange(proposal),
+        ),
+      [],
+    );
+    const changes = latestChanges(proposals);
+    return {
+      proposals,
+      changes,
       reopened: attempt(
         errors,
         "reopened",
@@ -214,13 +221,18 @@ export function improveImpact(input: { since?: string } = {}) {
         () => listIndexCompletedEvents(db, window.since, new Date(now + DAY).toISOString()),
         [],
       ),
-      usage: attempt(errors, "usage", () => readUsageRows(db, window), []),
+      feedback: attempt(errors, "usage", () => readUsageRows(db, window, { eventType: "feedback" }), []),
+      changedUsage: attempt(
+        errors,
+        "usage",
+        () => readUsageRows(db, window, { refs: [...new Set(changes.map((p) => p.ref))] }),
+        [],
+      ),
       llm: attempt(errors, "cost", () => readLlmRows(db, window), []),
-    }),
-    null,
-  );
+    };
+  }, null);
   if (!state) return { available: false as const, since, errors };
-  const { proposals, usage } = state;
+  const { proposals } = state;
   // Usage rows older than their retention are purged on every index: the figures from them start no earlier.
   const retainedFrom = new Date(now - USAGE_EVENT_RETENTION_DAYS * DAY).toISOString();
   const usageSince = retainedFrom > window.since ? retainedFrom : window.since;
@@ -255,7 +267,7 @@ export function improveImpact(input: { since?: string } = {}) {
     week,
     ...(costByWeek.get(week) ?? { calls: 0, tokens: 0, usageCalls: 0, byProcess: {} }),
   }));
-  const harmed = harmLog(proposals, usage, state.reopened, window.since);
+  const harmed = harmLog(proposals, state.feedback, state.reopened, window.since);
   const assets = indexedAssets(harmed.map((item) => item.ref));
   const harm = harmed.map((item) => {
     const asset = assets.get(item.ref);
@@ -285,7 +297,7 @@ export function improveImpact(input: { since?: string } = {}) {
     library,
     harm,
     cost,
-    changedAssets: changedAssets(proposals, usage, now, usageSince),
+    changedAssets: changedAssets(state.changes, state.changedUsage, now, usageSince),
     judgeAndYou: judgeAndYou(proposals),
     ...(Object.keys(errors).length > 0 ? { errors } : {}),
   };

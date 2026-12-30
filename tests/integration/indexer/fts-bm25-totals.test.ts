@@ -10,7 +10,8 @@
  * fresh index of the same files, and `akm index --full` doubled them (#1048).
  * SQLite has no command that recomputes them (`delete` and `rebuild` are
  * refused on such a table), so `akm index` rebuilds the table from `entries`
- * when rows have left it.
+ * when rows have left it. A build that writes every entry empties the table
+ * first, which resets the totals, and so writes each row once.
  */
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
@@ -19,6 +20,7 @@ import path from "node:path";
 import { getDbPath } from "../../../src/core/paths";
 import { akmIndex } from "../../../src/indexer/indexer";
 import { openDatabase } from "../../../src/storage/database";
+import { recordSql } from "../../_helpers/db-reads";
 import { indexWrittenAssets } from "../../_helpers/index-written-files";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 
@@ -151,9 +153,35 @@ describe("the BM25 totals of entries_fts", () => {
     writeNote(3, "Words added to one note.");
     await index();
 
-    expect(await index({ full: true })).toBe(REBUILT);
+    // Nothing is left to settle: the build emptied the table before it wrote the rows.
+    expect(await index({ full: true })).toBe(CURRENT);
     expect(ftsRowTotal()).toBe(30);
     expectSameScores(scores(), await freshScores());
+  });
+
+  test("a full build writes each search row once, over an existing index too", async () => {
+    const written = async (options: { full?: boolean }) => {
+      const { calls } = await recordSql(() => index(options));
+      return calls.filter(({ sql }) => sql.startsWith("INSERT INTO entries_fts (rowid")).length;
+    };
+    expect(await written({})).toBe(30);
+    expect(await written({ full: true })).toBe(30);
+  });
+
+  test("a full build that cannot scan a source keeps that source's rows searchable", async () => {
+    const team = path.join(storage.root, "team");
+    fs.mkdirSync(path.join(team, "knowledge"), { recursive: true });
+    fs.writeFileSync(path.join(team, "knowledge", "kept.md"), "---\ndescription: Kept widget7.\n---\n# Kept\n");
+    writeSandboxConfig({ semanticSearchMode: "off", bundles: { team: { path: team } } });
+    await index();
+    const before = scores();
+    expect(before.widget7?.["team//knowledge/kept"]).toBeDefined();
+
+    fs.rmSync(team, { recursive: true });
+    await index({ full: true });
+    expect(entryCount()).toBe(31);
+    expect(ftsRowTotal()).toBe(31);
+    expectSameScores(scores(), before);
   });
 
   test("a row replaced by the write-path index is settled by the next `akm index`", async () => {

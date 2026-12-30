@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { main } from "../../src/cli";
+import { loadSubCommands } from "../../src/cli/command-traits";
 import { akmListSources } from "../../src/commands/sources/installed-stashes";
 import { resetConfigCache } from "../../src/core/config/config";
 import { getDbPath } from "../../src/core/paths";
@@ -17,6 +18,9 @@ import { upsertEntry } from "../../src/storage/repositories/index-entries-reposi
 import type { EntryProvenance } from "../../src/storage/repositories/index-entry-types";
 import { runCliCapture } from "../_helpers/cli";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../_helpers/sandbox";
+
+// These tests read the whole command tree, whose commands are imported on demand.
+await loadSubCommands(main);
 
 let storage: IsolatedAkmStorage;
 

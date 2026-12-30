@@ -35,7 +35,7 @@ import { closestMatch } from "../core/closest-match";
 import { UsageError } from "../core/errors";
 import type { ParsedInvocation } from "../core/invocation";
 import { warn } from "../core/warn";
-import type { CommandTraits } from "./command-traits";
+import { type CommandTraits, subCommandOf } from "./command-traits";
 import {
   type CittyArgsDefinitionForScan,
   cittyComparableName,
@@ -140,10 +140,10 @@ function collectKnownArgs(root: FlagScanCommand, rawArgs: readonly string[]): Kn
     // beside `improve report`) is itself the target when the token is absent
     // or names none of them.
     const takesPositional = Object.values(cmd.args ?? {}).some((def) => def.type === "positional");
-    if (takesPositional && (token === undefined || !subCommands[token])) break;
+    if (takesPositional && (token === undefined || !subCommandOf(cmd, token))) break;
     // A group with no subcommand token: citty reports "no command specified".
     if (token === undefined) return known(false);
-    const sub = subCommands[token];
+    const sub = subCommandOf(cmd, token);
     // An unrecognized token: citty reports the unknown command, which is the
     // real problem — its flags are beside the point.
     if (!sub) return known(false);
