@@ -113,7 +113,8 @@
     min-block-size: var(--control-height);
     margin-block-end: var(--space-2);
     & h2 {
-      margin: 0;
+      /* What stands beside the heading is together at the other end. */
+      margin: 0 auto 0 0;
     }
     & > a:not(.btn) {
       font-weight: var(--weight-medium);
