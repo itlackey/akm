@@ -12,10 +12,15 @@ import { parseFrontmatterBlock } from "./frontmatter";
 import type { TocHeading } from "./markdown";
 import { fencedCodeIdentifiers, innerFrontmatterEnd } from "./markdown-projection";
 
-const markdown = new MarkdownIt({ html: true });
-// Links are read, never rendered: a target stays as it is written, whatever its scheme.
-markdown.normalizeLink = (url) => url;
-markdown.validateLink = () => true;
+/** A parser that reads links and never renders them: a target stays as it is written, whatever its scheme. */
+function linkReader() {
+  const parser = new MarkdownIt({ html: true });
+  parser.normalizeLink = (url) => url;
+  parser.validateLink = () => true;
+  return parser;
+}
+
+const markdown = linkReader();
 // Leaves an escape as its own token, which holds both what is written and what it stands for.
 markdown.core.ruler.disable("text_join");
 // Records where in its passage each inline token starts, which the parser knows and does not pass on.
@@ -29,7 +34,7 @@ markdown.inline.State = class extends markdown.inline.State {
 };
 
 // Finds the blocks and leaves their text unread: a question about blocks alone needs no links or emphasis.
-const blocksOnly = new MarkdownIt({ html: true });
+const blocksOnly = linkReader();
 blocksOnly.core.ruler.enableOnly(["normalize", "block"]);
 
 const startOf = (token: Token) => Number(token.meta?.at);

@@ -63,10 +63,10 @@ describe("validate checks asset edits by ref", () => {
   test("an asset whose text the run has checked is asked only how it is stored", async () => {
     write("tasks/twin.yml", "not: a task\n");
     write("tasks/twin.md");
-    const issues = async (textChecked: boolean) =>
-      (await akmAdapter.validate(b, [{ conceptId: "tasks/twin", op: "update", textChecked }], {})).map((d) => d.issue);
-    expect(await issues(false)).toEqual(["invalid-task-yaml", "shadowed-spelling"]);
-    expect(await issues(true)).toEqual(["shadowed-spelling"]);
+    const issues = async (textChecked: Set<string>) =>
+      (await akmAdapter.validate(b, [{ conceptId: "tasks/twin", op: "update" }], { textChecked })).map((d) => d.issue);
+    expect(await issues(new Set())).toEqual(["invalid-task-yaml", "shadowed-spelling"]);
+    expect(await issues(new Set(["tasks/twin"]))).toEqual(["shadowed-spelling"]);
   });
 
   test("a deleted winner leaves no shadow: the snapshot has one file for the concept", async () => {

@@ -90,6 +90,11 @@ describe("isInsideTable", () => {
 // ── fencedRegions / isInsideCodeFence ─────────────────────────────────────
 
 describe("fencedRegions", () => {
+  test("reads a link definition whatever its scheme, so the blocks after it are the document's", () => {
+    const definition = (url: string) => `[log]: ${url}\n- \n<b>\n\`\`\`\ntext\n\`\`\`\n`;
+    expect(fencedRegions(definition("file:///tmp/x"))).toEqual(fencedRegions(definition("https://example.com/x")));
+  });
+
   test("detects a single backtick fence", () => {
     const ls = ["before", "```", "code", "```", "after"].join("\n");
     expect(fencedRegions(ls)).toEqual([{ start: 1, end: 3 }]);

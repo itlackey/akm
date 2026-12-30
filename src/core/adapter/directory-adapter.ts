@@ -264,7 +264,6 @@ export abstract class DirectoryAdapterBase implements BundleAdapter {
     // The configured bundles a ref resolves against, this one among them. Imported here: the sources reach back to the adapters.
     const { resolveSourceEntries } = await import("../../indexer/search/search-source");
     const sources = resolveSourceEntries(rootOf(b), config);
-    const base = { root: rootOf(b), sources, config, readMoves: ctx.readMoves };
     const live = liveView(b, "walk");
     const changes: FileChange[] = [];
     for (const edit of edits) {
@@ -273,15 +272,14 @@ export abstract class DirectoryAdapterBase implements BundleAdapter {
       changes.push(
         edit.op === "delete"
           ? { path: relPath, op: "delete" }
-          : {
-              path: relPath,
-              op: edit.op,
-              ...(edit.content === undefined ? {} : { after: edit.content.toString() }),
-              textChecked: edit.textChecked,
-            },
+          : { path: relPath, op: edit.op, ...(edit.content === undefined ? {} : { after: edit.content.toString() }) },
       );
     }
-    const found = await this.checkChanges(b, changes, createFileValidateContext({ ...base, changes }));
+    const found = await this.checkChanges(
+      b,
+      changes,
+      createFileValidateContext({ ...ctx, root: rootOf(b), sources, config, changes }),
+    );
     return found.map((diagnostic) => ({
       ...diagnostic,
       ref: heldAssetRef(b.id, this.identify(diagnostic.file) ?? diagnostic.file),
@@ -289,22 +287,16 @@ export abstract class DirectoryAdapterBase implements BundleAdapter {
   }
 
   /**
-   * The checks of `changes` over `ctx` (of those whose text is not checked yet), and a finding for every concept in
-   * them that more than one file spells (`skills/x.md` and `skills/x/SKILL.md`): reads and writes act on the winner, so
-   * the ignored files are only visible here.
+   * The checks of `changes` over `ctx` (less those whose text the caller has checked), and a finding for every concept
+   * in them that more than one file spells (`skills/x.md` and `skills/x/SKILL.md`): reads and writes act on the winner,
+   * so the ignored files are only visible here.
    */
   protected async checkChanges(b: Bundle, changes: FileChange[], ctx: FileValidateContext): Promise<FileDiagnostic[]> {
-    const diagnostics = await this.validateFiles(
-      b,
-      changes.filter((change) => !change.textChecked),
-      ctx,
-    );
+    const unchecked = changes.filter(({ path }) => !ctx.textChecked?.has(this.identify(path) ?? ""));
+    const diagnostics = await this.validateFiles(b, unchecked, ctx);
     const view = snapshotView(b, buildOverlay(rootOf(b), changes));
-    const seen = new Set<string>();
-    for (const change of changes) {
-      const conceptId = this.identify(change.path);
-      if (conceptId === null || seen.has(conceptId)) continue;
-      seen.add(conceptId);
+    for (const conceptId of new Set(changes.map(({ path }) => this.identify(path)))) {
+      if (conceptId === null) continue;
       const files = this.holders(view, conceptId)?.files ?? [];
       if (files.length < 2) continue;
       const [winner, ...ignored] = files;

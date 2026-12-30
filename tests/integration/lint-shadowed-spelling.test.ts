@@ -46,12 +46,16 @@ describe("akm lint on an akm bundle", () => {
     expect(result.flagged.filter((issue) => issue.issue === "shadowed-spelling")).toEqual([]);
   });
 
-  test("reports what is wrong with an asset's text once, under its own rule", async () => {
+  test.each([
+    {},
+    { fix: true },
+    { pruneDanglingEdges: true },
+  ])("reports what is wrong with an asset's text once, under its own rule: %p", async (options) => {
     storage = withIsolatedAkmStorage();
     write("facts/plain.md", "---\ndescription: a fact\nupdated: 2026-01-01\n---\nText.\n");
     write("knowledge/cut.md", "---\ndescription: cut\nupdated: 2026-01-01\n---\nThe key is [REDACTED] now.\n");
 
-    const result = await akmLint({ dir: storage.stashDir });
+    const result = await akmLint({ dir: storage.stashDir, ...options });
     expect(result.flagged.map(({ file, issue }) => `${file} ${issue}`).sort()).toEqual([
       "facts/plain.md missing-category",
       "knowledge/cut.md redacted-content",

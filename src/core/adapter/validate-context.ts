@@ -140,15 +140,11 @@ function stripBundlePrefix(ref: string): string {
   return boundary >= 0 ? ref.slice(boundary + 2) : ref;
 }
 
-export interface FileValidateContextOptions {
+export interface FileValidateContextOptions extends ValidateContext {
   /** The primary root `changes` paths are relative to (a bundle's root, or a lint sweep's stash root). */
   root: string;
   /** The configured bundles; the roots other than `root` are consulted (disk only) for cross-bundle ref existence. */
   sources?: readonly BundleSourceRef[];
-  /** The settings of the run. */
-  config?: ValidateContext["config"];
-  /** How the recorded `moved` events are read. */
-  readMoves?: ValidateContext["readMoves"];
   /** Pending changes to overlay onto the snapshot. Empty (or omitted) for a plain sweep with nothing pending. */
   changes?: readonly FileChange[];
 }
@@ -215,5 +211,6 @@ export function createFileValidateContext(options: FileValidateContextOptions): 
     return { exists: false };
   }
 
-  return { sources, config: options.config, readMoves: options.readMoves, readFile, list, resolveRef };
+  const { config, readMoves, textChecked } = options;
+  return { sources, config, readMoves, textChecked, readFile, list, resolveRef };
 }

@@ -262,7 +262,7 @@ The template methods:
   every directory adapter.
 - `validate` turns the edits into file changes over the bundle's snapshot, runs
   `validateFiles`, and adds a `shadowed-spelling` finding for each concept more
-  than one file spells. An edit marked `textChecked` is left out of
+  than one file spells. A concept in `ValidateContext.textChecked` is left out of
   `validateFiles`: the caller has checked its text.
 - `place` returns where a create would go (the concept id, the storage key,
   whether something is kept there now, and the file to show), and refuses with a
@@ -516,11 +516,10 @@ returns.
 
 ### Validate
 
-`validateBundleAssets(bundle, { assets?, textChecked?, ctx? })` asks the bundle's adapter to
+`validateBundleAssets(bundle, { assets?, ctx? })` asks the bundle's adapter to
 `validate` every asset it lists, each as an `update`. This is `akm lint`'s scan
 of a bundle as it stands. `assets` are those a caller already read: they are
-checked with that content, so `akm lint` reads each file once. `textChecked` are
-those whose text the caller has checked: only how they are stored is.
+checked with that content, so `akm lint` reads each file once.
 
 ### Lint
 
@@ -532,8 +531,9 @@ returns its `validate` alone. The `akm` adapter's `lint` is the sweep of its
 document folders (`adapters/akm-sweep.ts`): each file's base and per-type checks,
 the skill folders, the task files (the `.yaml` near-miss included) and the
 workflow frontend, with what its own `validate` adds. The sweep hands `validate`
-the assets it has checked as `textChecked`, so each text is checked once; after a
-fix run none is, because a fix can change what another asset is told. `validate`
+the concepts it has checked as `textChecked`, so each text is checked once. After
+a run that fixed something, all are checked again: a fix can change what is wrong
+with another asset. `validate`
 never writes: a
 fix (`--fix`, `--fix-moved-refs`, `--prune-dangling-edges`) is an asset write the
 sweep makes through `writeAssets`, one session per change. `akm lint <file>`

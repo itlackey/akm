@@ -16,6 +16,4 @@ export interface FileChange {
   /** Content the change writes. Absent for `op: "delete"`. */
   after?: string;
   op: FileChangeOp;
-  /** See {@link AssetEdit.textChecked}. */
-  textChecked?: boolean;
 }

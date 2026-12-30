@@ -22,8 +22,12 @@ import { assembleAsset, assembleAssetFromString, serializeFrontmatter } from "./
  * Delegates all YAML parsing to the `yaml` library; the only responsibility
  * of this function is extracting the `---…---` block and normalizing the
  * parsed result (e.g. converting YAML timestamp values to ISO date strings).
+ * `known`: the data of `raw` when a caller has parsed it already.
  */
-export function parseFrontmatter(raw: string): {
+export function parseFrontmatter(
+  raw: string,
+  known?: Record<string, unknown>,
+): {
   data: Record<string, unknown>;
   content: string;
   frontmatter: string | null;
@@ -34,8 +38,8 @@ export function parseFrontmatter(raw: string): {
     return { data: {}, content: raw, frontmatter: null, bodyStartLine: 1 };
   }
 
-  let data: Record<string, unknown> = {};
-  if (parsedBlock.frontmatter.trim()) {
+  let data = known ?? {};
+  if (!known && parsedBlock.frontmatter.trim()) {
     try {
       const parsed = yamlParse(parsedBlock.frontmatter) as unknown;
       if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {

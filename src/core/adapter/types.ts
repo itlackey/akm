@@ -165,6 +165,8 @@ export interface ValidateContext {
   readonly readMoves?: () => readonly EventEnvelope[];
   /** The settings this run was given; the base checks read stale-path roots, `lint.skip` and the configured bundles from them. */
   readonly config?: AkmConfig;
+  /** The concepts whose text the caller has checked itself: only how they are stored is checked. */
+  readonly textChecked?: ReadonlySet<string>;
 }
 
 /** A pending change `validate` checks: the asset by its concept id, with the content it would hold. */
@@ -173,6 +175,4 @@ export interface AssetEdit {
   op: "create" | "update" | "delete";
   /** The content the asset would hold. Absent for `delete`; absent for an `update` that checks what is stored. */
   content?: string | Buffer;
-  /** The run has checked the asset's text already (`akm lint`'s sweep): only how it is stored is checked. */
-  textChecked?: boolean;
 }
