@@ -46,6 +46,9 @@ const READS_CANDIDATE_INDEX_SINCE = "0.9.17-alpha.8";
 // The oldest origin here that hashes a directory as the candidate does (`BundleAdapter.version`): from it on, an older
 // akm that shares the index (a harness plugin's bundled copy) and the candidate skip each other's directories.
 const SHARES_DIRECTORY_HASH_SINCE = "0.10.261134";
+// The first release that files a directory as the candidate does (`INDEX_CONTENT_VERSION` 1): the candidate has nothing
+// to read again in a directory that akm filed.
+const FILES_AS_CANDIDATE_SINCE = "0.10.261214";
 // The Release matrix (.github/workflows/release.yml's upgrade-rehearsal job) runs each
 // upgradeOrigins() entry in its own parallel job by setting this to one
 // origin; unset (local dev) runs every origin's describe block in this one
@@ -743,12 +746,14 @@ for (const origin of upgradeOrigins()) {
       expect(await index(previousLauncher)).toEqual(settled);
       expect(await index(candidateLauncher)).toEqual(settled);
 
-      // A folder the old akm scans after an edit is filed by its rules: the candidate reads that folder again, once,
-      // and the old akm then skips it.
+      // A folder the old akm scans after an edit is filed by its rules. Where those are not the candidate's, the
+      // candidate reads that folder again, once, and the old akm then skips it.
       fs.appendFileSync(path.join(home.stashDir, "knowledge", "widget-maintenance.md"), "\nEdited.\n");
       const oneMore = { scanned: settled.scanned + 1, skipped: settled.skipped - 1 };
       expect(await index(previousLauncher)).toEqual(oneMore);
-      expect(await index(candidateLauncher)).toEqual(oneMore);
+      expect(await index(candidateLauncher)).toEqual(
+        semverGte(previousVersion, FILES_AS_CANDIDATE_SINCE) ? settled : oneMore,
+      );
       expect(await index(previousLauncher)).toEqual(settled);
       expect(await index(candidateLauncher)).toEqual(settled);
     });
