@@ -750,7 +750,7 @@ akm health --report --window-compare 7d --format md
 | `--group-by` | Group rows by `run` (one row per `improve_runs` entry). Omit for the default summary. |
 | `--windows` | Explicit comparison window(s) as `name=...,since=ISO,until=ISO` (repeatable, up to 4). Mutually exclusive with `--window-compare`. |
 | `--read-only` | Open existing state without creating, migrating or repairing it, and skip the database write/read probe (`unknown`). Missing, corrupt or unavailable state is a failing health result. Independent of network probing: add `--no-probe` for offline inspection. |
-| `--no-probe` | Skip the `connections-and-harnesses` reachability probes and harness `--version` runs, the `cli-version` update check, the `plugin-version` and `codex-plugin-version` newest-tag lookups, and the `scheduler-binary` version check (for an offline or air-gapped host). |
+| `--no-probe` | Skip the `connections-and-harnesses` reachability probes and harness `--version` runs, the `cli-version` update check, the newest-release lookups of the four plugin checks (`plugin-version`, `codex-plugin-version`, `opencode-plugin-version`, `opencode-v2-plugin-version`), and the `scheduler-binary` version check (for an offline or air-gapped host). |
 
 By default the command opens and migrates `state.db`, verifies that the required tables exist, performs a
 write-read probe against the events stream, inspects `task_history`, checks the
@@ -758,28 +758,20 @@ configured connections and harnesses (the `connections-and-harnesses` table), an
 `--no-probe` is given, it also sends a reachability probe to each connection's
 endpoint ([3s by default](configuration.md#connections)), one probe per distinct
 combination of endpoint and timeout, checks the
-installed akm-cli version against the latest release on its channel (`cli-version`:
-GitHub's latest release, and for a prerelease install also npm's `next` tag, as
+installed akm-cli version against the latest release on the channel akm follows
+(`cli-version`: GitHub's latest release, and on `next` also npm's `next` tag, as
 `akm upgrade` reads it), and
 runs the scheduler's recorded akm binary with `--version` to check it
 against the running CLI (`scheduler-binary`).
-The `plugin-version` advisory compares the installed Claude Code plugin with the
-newest build on the channel the registered marketplace follows, read the way
-`akm upgrade --check` reads it (the version the branch's catalog offers, from the
-source and `ref` Claude registered; a marketplace pinned to a tag offers nothing
-newer). It also compares
-the `akm-cli` the plugin's `package.json` pins (the copy its hooks run, which
-shares the host's databases) with the running CLI, and says which side is older.
-`codex-plugin-version` does the same for a Codex install from the `akm-plugins`
-marketplace (the version from `codex plugin list`, the newest release on the
-`ref` and source its marketplace entry registers, and the `akm-cli` in that version's plugin
-cache under `$CODEX_HOME/plugins/cache/akm-plugins/akm/`, compared with the
-running CLI), and `opencode-plugin-version` /
-`opencode-v2-plugin-version` compare the `akm-cli` bundled in the OpenCode plugin
-the config loads with the running CLI. A plugin ahead of the CLI is fixed by
-`akm upgrade`, one behind it by updating the plugin once its channel has a
-newer build; a lookup that could not reach the marketplace is `unknown` and
-says so.
+The plugin advisories (`plugin-version` for Claude Code, `codex-plugin-version`,
+`opencode-plugin-version` and `opencode-v2-plugin-version`) compare the akm plugin
+each agent has with the newest build of the channel that plugin follows. It is
+the read `akm upgrade --check` makes: the installed build as the agent reports
+it, and the newest from the plugin package's npm tag. A plugin that is behind
+warns, and `akm upgrade` updates it; one held to a single build passes; a lookup
+that could not be made is `unknown` and says so. For Claude Code and Codex the
+npm tag is a hint: their own updater, which `akm upgrade` always runs, decides
+what is installed.
 
 Every check result with status `unknown` also carries a `reason` saying why there is no result: `off` (the feature is
 turned off), `not-probed` (the probe was not asked for), `blocked` (the check could not run or could not decide) or
@@ -2026,7 +2018,8 @@ checksummed, and staged before replacement; npm, Bun, and pnpm global installs
 use their package manager. If the package manager succeeds but `akm --version`
 reports a different version than requested, the result includes
 `installationFailed: true`. AKM runs migrations, leaves plugins unchanged
-and exits 1.
+and exits 1. That is the only case in which the plugins are left: an akm that is
+not reinstalled, or whose migration is blocked, still has its plugins updated.
 
 Upgrade replaces the installed program when a newer release exists, then runs
 `akm migrate apply` — the migrator that shipped with whatever is now installed
@@ -2062,167 +2055,173 @@ akm upgrade --channel latest # Return CLI and installed harness plugins to stabl
 | `--force` | Force upgrade even if on latest version |
 | `--skip-post-upgrade` | Skip the post-upgrade index rebuild |
 | `--skip-checksum` | Recovery only: install even when the release checksum cannot be fetched or its file is not listed. A checksum that does not match always fails. Replaces `AKM_UPGRADE_SKIP_CHECKSUM=1`, which keeps working through 0.10 with a stderr notice and is removed in 0.11 |
-| `--channel latest\|next` | Switch the CLI and installed Claude, Codex and OpenCode plugins together; works with `--check` |
+| `--channel latest\|next` | Move the CLI and every installed plugin onto the channel; changes nothing where they already follow it; works with `--check` |
 | `--allow-downgrade` | Permit an older target version during an explicit `--channel` switch |
-| `--next` | Deprecated; use `--channel next`; removed in 0.11. Include prereleases when selecting the newest CLI release; retain configured harness channels (see below). Works with `--check`, `--force` and `-q` |
+| `--next` | Deprecated; use `--channel next`; removed in 0.11. Include prereleases when selecting the newest CLI release; every plugin stays on its channel. Works with `--check`, `--force` and `-q` |
 
 Offline, or to migrate without a release check, run `akm migrate apply`
 directly: it is the same step.
 
 #### Harness plugins
 
-After the CLI step, `akm upgrade` updates the akm plugin of each agent harness
-it finds. It only updates: a plugin that is not installed is never installed,
-and a harness without the akm plugin is skipped. Each external command runs
-with a timeout, and a failure is recorded on that harness's entry without
-stopping the CLI upgrade.
+After the CLI step, `akm upgrade` updates the akm plugin of each agent that has
+one. It only updates: a plugin that is not installed is never installed. akm
+asks each agent what it has and runs the agent's own commands to change it.
+`--check` reads the same things and stops before anything changes.
 
-| Harness | Updated when | What runs |
-| --- | --- | --- |
-| Claude Code | `claude` is on `PATH`, the `akm-plugins` marketplace is configured and `akm@akm-plugins` is installed | `claude plugin marketplace update akm-plugins`, then `claude plugin update akm@akm-plugins` |
-| Codex | `codex` is on `PATH` and `akm@akm-plugins` is installed from the `akm-plugins` marketplace | `codex plugin marketplace upgrade akm-plugins` (this also refreshes the installed plugin cache) |
-| OpenCode 1 | `akm-opencode` is cached at `$XDG_CACHE_HOME/opencode/packages/akm-opencode@latest` (default `~/.cache/opencode/...`) and `opencode` is on `PATH` | If npm's `akm-opencode@latest` differs from the cached version and no OpenCode process is running: the cache directory is moved to the trash (never deleted), then `opencode debug config` is run from a temporary directory to fetch the new version. While OpenCode runs the update is `deferred` to a later `akm upgrade`. |
-| OpenCode 2 | `akm-opencode-v2` is named under `"plugins"` in the global OpenCode config (`opencode.json` or `.jsonc`) and cached at `$XDG_CACHE_HOME/opencode/npm/akm-opencode-v2@latest/<build>/`, and the `opencode2` on `PATH` (else the `opencode`) is OpenCode 2 | If npm's `akm-opencode-v2@latest` differs from the cached version (the newest `<build>` folder): `opencode plugin update <spec>` is run from a temporary directory, with the spec as the config names it. OpenCode 2 installs the new build into a fresh `<build>` folder and the running service keeps the old one until it restarts, so nothing is moved to the trash and the update is not deferred while OpenCode runs. Listed only on a host that has the plugin, so an OpenCode 1 host reports exactly what it did before. |
+| Agent | The plugin akm keeps current | How it is updated | The channel it follows |
+| --- | --- | --- | --- |
+| Claude Code | `akm@akm-plugins`, installed from a registered `akm-plugins` marketplace (`claude plugin marketplace list --json`, `claude plugin list --json`). Claude is asked only when its `known_marketplaces.json` exists, in `plugins` under `CLAUDE_CONFIG_DIR` (default `~/.claude`) or in `CLAUDE_CODE_PLUGIN_CACHE_DIR` when that is set | `claude plugin marketplace update akm-plugins`, then `claude plugin update akm@akm-plugins --scope <scope>` for each installation, run in its project | The ref the marketplace follows: none or `main` is stable, `next` is prereleases, any other ref is one build |
+| Codex | `akm@akm-plugins`, when `config.toml` registers the `akm-plugins` marketplace (`codex plugin list --marketplace akm-plugins --json`) | `codex plugin marketplace upgrade akm-plugins`, which also refreshes the installed plugin | The `ref` of that marketplace entry, read the same way |
+| OpenCode 1 | `akm-opencode`, named under `"plugin"` in the global OpenCode config (`opencode.json`, `opencode.jsonc`, or the file `OPENCODE_CONFIG` names), when `opencode` is OpenCode 1 | The cached build is moved to the trash (never deleted) and `opencode debug config` is run from a temporary folder, so OpenCode fetches the plugin again. It waits while an OpenCode 1 is running | Its spec: the bare name or `@latest` is stable, `@next` is prereleases, any other spec is one build |
+| OpenCode 2 | `akm-opencode-v2`, named under `"plugins"` in the global OpenCode config, when `opencode2` on `PATH` (else `opencode`) is OpenCode 2 | `opencode plugin update <spec>`; the new build goes beside the old one, so OpenCode may be running | Its spec, read the same way |
 
-The two OpenCode plugins never touch each other: `akm-opencode` is only looked
-for in OpenCode 1's cache and `plugin` key, `akm-opencode-v2` only in OpenCode
-2's cache and `plugins` key. Before moving a cache, akm reads `--version` of the
-binary that owns it (`opencode` for OpenCode 1; for OpenCode 2 `opencode2` when
-it is on `PATH`, else `opencode`) and skips the plugin when that binary is the
-other major, since only the matching major can re-create that cache; akm never
-installs or replaces `opencode`. A spec that appears only under the legacy
-`plugin` key for OpenCode 2 is skipped with a note (move it to `plugins`). akm's
-own runtime does not depend on this step: it runs its own pinned OpenCode binary,
-fetched by akm (see [Configuration](configuration.md#without-a-harness)).
+Claude Code and Codex are the ones that know what their marketplace holds, so
+their updaters run on every `akm upgrade`, and the plugin is `updated` when the
+agent then reports another build and `current` when it does not. OpenCode
+fetches its plugins from npm, so akm reads the newest build of the plugin's
+channel from the npm tag of that name (`akm-opencode`, `akm-opencode-v2`) and
+runs OpenCode's update only when that build is newer than the installed one.
 
-OpenCode 2 has its own updater, `opencode plugin check` and `opencode plugin update`,
-which akm uses for `akm-opencode-v2`. Two things to know when you run them by
-hand: `plugin list` and `plugin check` print "No plugins found" until the
-OpenCode service has loaded its plugins after a restart, and `plugin update`
-leaves the old `<build>` folders under the cache folder (the newest one is the
-one in use).
+akm asks npm about a Claude Code or Codex plugin in two cases, and reads the
+`akm-opencode` tags for them (every akm plugin is released at one version):
+under `--check`, to say whether an update would change the build, and before a
+channel switch, so a switch never moves a plugin back to an older build. When
+npm does not answer, a plugin that needed the answer is `unknown` under
+`--check` and `failed` in a run, and it is left as it was; a plain run of Claude
+Code's and Codex's updaters needs no answer.
+
+The result has a `plugins` array with one entry for each plugin found:
+`{ "harness", "outcome", "from"?, "to"?, "channel"?, "targetChannel"?, "message"? }`.
+`harness` is `claude-code`, `codex`, `opencode` or `opencode-v2`. `from` and `to`
+are the builds before and after (under `--check`, `to` is the build an update
+installs). `channel` is the channel the plugin follows when the run ends:
+`latest`, `next`, or `pinned` for one held to a single build. `targetChannel` is
+the channel `--channel` asked for. An entry has only what akm could read: a
+Claude Code or Codex plugin whose program is not on `PATH` has neither `from`
+nor `channel`, a plugin whose marketplace does not come from Git has no
+`channel`, and a plugin that is gone after a failed run has neither `to` nor
+`channel`.
+
+A switch in Claude Code is Claude's own commands: the marketplace is removed and
+added again on the other channel, and the plugin is installed again wherever it
+was (and turned off again where it was off). Removing the marketplace makes
+Claude Code uninstall the plugin and delete what the plugin had saved. If Claude
+refuses the new channel, akm puts the marketplace back as it was. If an
+installation cannot be put back, the entry is `failed` and `message` ends with
+the `claude plugin` commands that do it.
+
+| `outcome` | Meaning |
+| --- | --- |
+| `updated` | The agent now reports a different build, or with `--channel` the same build on the channel asked for. |
+| `current` | Its channel has nothing newer, or it is held to one build. For Claude Code and Codex that is what their updater found; nothing is run for OpenCode or for a plugin held to one build. |
+| `pending` | `--check` only: an update would change the build, or `--channel` would change the channel. |
+| `deferred` | An OpenCode 1 is running, so its cache was left. Quit OpenCode and run the same command again. On Linux a running OpenCode 2 (akm's own runtime included) or an OpenCode in a container does not count; on macOS and Windows any running OpenCode does. |
+| `skipped` | akm leaves it alone, and `message` says what to do: the agent's program (`claude`, `codex`, `opencode`) is not on `PATH`, an OpenCode 2 plugin is under the old `"plugin"` key (move it to `"plugins"`), or, under `--check` or `--channel`, a Claude Code or Codex `akm-plugins` marketplace does not come from Git. Such a marketplace has no release channels and npm does not say what it holds, so only `akm upgrade` with neither flag updates its plugin, by running the agent's updater. |
+| `failed` | The agent could not be read, one of its commands failed, a release akm needed from npm could not be read, akm could not tell whether OpenCode 1 is running, the agent still follows the old channel after a switch, the plugin is no longer installed, or OpenCode still reports the same build after an update. An OpenCode plugin that OpenCode did not fetch is `failed` once: OpenCode fetches it the next time it starts, so the next run has no entry for it until then. |
+| `unknown` | `--check` only: the newest release could not be read. |
+
+`message` is set on `deferred`, `skipped`, `failed` and `unknown`, and says why.
+A `failed` plugin makes `akm upgrade` exit `1` (not `--check`), and does not stop
+the other plugins; no other outcome changes the exit status, with or without
+`--channel`. `akm upgrade --channel` also exits `1`, after doing everything
+else, when akm's config cannot be loaded and so cannot record the channel: the
+result then has `channelNotRecorded` with the reason, and a later plain
+`akm upgrade` follows what the config file already names, else the channel the
+installed version came from. The text output has a line for each plugin that is not
+`current`, and under `--channel` for one that stays on another channel, so on an
+up-to-date machine it prints nothing for plugins unless one is `skipped`.
+
+The two OpenCode plugins never touch each other: `akm-opencode` belongs to
+OpenCode 1 and `akm-opencode-v2` to OpenCode 2. akm reads `--version` of the
+binary first and has no entry for a plugin whose major is not the one installed,
+since only the matching major can fetch that plugin. akm never installs or
+replaces `opencode`. A plugin that only a project's OpenCode config names is not
+looked at: akm does not know which project OpenCode runs in. akm's own runtime
+does not depend on this step: it runs its own pinned OpenCode binary, fetched by
+akm (see [Configuration](configuration.md#without-a-harness)).
+
+Two things to know about OpenCode 2's own `opencode plugin` commands: `plugin
+list` and `plugin check` print "No plugins found", and `plugin update` answers
+"Plugin is not configured", until the OpenCode service has loaded the config as
+it is now, which takes a few seconds after a start or an edit (akm asks again
+for up to 15 seconds); and `plugin update` leaves the old `<build>` folders
+under the cache folder (the newest one is the one in use).
 
 Claude Code does not update third-party marketplaces on its own (the Claude
-desktop app turns plugin updates off), and OpenCode never re-checks a cached
+desktop app turns plugin updates off), and OpenCode 1 never re-checks a cached
 plugin, so neither moves without this step. Codex refreshes its git
 marketplaces at every start.
 
-The result gains a `plugins` array, one entry per harness:
-`{ "harness": "claude-code" | "codex" | "opencode" | "opencode-v2", "outcome": ..., "from"?, "to"?, "message"? }`.
-`outcome` is `updated`, `current`, `skipped`, `deferred` or `failed`; under
-`--check` it can also be `pending` or `unknown`. A plugin state akm could not read is
-`failed` with the reason, with or without `--channel` and under `--check` too: the
-`claude` or `codex` command is present but fails, `opencode.json(c)` exists but cannot
-be read or parsed, or Codex's `config.toml` cannot be parsed (never `skipped`, and a
-failed entry with `channel: "unknown"` carries no `channelMismatch`). `--check` writes
-nothing, and reports the plan a real run would carry out, `--channel` included: an
-OpenCode `@next` plugin newer than npm's `@latest` stays ("stays at ...; latest has
-nothing newer") with no config edit, and the CLI's own "stays" decision shows in
-`latestVersion` and `updateAvailable`. For
-Claude Code and Codex it reads the akm build the channel in force offers, the same
-read the real switch makes and `akm health` makes: the catalog and plugin manifest
-of the channel's branch of the marketplace the harness has registered, read from a
-blobless clone with nothing checked out in a temporary folder. The channel is
-the `--channel` asked for, else the one the marketplace follows. It reports
-`pending`, with that build as `to`, when it is newer than the installed one, else
-`current`; with `--channel`, a plugin whose channel has nothing newer (or whose
-build cannot be read) is `current` and stays, as the switch itself leaves it. A
-plain check whose marketplace cannot be read reports `unknown`, with the reason in
-`message`. For OpenCode it compares the cached version with npm, so it reports
-`pending` when an update is due. A `failed` plugin makes `akm upgrade` exit `1` (not
-`--check`). On an up-to-date machine the text output prints nothing for
-plugins.
-
 **The CLI does not wait for plugins.** The CLI target is the newest akm on the
-selected channel (`--channel`, `next` for `--next`, otherwise the channel the
-installed akm is on: `next` for a prerelease, `latest` for a stable release), whatever
-the plugins pin. It never moves the CLI to an older version without
-`--channel` and `--allow-downgrade`: when the channel offers nothing newer, akm
-stays and says so. Plugins update to their own channel's newest build; a plugin
-running an older bundled akm reports itself stale through `akm doctor` and
-updates with its own release.
+selected channel: `--channel`, `next` for `--next`, otherwise the channel akm
+follows. That is the one the last `akm upgrade --channel` recorded in the
+config file as [`upgrade.channel`](configuration.md#upgrade), so an akm on
+prereleases keeps getting them after it installs a stable build. Until a channel
+is recorded it is the one the installed version came from: `next` for a
+prerelease, `latest` for a stable release. On
+`next` that is the npm `next` tag of `akm-cli` or the latest stable release,
+whichever is newer. akm never moves to an older version without `--channel` and
+`--allow-downgrade`: when the channel offers nothing newer, akm stays and says
+so. With `--channel`, on `next`, or when akm stays, npm, Bun and pnpm installs run
+`<manager> add|install -g akm-cli@<that exact version>`; a stable upgrade with no
+`--channel` installs `akm-cli@latest`. Standalone binaries download the GitHub
+release tagged `v<that version>` and verify its checksum as usual. Each plugin updates to the newest build of its own
+channel, and its version numbers are its own.
 
 #### Prereleases (`--next`)
 
-`--next` is Deprecated; use `--channel`; removed in 0.11.
+`--next` is Deprecated; use `--channel next`; removed in 0.11. It chooses the
+`next` channel for the akm CLI for one run and leaves every plugin on the
+channel it follows.
 
-`akm upgrade --next` means "newest available, prereleases included". The result
-carries `channel: "next"` (`"latest"` otherwise), plus the CLI's inferred `currentChannel` and each installed plugin's configured `channel` and `channelMismatch`.
-A plugin is updated, current within its configured channel, or skipped with the reason in its `message`; a channel is
-never switched without `--channel`. When a plugin's bundled akm differs from the CLI, its `message` also names the
-engine skew `akm health` reports. The text output, AKM Desktop and the scheduled version check show the same result.
+#### Switching channels (`--channel`)
 
-- **CLI.** The target is the `next` dist-tag of `akm-cli` (read from the npm
-  registry, so it works for binary installs too) when that is newer than the
-  latest stable release; otherwise the latest stable release. It never moves
-  backwards. npm, Bun and pnpm installs run `<manager> add|install -g akm-cli@<that exact version>`;
-  standalone binaries download the GitHub release tagged `v<that version>`
-  (prereleases are GitHub releases too) and verify its checksum as usual.
-- **OpenCode.** OpenCode resolves a bare `"akm-opencode"` in its `plugin` list
-  to `@latest`, and caches `@next` in its own folder
-  (`$XDG_CACHE_HOME/opencode/packages/akm-opencode@next`). akm does not edit
-  your OpenCode config, so it can only follow `@next` when you ask for it:
+`akm upgrade --channel next` moves akm and every installed plugin onto
+prereleases; `--channel latest` moves them back to stable. The run records the
+channel as `upgrade.channel` in the config file, and later runs with no
+`--channel` follow it. On a machine that is already there it switches nothing,
+so a schedule or AKM Desktop can pass it on every run. `--check --channel`
+reports the same plan and writes nothing.
 
-  ```json
-  { "plugin": ["akm-opencode@next"] }
-  ```
+For each plugin that follows another channel, or is held to one build, akm has
+the agent follow the channel and then updates it as above:
 
-  With that line in the global OpenCode config (`~/.config/opencode/opencode.json`
-  or `.jsonc`, or the file named by `OPENCODE_CONFIG`), the cache refresh uses
-  `akm-opencode@next` instead of `@latest`, on a plain `akm upgrade` too: the
-  plugin follows the channel its own config names, as the Claude Code and Codex
-  plugins follow the channel their marketplace is registered on. If
-  `akm-opencode@next` is missing, the OpenCode entry is `failed`; the CLI upgrade
-  is unaffected.
+- **Claude Code.** Claude has no command that moves a marketplace to another
+  branch, so akm runs `claude plugin marketplace remove akm-plugins` (a refusal
+  leaves everything as it was, and the plugin is `failed`), then
+  `claude plugin marketplace add <its source>`, with `@next` (`#next` for a Git
+  URL) for prereleases, then `claude plugin install akm@akm-plugins --scope
+  <scope>` for each installation, in its project, and `claude plugin disable`
+  for one that was turned off. Removing the marketplace uninstalls the plugin,
+  and Claude deletes the options and data it saved for it. If Claude refuses the
+  add, the marketplace is added back on the ref it had and the plugin is
+  installed again; if Claude refuses that too, the plugin is `failed` and its
+  `message` carries the commands that add the marketplace and the plugin again.
+  akm does not edit Claude's `settings.json`.
+- **Codex.** `codex plugin marketplace remove akm-plugins` (a refusal leaves
+  the marketplace as it was, and the plugin is `failed`), then
+  `codex plugin marketplace add <its source>`, with `--ref next` for
+  prereleases. If Codex refuses, the marketplace is added back on the ref it had;
+  if Codex refuses that too, the plugin is `failed` and its `message` carries
+  the command that adds the marketplace again.
+- **OpenCode.** The plugin's spec in the global OpenCode config becomes
+  `<package>@next`, or the bare `<package>` for stable. Only that string
+  changes: comments, the entry's options and every other setting stay.
 
-  OpenCode 2's `akm-opencode-v2` follows the same rule with its own spec:
-  `{ "plugins": ["akm-opencode-v2@next"] }`, cached under
-  `$XDG_CACHE_HOME/opencode/npm/akm-opencode-v2@next/`.
+Codex's and OpenCode's installed plugin, whether it is enabled, its settings and
+Codex's trusted hooks stay through a switch. Claude Code's plugin is installed
+again, as above. Restart the agent to load an updated plugin.
 
-  Without that line the OpenCode entry is `skipped` and its message names the line
-  to add.
-- **Claude Code and Codex.** Their plugin comes from the `akm-plugins` git
-  marketplace, and the channel is the ref the marketplace follows: the default
-  branch is stable, the `next` branch carries prereleases. `akm upgrade` updates
-  whatever ref the marketplace follows. `--next` alone leaves that ref unchanged;
-  `--channel next` changes it. Under `--next` their entries carry a note naming
-  the ref followed.
-  The plugins need akm 0.10.261001 or newer; any newer akm passes.
-- `--check --next` reports all of this and changes nothing.
-
-#### Switching channels together (`--channel`)
-
-`akm upgrade --channel next` selects the actual npm `next` CLI tag and changes
-installed harness plugins to their `next` branch or package tag.
-`--channel latest` selects stable and removes those prerelease refs. An explicit
-switch may replace a pinned plugin spec. The same rule applies to each component
-(the akm CLI, each OpenCode plugin, the Claude Code marketplace and the Codex
-marketplace): if the channel's newest build is newer than the installed one, the
-component switches and updates; if it is equal or older, the component is left
-completely untouched (no spec or ref change, no refresh) and reported as
-`current` with a message such as "akm stays at 0.10.261121; next has nothing
-newer". Nothing errors for this. `--allow-downgrade` switches every component
-and moves it to the channel's version.
-A failed CLI install or migration stops the plugin switch.
-
-Claude and Codex retain their marketplace registrations, plugin enablement,
-`pluginConfigs`, and unrelated settings. akm edits only the marketplace ref,
-then uses the native updater. Claude's installed user, project and local scopes
-are updated explicitly. OpenCode changes only the installed plugin's spec,
-retaining tuple options and JSONC comments, then refreshes the desired cache.
-Every changed config file has a sibling `.akm-channel-*.bak` backup, whose path
-appears in that harness's `backups` result. Restart the harness to load updates.
-
-`--check --channel next` shows `channel`, `targetChannel` and mismatches without
-writing settings or fetching Git marketplaces. The CLI's `currentChannel` is
-inferred from its version: prerelease means `next`, otherwise `latest`.
-A configured channel is distinct from a successful refresh: native update
-failures retain the configured target and backup paths but report `failed`.
-An installed plugin left on the other channel, including OpenCode awaiting
-shutdown, makes an explicit switch exit `1`; retry after resolving its reported
-cause. A plugin already on the channel whose update is `deferred` or `skipped`
-is reported in its entry and does not, as in an upgrade with no `--channel`.
-The switch is coordinated, not a transaction across independent harnesses.
+A channel whose newest build is older than the installed one leaves that plugin
+on the channel it follows, reported `current`; akm itself stays the same way.
+`--allow-downgrade` moves them. A failed CLI install stops before the plugins; a
+plugin that cannot be switched does not stop akm's own switch, which has already
+run. The exit status is the same as without `--channel`: `1` when the install or
+the migration failed or a plugin is `failed`. A plugin that waits for OpenCode 1
+to close (`deferred`) stays on the channel it follows until the same command is
+run again. The switch is not a transaction across agents: each plugin has its
+own outcome.
 
 #### Containers
 

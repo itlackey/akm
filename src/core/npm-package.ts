@@ -15,7 +15,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { sleep, writeResponseToFileCapped } from "../runtime";
-import { fetchWithRetry, isRecord } from "./common";
+import { fetchWithRetry, isRecord, readBodyWithByteCap } from "./common";
 import { releaseLock } from "./file-lock";
 import { formatLockHolderPid, tryAcquireRunLock } from "./run-lock";
 import { extractTarGzMembers } from "./tar";
@@ -32,6 +32,17 @@ function sha512Integrity(file: string): Promise<string> {
       .on("error", reject)
       .on("end", () => resolve(`sha512-${hash.digest("base64")}`));
   });
+}
+
+/** The dist-tags of a package: which version each tag (`latest`, `next`, ...) points at. */
+export async function npmDistTags(
+  name: string,
+  fetchOptions?: { timeout?: number; retries?: number },
+): Promise<Record<string, unknown>> {
+  const url = `${NPM_REGISTRY}/-/package/${encodeURIComponent(name)}/dist-tags`;
+  const response = await fetchWithRetry(url, { headers: { accept: "application/json" } }, fetchOptions);
+  if (!response.ok) throw new Error(`npm did not answer for ${name}: ${response.status} ${response.statusText}`);
+  return JSON.parse(await readBodyWithByteCap(response, 1024 * 1024)) as Record<string, unknown>;
 }
 
 /** Throws unless the tarball at `file` has the integrity the registry lists for it. */

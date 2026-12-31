@@ -21,6 +21,7 @@ import {
   withoutLeading,
   withoutModelFlag,
 } from "../harness";
+import { codexPlugin } from "./plugin";
 import { CodexProvider } from "./session-log";
 
 export { CodexProvider } from "./session-log";
@@ -35,6 +36,7 @@ export class CodexHarness implements AkmHarness {
   // means "running under codex"; its value (e.g. "seatbelt") is a sandbox mode, not a session id.
   readonly presenceEnv = ["CODEX_SANDBOX"] as const;
   readonly sessionLogProvider = (): SessionLogHarness => new CodexProvider();
+  readonly plugins = [codexPlugin];
   readonly systemPrompt = false;
   readonly nativeAgent = false;
   readonly confinable = true;

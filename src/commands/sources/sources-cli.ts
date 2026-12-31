@@ -30,8 +30,8 @@ import {
 import { noteUpgrade } from "../../cli/usage-kinds";
 import { toErrorMessage } from "../../core/common";
 import { pkgVersion } from "../../version";
-import { runUpgrade } from "./plugin-upgrade";
-import { checkForUpdate, performUpgrade } from "./self-update";
+import { pluginRelease, runUpgrade } from "./plugin-upgrade";
+import { checkForUpdate, performUpgrade, recordChannel } from "./self-update";
 import { akmClone } from "./source-clone";
 import { akmSyncAll, syncOne } from "./sync";
 
@@ -85,8 +85,10 @@ export const upgradeCommand = defineJsonCommand({
       },
       pkgVersion,
       {
-        checkForUpdate: (version, channel, exactChannel) => checkForUpdate(version, undefined, channel, exactChannel),
+        checkForUpdate: (version, channel) => checkForUpdate(version, undefined, channel),
         performUpgrade: (check, opts) => performUpgrade(check, opts),
+        pluginRelease,
+        recordChannel,
       },
     );
     if (run.mode === "check") {

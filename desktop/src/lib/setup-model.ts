@@ -34,20 +34,6 @@ export interface HostSnapshot {
 export const harnessLabel = (harness: { id: string; major?: number }) =>
   harness.id === "opencode" && harness.major === 2 ? "OpenCode 2" : agentLabel(harness.id);
 
-/**
- * The one release channel for the host's CLI and plugins: the saved choice, else the channel akm reports the installed
- * CLI follows, else (no host CLI yet, so setup installs the release that matches this app) Desktop's own release stage.
- * Desktop never derives a channel from a host version.
- */
-export const pluginChannel = (
-  engine: string | undefined,
-  saved?: "latest" | "next",
-  reported?: string,
-): "latest" | "next" =>
-  saved ??
-  (reported === "latest" || reported === "next" ? reported : undefined) ??
-  (engine && /^\d+\.\d+\.\d+-/.test(engine) ? "next" : "latest");
-
 /** What the harness says about the akm plugin, in words. */
 export function pluginLine(harness: HostHarness): string {
   if (!harness.installed) return "Not installed";
@@ -87,9 +73,9 @@ export function pluginPlan<T extends { harness: string }>(
   return plugins?.find((plugin) => plugin.harness === name);
 }
 
-/** Whether akm's check for a plugin asks something of the person: an update to install, one deferred, or a failure. */
+/** Whether akm's check for a plugin has an update for the person to install, now or once the agent is closed. */
 export const pluginNeedsUpdate = (plan: { outcome?: string } | undefined): boolean =>
-  ["pending", "deferred", "failed"].includes(plan?.outcome ?? "");
+  ["pending", "deferred"].includes(plan?.outcome ?? "");
 
 /** Nothing is configured: no bundle and no working library. The app opens on Setup then. */
 export const isUnconfigured = (listing: { bundles: unknown[]; workingStash: unknown | null }) =>

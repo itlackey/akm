@@ -14,25 +14,23 @@
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Time from "./ui/Time.svelte";
   import Unread from "./ui/Unread.svelte";
-  import { harnessLabel, pluginChannel, pluginLine, pluginPlan } from "./setup-model";
+  import { harnessLabel, pluginLine, pluginPlan } from "./setup-model";
   import {
     actSoftware as act,
     followSoftware,
     runSoftware,
-    savePreference,
+    saveUpdateChannel,
     software,
     type SoftwareSnapshot,
   } from "./state/software.svelte";
   import { showToast } from "./state/toasts.svelte";
-  import { channelWords, planIsFor, planText, upgradeOutcomeText } from "./upgrade-outcome";
+  import { channelWords, type PluginEntry, planIsFor, planText } from "./upgrade-outcome";
   const releases = "https://github.com/itlackey/akm/releases";
   let { answer }: { answer: Answer<SoftwareSnapshot> } = $props();
   const data = $derived(answer.current),
     submitting = $derived(software.submitting);
-  // The one release channel for the host's CLI and plugins (the same rule as setup).
-  const channel = $derived(
-    pluginChannel(data?.engine, data?.preferences?.pluginChannel, data?.host.upgrade?.currentChannel),
-  );
+  // The one release channel for the host's CLI and plugins: the one akm follows.
+  const channel = $derived(data?.channel ?? "latest");
   const hostBusy = $derived(submitting || Boolean(data && data.host.phase !== "idle"));
   const updateBusy = $derived(submitting || Boolean(data?.desktop.menu?.busy));
   const skew = $derived(data?.hostVersion?.skew);
@@ -46,11 +44,11 @@
     !planned ||
       unverified ||
       upgrade?.updateAvailable ||
-      (upgrade?.plugins ?? []).some((item) => !["current", "skipped"].includes(item.outcome ?? "")),
+      // An update a plugin waits for; one that could not be read or checked is not helped by Update.
+      (upgrade?.plugins ?? []).some((item) => ["pending", "deferred"].includes(item.outcome ?? "")),
   );
   const agents = $derived(data?.host.harnesses.filter((harness) => harness.installed) ?? []);
   const absent = $derived(data?.host.harnesses.filter((harness) => !harness.installed).map(harnessLabel) ?? []);
-  const outcomes = $derived((data?.host.action?.upgrade?.plugins ?? []).filter((item) => item.outcome));
   // Desktop's own update state, from the main process (electron-updater).
   const update = $derived(data?.desktop.update);
   const embeddedPrerelease = $derived(/^\d+\.\d+\.\d+-/.test(data?.desktop.version ?? ""));
@@ -62,10 +60,21 @@
   const waitsForStable = $derived(updateChannel === "stable" && embeddedPrerelease);
   const checksDesktop = $derived(update && update.state !== "unsupported");
   const whyUnchecked: Record<string, string> = {
-    off: "Turned off by AKM_DESKTOP_UPDATES=off",
-    "not-appimage": "On Linux, only the AppImage checks for updates",
-    development: "A development run does not check for updates",
+    off: "Update checks are turned off by AKM_DESKTOP_UPDATES=off.",
+    "not-appimage": "On Linux, only the AppImage updates itself.",
+    development: "A development run does not update itself.",
   };
+  /** One plugin's state as a sentence: what akm's plan for the chosen channel does with it, or with no plan what the agent reports. */
+  function pluginStatus(harness: (typeof agents)[number], plan: PluginEntry | undefined): string {
+    const state = harness.plugin?.state;
+    if (!plan || !planned) return state === "installed" ? "Installed." : `${pluginLine(harness)}.`;
+    // A plugin akm leaves on another channel than the one chosen: said, so the difference is not a puzzle.
+    const stays = plan.outcome === "current" && plan.channel !== channel ? channelWords(plan.channel) : undefined;
+    return (state === "disabled" ? "Turned off. " : "") + (stays ? `Up to date, ${stays}.` : planText(plan));
+  }
+  /** The build akm's plan read, which is the one its sentence is about; with no plan, the one the agent lists. */
+  const pluginVersion = (harness: (typeof agents)[number], plan: PluginEntry | undefined) =>
+    (planned ? plan?.from : undefined) ?? (harness.plugin?.state === "installed" ? harness.plugin.version : undefined);
   // What the host is doing, in words, for the status line a screen reader hears.
   const phases: Record<string, string> = {
     check: "Checking akm and the plugins…",
@@ -75,17 +84,21 @@
   };
   // The Desktop choice that is saved but has not reached the running updater; Try again sends it again.
   let unapplied = $state<{ value: string; reason: string } | null>(null);
-  async function choose(key: "updateChannel" | "pluginChannel", value: string) {
-    if (key === "updateChannel") unapplied = null;
-    const result = await savePreference(key, value);
+  async function chooseDesktopChannel(value: string) {
+    unapplied = null;
+    const result = await saveUpdateChannel(value);
     if (!result) return;
     if (result.applied === false) {
       unapplied = { value, reason: result.applyError ?? "" };
       return;
     }
     showToast({ title: "Release channel saved" });
-    // The choice changes what Update does, so the plan for it is asked for at once.
-    if (key === "pluginChannel") await run("check", {}, "host-cli");
+  }
+  /** Record the channel chosen for akm and its plugins, and ask akm for its plan on it. */
+  async function chooseChannel(select: HTMLSelectElement) {
+    await run("check", { channel: select.value }, "akm-channel");
+    // The select says what akm follows: a choice made while something else runs, or one akm could not save, is not it.
+    select.value = channel;
   }
   /**
    * Run a host action from its button and wait for it. The button stays focusable while busy; if it is gone when the
@@ -121,6 +134,7 @@
       <div>
         <div class="section-head">
           <h2>Programs</h2>
+          {#if data.host.checkedAt}<span class="field-hint">Checked <Time value={data.host.checkedAt} /></span>{/if}
           <button
             class="btn-secondary icon-label"
             aria-disabled={hostBusy || updateBusy}
@@ -145,9 +159,7 @@
                   ? `Could not download version ${update.version ?? ""}. It is tried again in six hours.`
                   : "Could not check for updates."}
                 <a href={releases}>Check the releases page</a>
-              {:else}{update?.state === "unsupported" && update.reason === "off"
-                  ? "Update checks are turned off."
-                  : "It does not update by itself."}
+              {:else}{whyUnchecked[update?.reason ?? ""] ?? "It does not update by itself."}
                 <a href={releases}>Check the releases page</a>{/if}
             </p>
           </div>
@@ -241,8 +253,8 @@
           {#if data.host.cli?.installed && !data.host.cli.runnable && !data.host.cliManaged}<p
               class="notice notice-warn"
             >
-              AKM Desktop did not install this akm, so it does not replace it. Reinstall it the way you installed it, or
-              remove it and use Install akm.
+              AKM Desktop did not install the akm at <span class="mono">{data.host.cli.path}</span>, so it does not
+              replace it. Reinstall it the way you installed it, or remove it and use Install akm.
             </p>{/if}
           {#if data.host.unsettled}<p class="notice notice-warn" role="status">
               The earlier {data.host.unsettled} was stopped and may still be running. Check for updates before you try again.
@@ -250,9 +262,8 @@
           <!-- The region is always there, so a receipt arriving in it is announced. -->
           <div role="status">
             {#if data.host.receipt}<p class="notice">{data.host.receipt}</p>{/if}
-            {#each outcomes as item (item.harness)}<p class="field-hint">{upgradeOutcomeText(item)}</p>{/each}
             {#if data.host.upgrade?.installMethod === "package-local"}<p class="field-hint">
-                This akm belongs to another package. Update it there.
+                The akm at <span class="mono">{data.host.cli?.path}</span> belongs to another package. Update it there.
               </p>{/if}
           </div>
           {#if held}<p class="notice notice-warn" role="status" id="host-cli-behind">
@@ -273,7 +284,7 @@
                   id="desktop-channel"
                   value={updateChannel}
                   aria-describedby={waitsForStable ? "desktop-channel-hint" : undefined}
-                  onchange={(event) => choose("updateChannel", event.currentTarget.value)}
+                  onchange={(event) => chooseDesktopChannel(event.currentTarget.value)}
                   ><option value="stable">Stable</option><option value="prerelease">Prerelease</option></select
                 >
                 {#if waitsForStable}<p class="field-hint" id="desktop-channel-hint">
@@ -285,7 +296,8 @@
               <select
                 id="akm-channel"
                 value={channel}
-                onchange={(event) => choose("pluginChannel", event.currentTarget.value)}
+                aria-disabled={hostBusy}
+                onchange={(event) => chooseChannel(event.currentTarget)}
                 ><option value="latest">Stable</option><option value="next">Prerelease</option></select
               >
             </div>
@@ -295,56 +307,31 @@
               <button
                 class="btn-secondary"
                 aria-label="Try applying the update channel again"
-                onclick={() => unapplied && choose("updateChannel", unapplied.value)}>Try again</button
+                onclick={() => unapplied && chooseDesktopChannel(unapplied.value)}>Try again</button
               >
             </div>{/if}
           {#if data.preferences?.unreadable}<p class="notice notice-warn" role="alert">
-              The saved channel could not be read. Choose it again to check for updates. ({data.preferences.unreadable
-                .error})
+              The saved channel of AKM Desktop could not be read. Choose it again.
             </p>{/if}
         </section>
       </div>
       <div>
-        <section aria-labelledby="installation">
+        <section aria-labelledby="harness-plugins" aria-busy={hostBusy}>
           <div class="section-head">
-            <h2 id="installation">Installation</h2>
+            <h2 id="harness-plugins">Agent plugins</h2>
             <a href={appHref("/setup")}>Run setup again</a>
           </div>
-          <dl class="kv">
-            <dt>akm in AKM Desktop</dt>
-            <dd>{data.engine}</dd>
-            {#if update?.state === "unsupported" && whyUnchecked[update.reason ?? ""]}<dt>Update checks</dt>
-              <dd>{whyUnchecked[update.reason ?? ""]}</dd>{/if}
-            <dt>akm on this computer</dt>
-            <dd class="mono">{data.host.cli?.path ?? `${data.host.cliDirectory} (new installations)`}</dd>
-            <dt>Installed by</dt>
-            <dd>{upgrade?.installMethod ?? "akm's own installer"}</dd>
-            {#if upgrade?.currentChannel}<dt>Follows</dt>
-              <dd>{upgrade.currentChannel === "next" ? "Prerelease" : "Stable"}</dd>{/if}
-            <dt>Last checked</dt>
-            <dd>
-              {#if data.host.checkedAt}<Time value={data.host.checkedAt} />{:else}Not yet{/if}
-            </dd>
-            <dt>Last command</dt>
-            <dd class="mono">{data.host.command ?? "Not run"}</dd>
-          </dl>
-        </section>
-        <section class="group" aria-labelledby="harness-plugins" aria-busy={hostBusy}>
-          <div class="section-head"><h2 id="harness-plugins">Agent plugins</h2></div>
-          <!-- A list: each item is one agent, named first, then its plugin's state and what akm's plan does with it. -->
+          <!-- A list: each item is one agent and its plugin's version, then one sentence: its state, or what Update does. -->
           {#if agents.length}<ul class="plugin-list" aria-labelledby="harness-plugins">
               {#each agents as harness (harness.id)}
                 {const plan = $derived(pluginPlan(harness, upgrade?.plugins))}
-                {const followed = $derived(plan?.channel === channel ? "" : channelWords(plan?.channel))}
                 <li class="program row">
                   <h3 id="plugin-{harness.id}" tabindex="-1">
                     <AgentMark agent={harness.id} name={harnessLabel(harness)} />
+                    {@render version(pluginVersion(harness, plan))}
                   </h3>
                   <div>
-                    <p>
-                      {pluginLine(harness)}{followed ? `, ${followed}` : ""}.
-                      {#if plan && planned}{planText(plan)}{/if}
-                    </p>
+                    <p>{pluginStatus(harness, plan)}</p>
                     {#if harness.plugin?.note}<p class="field-hint">{harness.plugin.note}</p>{/if}
                     {#if harness.plugin?.detail}<pre class="original">{harness.plugin.detail}</pre>{/if}
                   </div>

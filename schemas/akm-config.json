@@ -634,6 +634,19 @@
       },
       "additionalProperties": {}
     },
+    "upgrade": {
+      "type": "object",
+      "properties": {
+        "channel": {
+          "type": "string",
+          "enum": [
+            "latest",
+            "next"
+          ]
+        }
+      },
+      "additionalProperties": {}
+    },
     "archiveRetentionDays": {
       "type": "number",
       "minimum": 0
@@ -2555,6 +2568,19 @@
             },
             "report": {
               "type": "boolean"
+            }
+          },
+          "additionalProperties": {}
+        },
+        "upgrade": {
+          "type": "object",
+          "properties": {
+            "channel": {
+              "type": "string",
+              "enum": [
+                "latest",
+                "next"
+              ]
             }
           },
           "additionalProperties": {}

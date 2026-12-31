@@ -12,6 +12,7 @@ import {
   config,
   documents,
   feedback,
+  plugins,
   proposals,
   sensitive,
   setup,
@@ -21,15 +22,7 @@ import { USAGE_PAGES } from "../page-names.js";
 import { copyEntry, deleteEntry, makeFolder, moveEntry, revealEntry } from "./features/file-operations.js";
 import { readDocument, readFile, saveFile } from "./features/files.js";
 import { healthChecks } from "./features/health.js";
-import {
-  preferencesView,
-  readPreferences,
-  savePreferences,
-  tryApply,
-  validPluginChannel,
-  validTheme,
-  validUpdateChannel,
-} from "./features/preferences.js";
+import { preferencesView, savePreferences, tryApply, validTheme, validUpdateChannel } from "./features/preferences.js";
 import { reveal } from "./features/reveal.js";
 import { desktopApp, followUpdateChannel, hostTools } from "./features/software.js";
 import { count, fields, flag, HttpFailure, text } from "./input.js";
@@ -165,25 +158,17 @@ export const routes = [
     { background: true },
   ),
   post("/api/desktop/preferences", async (value) => {
-    const { theme, updateChannel, pluginChannel } = fields<{
+    const { theme, updateChannel } = fields<{
       theme?: unknown;
       updateChannel?: unknown;
-      pluginChannel?: unknown;
-    }>(value, ["theme", "updateChannel", "pluginChannel"], "preferences");
+    }>(value, ["theme", "updateChannel"], "preferences");
     if (theme !== undefined && !validTheme(theme))
       throw new HttpFailure(400, "INVALID_PREFERENCE", "Choose the system, light or dark appearance.");
     if (updateChannel !== undefined && !validUpdateChannel(updateChannel))
       throw new HttpFailure(400, "INVALID_PREFERENCE", "Choose the stable or the prerelease channel for AKM Desktop.");
-    if (pluginChannel !== undefined && !validPluginChannel(pluginChannel))
-      throw new HttpFailure(
-        400,
-        "INVALID_PREFERENCE",
-        "Choose the stable (latest) or the prerelease (next) channel for akm and its plugins.",
-      );
     const saved = await savePreferences({
       ...(validTheme(theme) ? { theme } : {}),
       ...(validUpdateChannel(updateChannel) ? { updateChannel } : {}),
-      ...(validPluginChannel(pluginChannel) ? { pluginChannel } : {}),
     });
     // The choice is saved either way; `applied` says whether the running updater has it yet.
     const applied: { applied?: boolean; applyError?: string } =
@@ -196,20 +181,24 @@ export const routes = [
       host,
       desktop: await desktopApp(),
       engine: akmPackage.version,
+      // The one release channel of akm and its plugins: the one akm has recorded, else the one the installed akm came
+      // from, else (no akm yet, so setup installs this app's own release) the one this app's akm came from.
+      channel: plugins.followedChannel(host.cli?.version ?? akmPackage.version),
       hostVersion: activity.hostVersion({ ...host.upgrade, installed: host.cli?.version }),
       preferences: await preferencesView(),
     };
   }),
   post("/api/desktop/software", async (value) => {
-    const request = fields<{ action?: unknown; harness?: unknown; consent?: unknown }>(
+    const request = fields<{ action?: unknown; harness?: unknown; consent?: unknown; channel?: unknown }>(
       value,
-      ["action", "harness", "consent"],
+      ["action", "harness", "consent", "channel"],
       "software action",
     );
     if (
       typeof request.action !== "string" ||
       (request.harness !== undefined && typeof request.harness !== "string") ||
-      (request.consent !== undefined && typeof request.consent !== "boolean")
+      (request.consent !== undefined && typeof request.consent !== "boolean") ||
+      (request.channel !== undefined && request.channel !== "latest" && request.channel !== "next")
     )
       throw new HttpFailure(400, "INVALID_SOFTWARE_ACTION", "AKM Desktop cannot install or update that.");
     try {
@@ -222,8 +211,8 @@ export const routes = [
           : startSoftware(
               request.action,
               request.harness as string | undefined,
-              // The saved release channel for the host's CLI and plugins; without one, HostTools asks akm.
-              (await readPreferences()).pluginChannel,
+              // A release channel the person just chose for akm and its plugins; akm records it.
+              request.channel as "latest" | "next" | undefined,
               {
                 consent: request.consent === true,
                 checkUpgrade: (plan) => activity.hostVersion(plan).upgrade,

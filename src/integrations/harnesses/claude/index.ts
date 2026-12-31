@@ -18,6 +18,7 @@ import {
   withoutModelFlag,
 } from "../harness";
 import { SHIPPED_HARNESS_MODELS } from "../ids";
+import { claudePlugin } from "./plugin";
 import { ClaudeCodeProvider } from "./session-log";
 
 export { ClaudeCodeProvider } from "./session-log";
@@ -62,6 +63,7 @@ export class ClaudeHarness implements AkmHarness {
   // attributes a run to this harness, not the bare "running under Claude Code" fact.
   readonly identityEnv = ["CLAUDE_CODE_SESSION_ID"] as const;
   readonly sessionLogProvider = (): SessionLogHarness => new ClaudeCodeProvider();
+  readonly plugins = [claudePlugin];
   readonly systemPrompt = true;
   readonly nativeAgent = true;
   readonly confinable = true;

@@ -12,26 +12,36 @@ import test, { after } from "node:test";
 const home = await mkdtemp(path.join(os.tmpdir(), "akm-preferences-test-"));
 process.env.XDG_CONFIG_HOME = home;
 after(() => rm(home, { recursive: true, force: true }));
-const { PreferencesUnreadable, preferencesView, readPreferences, savePreferences, tryApply } = await import(
-  "../src/lib/server/features/preferences.ts"
-);
+const { PreferencesUnreadable, preferencesView, readPreferences, savedPluginChannel, savePreferences, tryApply } =
+  await import("../src/lib/server/features/preferences.ts");
 const file = path.join(home, "akm-desktop", "preferences.json");
 
 test("concurrent saves each keep their own choice and the unrelated ones (#1609-4)", async () => {
   await savePreferences({ theme: "dark" });
   for (let trial = 0; trial < 20; trial++) {
-    await savePreferences({ updateChannel: "stable", pluginChannel: "latest" });
-    await Promise.all([savePreferences({ updateChannel: "prerelease" }), savePreferences({ pluginChannel: "next" })]);
-    assert.deepEqual(await readPreferences(), {
-      theme: "dark",
-      updateChannel: "prerelease",
-      pluginChannel: "next",
-    });
+    await savePreferences({ updateChannel: "stable", theme: "dark" });
+    await Promise.all([savePreferences({ updateChannel: "prerelease" }), savePreferences({ theme: "light" })]);
+    assert.deepEqual(await readPreferences(), { theme: "light", updateChannel: "prerelease" });
   }
   // A later save is not held up by an earlier failed one.
   await writeFile(file, '{"theme":"light"}\n');
-  assert.equal((await savePreferences({ pluginChannel: "latest" })).theme, "light");
-  assert.match(await readFile(file, "utf8"), /"pluginChannel":"latest"/);
+  assert.equal((await savePreferences({ updateChannel: "stable" })).theme, "light");
+  assert.match(await readFile(file, "utf8"), /"updateChannel":"stable"/);
+});
+
+test("the channel an older AKM Desktop saved for akm is read for the carry-over, and the next save leaves it out", async () => {
+  await writeFile(file, '{"theme":"dark","updateChannel":"stable","pluginChannel":"next"}\n');
+  assert.equal(await savedPluginChannel(), "next");
+  assert.deepEqual(await readPreferences(), { theme: "dark", updateChannel: "stable" });
+  await savePreferences({});
+  assert.equal(await readFile(file, "utf8"), '{"theme":"dark","updateChannel":"stable"}\n');
+  assert.equal(await savedPluginChannel(), undefined);
+  // Nothing akm has a channel for, and a file that cannot be read, carry nothing over.
+  await writeFile(file, '{"theme":"dark","pluginChannel":"beta"}\n');
+  assert.equal(await savedPluginChannel(), undefined);
+  await writeFile(file, "{ not json");
+  assert.equal(await savedPluginChannel(), undefined);
+  await rm(file);
 });
 
 test("a choice that is saved but could not be applied is reported as saved, not as a failed save (#1609-4)", async () => {
@@ -63,11 +73,11 @@ test("a damaged preferences file is reported, and a save moves it aside once ins
 
 test("a preferences file that cannot be read at all is left alone and the save fails with the reason", async (t) => {
   if (process.getuid?.() === 0) return t.skip("root reads any file");
-  await writeFile(file, '{"theme":"dark","pluginChannel":"next"}\n');
+  await writeFile(file, '{"theme":"dark","updateChannel":"stable"}\n');
   await chmod(file, 0o000);
   t.after(() => chmod(file, 0o600));
   assert.match((await preferencesView()).unreadable.error, /EACCES/);
   await assert.rejects(savePreferences({ theme: "light" }), PreferencesUnreadable);
   await chmod(file, 0o600);
-  assert.equal(await readFile(file, "utf8"), '{"theme":"dark","pluginChannel":"next"}\n');
+  assert.equal(await readFile(file, "utf8"), '{"theme":"dark","updateChannel":"stable"}\n');
 });

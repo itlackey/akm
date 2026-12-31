@@ -7,10 +7,12 @@ import path from "node:path";
 import {
   checkForUpdate,
   detectInstallMethod,
+  followedChannel,
   getAkmBinaryName,
   getPackageManagerUpgradeCommand,
   type InstallSignals,
   performUpgrade,
+  recordChannel,
   streamResponseToFile,
 } from "../../src/commands/sources/self-update";
 import { upgradeCommand } from "../../src/commands/sources/sources-cli";
@@ -222,6 +224,64 @@ describe("detectInstallMethod", () => {
 
 // ── getAkmBinaryName ────────────────────────────────────────────────────────
 
+describe("the channel akm follows", () => {
+  test("is the one its version came from until one is recorded, and then the recorded one", async () => {
+    const dir = sandboxHome().dir;
+    const file = path.join(dir, "akm", "config.json");
+    await withEnv({ XDG_CONFIG_HOME: dir, AKM_CONFIG_FILE: undefined }, async () => {
+      expect(followedChannel("0.10.1")).toBe("latest");
+      expect(followedChannel("0.10.1-beta.1")).toBe("next");
+
+      recordChannel("next");
+      expect(JSON.parse(fs.readFileSync(file, "utf8")).upgrade).toEqual({ channel: "next" });
+      // The stable build a prerelease user installs later does not move them off prereleases.
+      expect(followedChannel("0.10.1")).toBe("next");
+
+      // The channel already recorded is not written again: the file stays as the person formatted it.
+      const compact = '{"configVersion":"0.9.0","output":{"format":"text"},"upgrade":{"channel":"next"}}';
+      fs.writeFileSync(file, compact);
+      recordChannel("next");
+      expect(fs.readFileSync(file, "utf8")).toBe(compact);
+
+      recordChannel("latest");
+      const written = JSON.parse(fs.readFileSync(file, "utf8"));
+      expect(written.upgrade).toEqual({ channel: "latest" });
+      expect(written.output).toEqual({ format: "text" });
+      expect(followedChannel("0.10.1-beta.1")).toBe("latest");
+    });
+  });
+
+  test("falls back to the version when the config cannot be read or names no channel akm has", async () => {
+    const dir = sandboxHome().dir;
+    const file = path.join(dir, "akm", "config.json");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    await withEnv({ XDG_CONFIG_HOME: dir, AKM_CONFIG_FILE: undefined }, async () => {
+      for (const text of ["{ not json", '{ "upgrade": { "channel": "beta" } }', '{ "upgrade": "next" }']) {
+        fs.writeFileSync(file, text);
+        expect(followedChannel("0.10.1-beta.1")).toBe("next");
+        expect(followedChannel("0.10.1")).toBe("latest");
+      }
+    });
+  });
+
+  test("a config that does not load cannot record a channel: it says why and leaves the file as it was", async () => {
+    const dir = sandboxHome().dir;
+    const file = path.join(dir, "akm", "config.json");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    await withEnv({ XDG_CONFIG_HOME: dir, AKM_CONFIG_FILE: undefined }, async () => {
+      for (const [text, reason] of [
+        ["{ not json", "Failed to parse config JSON"],
+        ['{ "output": 5 }', "Invalid config"],
+        ['{ "upgrade": { "channel": "beta" } }', "Invalid config"],
+      ] as const) {
+        fs.writeFileSync(file, text);
+        expect(() => recordChannel("next")).toThrow(reason);
+        expect(fs.readFileSync(file, "utf8")).toBe(text);
+      }
+    });
+  });
+});
+
 describe("getAkmBinaryName", () => {
   test("returns a string containing 'akm'", () => {
     const name = getAkmBinaryName();
@@ -309,16 +369,11 @@ describe("checkForUpdate", () => {
       expect(result.updateAvailable).toBe(true);
     });
 
-    test("an explicit next switch targets the tag even when stable is newer", async () => {
-      mockFetch(registry({ latest: "0.9.26", next: "0.9.26-rc.2" }));
-      const result = await checkForUpdate("0.9.26", undefined, "next", true);
-      expect(result.latestVersion).toBe("0.9.26-rc.2");
-      expect(result.updateAvailable).toBe(false);
-    });
-
-    test("an explicit next switch fails when that tag is absent", async () => {
+    test("targets the stable release when no next tag is published", async () => {
       mockFetch(registry({ latest: "0.9.26" }));
-      await expect(checkForUpdate("0.9.26", undefined, "next", true)).rejects.toThrow("No next prerelease");
+      const result = await checkForUpdate("0.9.25", undefined, "next");
+      expect(result.latestVersion).toBe("0.9.26");
+      expect(result.updateAvailable).toBe(true);
     });
 
     test("never offers a downgrade: running a newer prerelease than next is already current", async () => {
@@ -339,7 +394,7 @@ describe("checkForUpdate", () => {
           ? new Response("no", { status: 503, statusText: "Unavailable" })
           : fakeRelease("v0.9.26"),
       );
-      await expect(checkForUpdate("0.9.25", undefined, "next")).rejects.toThrow("next prerelease");
+      await expect(checkForUpdate("0.9.25", undefined, "next")).rejects.toThrow("npm did not answer for akm-cli: 503");
     });
 
     test("the default channel never asks the registry", async () => {

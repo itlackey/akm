@@ -12,7 +12,6 @@ import {
   type StateDbFreelistInfo,
   type StateDbIntegrityResult,
 } from "../../storage/state-db-integrity";
-import { pkgVersion } from "../../version";
 import { EXTRACT_INFRASTRUCTURE_SKIP_REASONS } from "../improve/improve-types";
 import { collectArchiveUsageAdvisory } from "./archive-usage";
 import { collectAdapterSkipCheck } from "./bundle-adapters-check";
@@ -24,7 +23,6 @@ import { collectEgressAdvisory, loadEgressConfigView } from "./egress";
 import type { ImproveRunOutcomes, TaskRunCounts } from "./improve-metrics";
 import { collectIndexStateGenerationAdvisory } from "./index-state-generation";
 import { collectOpencodeMajorAdvisory } from "./opencode-major";
-import { collectPluginStalenessAdvisories } from "./plugin-staleness";
 import type { ProposalQueueState } from "./proposal-queue";
 import { type SemanticSearchState, semanticSearchCheck } from "./semantic-search-check";
 import { collectStateUnknownBundleCheck } from "./state-unknown-bundle-check";
@@ -112,6 +110,8 @@ export interface HealthCheckContext {
    * into {@link connectionsAndHarnesses} and the advisories the same way.
    */
   versionDrift: HealthCheckResult;
+  /** One advisory for each installed akm plugin, read once in `health.ts` like {@link versionDrift} (`plugin-versions.ts`). */
+  pluginVersions: HealthCheckResult[];
   /**
    * #953: the `scheduler-binary` advisory, computed once in `health.ts`
    * (same `--probe`/`--no-probe` gate as `versionDrift`, same best-effort
@@ -429,12 +429,8 @@ export const HEALTH_CHECKS: readonly HealthCheck[] = [
     run: (ctx) => collectOpencodeMajorAdvisory(ctx.probeEndpoints),
   },
   { name: "data-dir-usage", channel: "advisory", run: () => collectDataDirUsageAdvisory(getDataDir()) },
-  {
-    // Also reports `codex-plugin-version` and `opencode-plugin-version`.
-    name: "plugin-version",
-    channel: "advisory",
-    run: (ctx) => collectPluginStalenessAdvisories({ cliVersion: pkgVersion, probe: ctx.probeEndpoints }),
-  },
+  // Also reports `codex-plugin-version`, `opencode-plugin-version` and `opencode-v2-plugin-version`.
+  { name: "plugin-version", channel: "advisory", run: (ctx) => ctx.pluginVersions },
   {
     name: "improve-failures",
     channel: "advisory",

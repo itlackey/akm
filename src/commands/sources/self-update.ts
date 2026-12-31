@@ -13,8 +13,10 @@ import {
   readBodyWithByteCap,
   readChunkWithDeadline,
 } from "../../core/common";
+import { updateConfig } from "../../core/config/config";
+import { peekConfigValue } from "../../core/config/peek";
 import { ConfigError } from "../../core/errors";
-import { NPM_REGISTRY } from "../../core/npm-package";
+import { npmDistTags } from "../../core/npm-package";
 import { isQuiet, warn } from "../../core/warn";
 import { githubHeaders } from "../../integrations/github";
 import { isPrerelease } from "../../registry/semver";
@@ -224,27 +226,32 @@ export function getAkmBinaryName(): string {
   throw new ConfigError(`Unsupported platform for binary upgrade: ${platform}/${arch}`, "UNSUPPORTED_PLATFORM");
 }
 
-/** The channel the akm at `version` came from: release.yml publishes every prerelease to `next`, every stable release to `latest`. */
-export function installedChannel(version: string): UpgradeChannel {
+/**
+ * The release channel akm follows: the one the last `akm upgrade --channel` recorded (`upgrade.channel`, read from the
+ * config file itself, so a config that cannot be loaded still upgrades), else the one the akm at `version` came from.
+ * release.yml publishes every prerelease to `next`, every stable release to `latest`.
+ */
+export function followedChannel(version: string): UpgradeChannel {
+  const recorded = peekConfigValue(["upgrade", "channel"]);
+  if (recorded === "latest" || recorded === "next") return recorded;
   return isPrerelease(version) ? "next" : "latest";
+}
+
+/** Records the channel `akm upgrade --channel` chose, so later runs follow it. */
+export function recordChannel(channel: UpgradeChannel): void {
+  if (peekConfigValue(["upgrade", "channel"]) !== channel) updateConfig({ upgrade: { channel } });
 }
 
 /** The `next` dist-tag of this package on the npm registry, or undefined when none is published. */
 async function lookupNextVersion(fetchOptions?: { timeout?: number; retries?: number }): Promise<string | undefined> {
-  const url = `${NPM_REGISTRY}/-/package/${encodeURIComponent(getInstalledPackageName())}/dist-tags`;
-  const response = await fetchWithRetry(url, { headers: { accept: "application/json" } }, fetchOptions);
-  if (!response.ok) {
-    throw new Error(`Failed to check for the next prerelease: ${response.status} ${response.statusText}`);
-  }
-  const tags = JSON.parse(await readBodyWithByteCap(response, MAX_CHECKSUM_METADATA_BYTES)) as { next?: unknown };
-  return typeof tags.next === "string" && tags.next !== "" ? tags.next : undefined;
+  const { next } = await npmDistTags(getInstalledPackageName(), fetchOptions);
+  return typeof next === "string" && next !== "" ? next : undefined;
 }
 
 /**
  * The newest release. With `channel: "next"` that includes prereleases: the
  * `next` dist-tag when it is newer than the latest stable release, else the
- * stable release. An explicit channel switch sets exactChannel to select the
- * actual next tag, leaving downgrade consent to runUpgrade.
+ * stable release.
  * A binary install downloads the GitHub release tagged `v<version>`, which a
  * prerelease has too, so the version is all the install step needs.
  */
@@ -252,7 +259,6 @@ export async function checkForUpdate(
   currentVersion: string,
   fetchOptions?: { timeout?: number; retries?: number },
   channel: UpgradeChannel = "latest",
-  exactChannel = false,
 ): Promise<UpgradeCheckResponse> {
   const installMethod = detectInstallMethod();
   const url = `https://api.github.com/repos/${REPO}/releases/latest`;
@@ -269,8 +275,7 @@ export async function checkForUpdate(
   let latestVersion = release.tag_name.replace(/^v/, "");
   if (channel === "next") {
     const next = await lookupNextVersion(fetchOptions);
-    if (exactChannel && !next) throw new Error("No next prerelease is published; no channel was changed");
-    if (next && (exactChannel || semverOrder(latestVersion, next) < 0)) latestVersion = next;
+    if (next && semverOrder(latestVersion, next) < 0) latestVersion = next;
   }
 
   return {

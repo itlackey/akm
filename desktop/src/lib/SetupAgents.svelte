@@ -20,7 +20,6 @@
     learnPlan,
     learnReceipt,
     learningRuns,
-    pluginChannel,
     pluginNeedsUpdate,
     pluginPlan,
     type AgentCard,
@@ -64,7 +63,7 @@
   const host = $derived(software.data?.host),
     engine = $derived(software.data?.engine),
     cli = $derived(host?.cli),
-    channel = $derived(pluginChannel(engine, software.data?.preferences?.pluginChannel, host?.upgrade?.currentChannel)),
+    channel = $derived(software.data?.channel ?? "latest"),
     planned = $derived(planIsFor(host?.upgrade, channel)),
     skew = $derived(software.data?.hostVersion?.skew),
     desktopBehind = $derived(planned && software.data?.hostVersion?.upgrade === "held"),
@@ -132,7 +131,7 @@
           outcomes.push({ label: card.name, error: "Skipped, because akm is not installed." });
           continue;
         }
-        const outcome = await runSoftware("install-plugin", { harness: card.id, channel });
+        const outcome = await runSoftware("install-plugin", { harness: card.id });
         if (!outcome.error) installedNow.push(card.id);
         outcomes.push({ label: card.name, ...outcome });
       }
@@ -310,7 +309,7 @@
               {#if needsUpdate}<span class="badge" data-tone="warn">Update available</span>{/if}
             </p>
             {#if restart}<p class="field-hint" id="agent-{card.id}-after">{after[card.id]}</p>{/if}
-            {#if plan && (needsUpdate || plan.reason)}
+            {#if plan && plan.outcome !== "current"}
               <p class="field-hint">
                 {planText(plan)}
                 {#if needsUpdate}<a href={appHref("/settings/software")}>Update it in Software</a>{/if}
