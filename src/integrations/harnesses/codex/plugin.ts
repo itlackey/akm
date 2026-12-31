@@ -7,7 +7,6 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { parse as parseToml } from "smol-toml";
 import { toErrorMessage, tryParseJson } from "../../../core/common";
 import type { UpgradeChannel } from "../../../sources/types";
 import {
@@ -32,10 +31,14 @@ function codexConfigFile(): string {
 }
 
 /** The akm-plugins entry of Codex's config: the only place Codex records the ref a marketplace follows. */
-function registered(): Record<string, unknown> | undefined {
+async function registered(): Promise<Record<string, unknown> | undefined> {
   const file = codexConfigFile();
   // asset-io: install harness plugin settings
-  const marketplaces = fs.existsSync(file) ? parseToml(fs.readFileSync(file, "utf8")).marketplaces : undefined;
+  if (!fs.existsSync(file)) return undefined;
+  // Loaded here: every akm command loads this file, and only a read of Codex's config needs the parser.
+  const { parse } = await import("smol-toml");
+  // asset-io: install harness plugin settings
+  const marketplaces = parse(fs.readFileSync(file, "utf8")).marketplaces;
   return (marketplaces as Record<string, Record<string, unknown>> | undefined)?.[MARKETPLACE];
 }
 
@@ -48,10 +51,10 @@ function parseCodexPluginList(stdout: string): Array<{ pluginId?: string; versio
   return Array.isArray(parsed?.installed) ? parsed.installed : undefined;
 }
 
-function read(): PluginRead {
-  let marketplace: ReturnType<typeof registered>;
+async function read(): Promise<PluginRead> {
+  let marketplace: Awaited<ReturnType<typeof registered>>;
   try {
-    marketplace = registered();
+    marketplace = await registered();
   } catch (error) {
     return { error: `could not read ${codexConfigFile()}: ${toErrorMessage(error)}` };
   }
@@ -69,7 +72,7 @@ function read(): PluginRead {
     version: typeof plugin.version === "string" ? plugin.version : undefined,
     // What another kind of marketplace holds is not on a channel: only Codex's own updater says what is newer there.
     channel: typeof source === "string" ? refChannel(ref) : undefined,
-    follow: (channel) => (typeof source === "string" ? follow(source, ref, channel) : NOT_FROM_GIT),
+    follow: async (channel) => (typeof source === "string" ? follow(source, ref, channel) : NOT_FROM_GIT),
     // Also refreshes the installed plugin's cache.
     update: () => failure(["plugin", "marketplace", "upgrade", MARKETPLACE]),
   };

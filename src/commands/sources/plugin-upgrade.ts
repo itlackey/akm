@@ -51,7 +51,7 @@ const usable = (read: PluginRead): InstalledPlugin | undefined =>
 
 async function upgradePlugin(plugin: HarnessPlugin, run: PluginRun): Promise<PluginUpgradeEntry | undefined> {
   const harness = plugin.id;
-  const found = plugin.read();
+  const found = await plugin.read();
   if (!found) return undefined;
   if ("error" in found) return { harness, outcome: "failed", message: found.error };
   const from = found.version;
@@ -92,14 +92,14 @@ async function upgradePlugin(plugin: HarnessPlugin, run: PluginRun): Promise<Plu
   // `pending` is a run that would change something: the build, or only the channel the plugin follows.
   if (run.dryRun) return { ...entry, outcome: "pending", to: newest };
 
-  let stopped = switching && run.channel ? found.follow(run.channel) : undefined;
+  let stopped = switching && run.channel ? await found.follow(run.channel) : undefined;
   const moved = switching && !stopped;
   if (!stopped) {
     // The plugin that follows the new channel is the one to update.
-    const followed = moved ? plugin.read() : found;
+    const followed = moved ? await plugin.read() : found;
     stopped = unusable(followed) ?? usable(followed)?.update();
   }
-  const after = plugin.read();
+  const after = await plugin.read();
   stopped ??= unusable(after);
   const now = usable(after);
   // What the plugin follows now. A harness that cannot be read is taken to follow the channel a finished switch moved

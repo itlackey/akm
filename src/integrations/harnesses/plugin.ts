@@ -33,7 +33,7 @@ export interface HarnessPlugin {
   /** The harness major this plugin is for, where a harness has one plugin for each major. */
   readonly major?: number;
   /** What the harness has now. */
-  read(): PluginRead;
+  read(): Promise<PluginRead>;
   /** What the harness reports about the plugin, through `access.run`; rejects when it fails or answers something unrecognised. */
   state(access: PluginHostAccess): Promise<PluginState>;
   /** The commands that install the plugin on `channel`, read-only to compute. */
@@ -129,7 +129,7 @@ export interface InstalledPlugin {
   /** Why the plugin cannot change now, for a harness that must not be running while it does. */
   busy?: () => string | undefined;
   /** Makes the harness follow `channel`. */
-  follow: (channel: UpgradeChannel) => string | undefined;
+  follow: (channel: UpgradeChannel) => Promise<string | undefined>;
   /** Runs the harness's updater. */
   update: () => string | undefined;
 }
