@@ -159,8 +159,13 @@ async function hostFixture({
   return { manager, home, calls, installed, configured, installerUrls, installBun: () => (hasBun = true) };
 }
 
+const UPGRADED = {
+  after: "0.10.261105",
+  body: { currentVersion: "0.10.261104", newVersion: "0.10.261105", upgraded: true, plugins: [] },
+};
+
 test("host checks are read-only and upgrades invoke the existing CLI, not the bundled engine", async () => {
-  const f = await hostFixture();
+  const f = await hostFixture({ upgradeResult: UPGRADED });
   f.manager.start("check");
   await f.manager.pending;
   assert.equal(f.manager.snapshot().upgrade.updateAvailable, true);
@@ -179,7 +184,7 @@ test("host checks are read-only and upgrades invoke the existing CLI, not the bu
     ),
   );
   assert.ok(!f.calls.some((call) => call.args.includes("--allow-downgrade") || call.args.includes("--next")));
-  assert.match(f.manager.snapshot().receipt, /akm and its plugins are updated/);
+  assert.equal(f.manager.snapshot().receipt, "akm is updated to 0.10.261105.");
   assert.deepEqual(
     summarizeUpgrade({ latestVersion: "1.0.0", credentials: "secret", migration: { files: ["private"] } }),
     { latestVersion: "1.0.0" },
@@ -219,14 +224,23 @@ test("each entry of akm's plan reads in words from akm's fields alone: the plan,
         to: "0.10.261131-beta",
         message: "would configure channel latest → next",
       },
-      { harness: "codex", outcome: "current", channel: "next", from: "0.10.261131-beta", to: "0.10.261131-beta" },
+      {
+        harness: "codex",
+        outcome: "current",
+        channel: "next",
+        from: "0.10.261131-beta",
+        to: "0.10.261131-beta",
+        // What akm 0.10.261214 sends for a plugin it leaves alone: its own log of the run, not a reason.
+        message:
+          "codex stays at 0.10.261131-beta; next has nothing newer; engine skew: akm@akm-plugins (Codex): installed 0.10.261131-beta (next channel) — newest release was not probed — bundles akm-cli 0.10.261130, older than the running CLI 0.10.261131; both share the same databases",
+      },
       { harness: "opencode", outcome: "deferred", channel: "latest", message: "OpenCode is running" },
       { harness: "opencode-v2", outcome: "unknown", channel: "next" },
       { harness: "codex", outcome: "unknown", channel: "latest", message: "the newest release could not be read" },
     ],
   });
   assert.deepEqual(plugins.map(planText), [
-    "Update installs 0.10.261131-beta (would configure channel latest → next).",
+    "Update installs 0.10.261131-beta.",
     "Up to date.",
     "Waiting. Close the agent, then update again (OpenCode is running).",
     "Not checked.",
@@ -234,7 +248,7 @@ test("each entry of akm's plan reads in words from akm's fields alone: the plan,
   ]);
   assert.equal(
     upgradeOutcomeText(plugins[0]),
-    "Claude Code plugin, on stable releases: Update installs 0.10.261131-beta (would configure channel latest → next).",
+    "Claude Code plugin, on stable releases: Update installs 0.10.261131-beta.",
   );
 });
 
@@ -538,9 +552,10 @@ test("deferred plugins keep their reasons, apart from the check that follows (#1
     "akm upgrade --channel latest --format json",
     "the check does not replace the action's command",
   );
-  assert.match(snapshot.receipt, /akm and its plugins are updated/);
+  assert.equal(snapshot.receipt, undefined, "akm stayed where it was, so nothing is said of it");
   // The follow-up check fails after the action went through: a partial outcome, the receipt stays.
   const g = await hostFixture({
+    upgradeResult: UPGRADED,
     extra: (args) => {
       if (args.includes("--check") && g.after) throw new Error("offline");
       if (args[0] === "upgrade" && !args.includes("--check")) g.after = true;
@@ -550,7 +565,7 @@ test("deferred plugins keep their reasons, apart from the check that follows (#1
   g.manager.start("upgrade-cli");
   await g.manager.pending;
   snapshot = g.manager.snapshot();
-  assert.match(snapshot.receipt, /akm and its plugins are updated/);
+  assert.equal(snapshot.receipt, "akm is updated to 0.10.261105.");
   assert.match(snapshot.error, /change was made, but the check after it failed/);
   assert.equal(snapshot.command, "akm upgrade --channel latest --format json");
 });

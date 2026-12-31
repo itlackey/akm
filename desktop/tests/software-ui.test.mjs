@@ -34,7 +34,7 @@ const args=process.argv.slice(2),name=${JSON.stringify(name)};
 fs.appendFileSync(${JSON.stringify(path.join(fixture.root, "commands.jsonl"))},JSON.stringify({name,args})+'\\n');
 const installed=${JSON.stringify(path.join(fixture.root, "plugin-installed"))};
 if(args[0]==='--version')console.log('0.10.261104');
-else if(name==='akm'){await new Promise((done)=>setTimeout(done,700));const channel=args.includes('--channel')?args[args.indexOf('--channel')+1]:'latest';console.log(JSON.stringify({currentVersion:'0.10.261104',latestVersion:'0.10.261105',updateAvailable:true,channel,currentChannel:'latest',plugins:[{harness:'codex',outcome:'pending',channel:'latest',from:'0.10.261104',to:'0.10.261105'}]}));}
+else if(name==='akm'){await new Promise((done)=>setTimeout(done,700));const channel=args.includes('--channel')?args[args.indexOf('--channel')+1]:'latest';const check=args.includes('--check');console.log(JSON.stringify({currentVersion:'0.10.261104',latestVersion:'0.10.261105',updateAvailable:true,channel,currentChannel:'latest',...(check?{}:{upgraded:true,newVersion:'0.10.261105'}),plugins:[{harness:'codex',outcome:check?'pending':'updated',channel:'latest',from:'0.10.261104',to:'0.10.261105'},{harness:'claude-code',outcome:'current',channel:'latest',message:'claude-code stays at 0.10.261104; latest has nothing newer'},{harness:'opencode',outcome:'skipped',message:'opencode is not on PATH'}]}));}
 else if(args[1]==='marketplace'&&args[2]==='list')console.log(JSON.stringify({marketplaces:[{name:'akm-plugins'}]}));
 else if(args[1]==='list')console.log(JSON.stringify({installed:fs.existsSync(installed)?[{pluginId:'akm@akm-plugins',version:'0.10.261105'}]:[]}));
 else if(args[1]==='add'){fs.writeFileSync(installed,'fixture');console.log('{}')}
@@ -155,7 +155,13 @@ else {process.exitCode=1}
   const upgrade = page.getByRole("button", { name: "Update akm and plugins", exact: true });
   await upgrade.focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByText("akm and its plugins are updated.", { exact: true })).toBeVisible();
+  await expect(page.getByText("akm is updated to 0.10.261105.", { exact: true })).toBeVisible();
+  // The result names the plugin the update changed. One it left as it was, or passed over because its agent is not
+  // here, is not listed, and akm's log of the run is never shown.
+  await expect(
+    page.getByText("Codex plugin, on stable releases: Updated to 0.10.261105.", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText(/Claude Code plugin|OpenCode plugin|stays at/)).toHaveCount(0);
   await expect(upgrade).toBeFocused();
   // A button's label colour changes together with its fill, so coming back from busy it has no frame of an enabled
   // label on the disabled fill.

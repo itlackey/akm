@@ -50,7 +50,12 @@
   );
   const agents = $derived(data?.host.harnesses.filter((harness) => harness.installed) ?? []);
   const absent = $derived(data?.host.harnesses.filter((harness) => !harness.installed).map(harnessLabel) ?? []);
-  const outcomes = $derived((data?.host.action?.upgrade?.plugins ?? []).filter((item) => item.outcome));
+  // The plugins the last update changed, or could not: one it left as it was is already said in its own row.
+  const outcomes = $derived(
+    (data?.host.action?.upgrade?.plugins ?? []).filter((item) =>
+      ["updated", "deferred", "failed"].includes(item.outcome ?? ""),
+    ),
+  );
   // Desktop's own update state, from the main process (electron-updater).
   const update = $derived(data?.desktop.update);
   const embeddedPrerelease = $derived(/^\d+\.\d+\.\d+-/.test(data?.desktop.version ?? ""));

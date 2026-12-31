@@ -47,7 +47,7 @@ export interface UpgradeSummary {
   targetChannel?: string;
   /**
    * Each harness plugin akm found: the channel it follows (`latest`, `next`, `pinned`, `unknown`), what it did or, under
-   * `--check`, would do (`outcome`, with the version it moves from and to), and its message.
+   * `--check`, would do (`outcome`, with the version it moves from and to), and akm's `reason` where it left one out.
    */
   plugins?: Array<{
     harness: string;
@@ -390,7 +390,9 @@ export class HostTools {
           // Summarize only lifecycle fields, not complete migration/file payloads.
           this.state.upgrade = upgraded;
           this.state.action = { command: this.state.command, upgrade: upgraded };
-          this.state.receipt = "akm and its plugins are updated.";
+          // akm's own word on itself; the plugins the run acted on are listed from the same result.
+          if (upgraded.upgraded && upgraded.newVersion)
+            this.state.receipt = `akm is updated to ${upgraded.newVersion}.`;
         }
         if (action === "install-plugin") await this.installPlugin(harness as string, channelOf(), env, options);
         // Installing a plugin has looked again itself, and a check has changed nothing.
@@ -678,8 +680,9 @@ export function summarizeUpgrade(result: Loose): UpgradeSummary {
       .filter((key) => ["string", "boolean"].includes(typeof result?.[key]))
       .map((key) => [key, result[key]]),
   );
-  // Which plugin follows which channel and what the run did or would do with it, plus the entry's message (why it was
-  // deferred, failed, skipped or not checked, and any engine skew): the entries' backups and file paths stay out of the snapshot.
+  // Which plugin follows which channel and what the run did or would do with it. akm's message is kept only where it
+  // says why a plugin was deferred, failed, skipped or not checked; on any other entry it is akm's own log of the run.
+  // The entries' backups and file paths stay out of the snapshot.
   if (Array.isArray(result?.plugins)) {
     summary.plugins = result.plugins
       .filter((entry: Loose) => typeof entry?.harness === "string")
@@ -689,7 +692,9 @@ export function summarizeUpgrade(result: Loose): UpgradeSummary {
         ...(typeof entry.outcome === "string" ? { outcome: entry.outcome as string } : {}),
         ...(typeof entry.from === "string" ? { from: entry.from as string } : {}),
         ...(typeof entry.to === "string" ? { to: entry.to as string } : {}),
-        ...(typeof entry.outcome === "string" && bounded(entry.message) ? { reason: bounded(entry.message) } : {}),
+        ...(["deferred", "failed", "skipped", "unknown"].includes(entry.outcome) && bounded(entry.message)
+          ? { reason: bounded(entry.message) }
+          : {}),
       }));
   }
   if (typeof result?.migration?.status === "string") summary.migration = result.migration.status;
