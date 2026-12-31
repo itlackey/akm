@@ -15,23 +15,29 @@ import path from "node:path";
 import { readRecordedMoves } from "../../../storage/events";
 import { stashDirFor } from "../../asset/asset-placement";
 import { conceptIdForStashFile, displayRefForConceptId } from "../../asset/resolve-ref";
+import type { Asset } from "../../assets/read";
 import { validateBundleAssets } from "../../assets/validate";
 import { safeRealpath } from "../../common";
 import { diagnosticToLintIssue, lintIssueDedupeKey } from "../../lint/diagnostics";
 import { checkEnvForDangerousKeys } from "../../lint/env-key-rules";
 import { isAdvisoryLintIssue, type LintFindings, type LintIssue, type LintRun } from "../../lint/types";
+import { isFileGone } from "../../path-access";
 import { warn } from "../../warn";
 import { heldFilesBelow, heldText } from "../directory/held-files";
 
 /**
- * What the bundle's adapter `validate()` reports for the assets it lists that `keep` admits (all of them by default), as
- * lint findings. The edits are the assets the adapter lists (one per concept): `validate` finds the files it ignores itself.
+ * What the bundle's adapter `validate()` reports for the assets it lists, or for `assets`, those of them the run already
+ * read, as lint findings. `textChecked`: the concepts whose text the run has checked itself. The edits are the assets the adapter lists (one per concept): `validate` finds the files it ignores itself.
  */
-export async function validateFindings(run: LintRun, keep?: (key: string) => boolean): Promise<LintIssue[]> {
+export async function validateFindings(
+  run: LintRun,
+  assets?: readonly Asset[],
+  textChecked?: ReadonlySet<string>,
+): Promise<LintIssue[]> {
   const { bundle, cfg, options } = run;
   const found = await validateBundleAssets(bundle, {
-    keep: (entry) => keep === undefined || keep(entry.key),
-    ctx: { config: cfg, readMoves: options.readMoves ?? readRecordedMoves },
+    ...(assets ? { assets } : {}),
+    ctx: { config: cfg, readMoves: options.readMoves ?? readRecordedMoves, textChecked },
   });
   return found.map(diagnosticToLintIssue);
 }
@@ -51,9 +57,16 @@ export function envSweepFindings({ bundle, extraStashRoots, sources, cfg }: Lint
     // short-default / qualified-secondary `Ref:` spelling `akm show` emits.
     for (const assetType of ["env", "secret"] as const) {
       for (const envPath of heldFilesBelow(root, stashDirFor(assetType) as string, (name) => name.endsWith(".env"))) {
+        let text: string;
+        try {
+          text = heldText(envPath);
+        } catch (error) {
+          if (isFileGone(error, envPath)) continue;
+          throw error;
+        }
         const conceptId = conceptIdForStashFile(assetType, root, envPath);
         const ref = displayRefForConceptId(conceptId, bundleId, cfg.defaultBundle);
-        flagged.push(...checkEnvForDangerousKeys(heldText(envPath), path.relative(root, envPath), ref));
+        flagged.push(...checkEnvForDangerousKeys(text, path.relative(root, envPath), ref));
       }
     }
   }
@@ -80,7 +93,7 @@ async function validated(run: LintRun): Promise<LintFindings> {
         "type scoping applies to akm bundles only; the whole bundle was validated.",
     );
   }
-  const mapped = await validateFindings(run);
+  const mapped = await validateFindings(run, run.options.assets);
   // Advisory diagnostics travel in their own channel — never `flagged`, so a `--fail-on-flagged` gate is not tripped by
   // a non-fatal warning.
   return {

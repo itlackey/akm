@@ -18,7 +18,8 @@ import { resolveStashDir } from "../../core/common";
 import type { AkmConfig } from "../../core/config/config";
 import { loadConfig } from "../../core/config/config";
 import { BUNDLE_ID_COLUMNS, isPathKey } from "../../storage/bundle-id-columns";
-import { withReadonlyStateDb } from "../../storage/state-db";
+import type { Database } from "../../storage/database";
+import { pathBundleMoves } from "../../storage/state/bundle-id-conversion";
 import type { HealthCheckResult } from "./types";
 
 interface UnknownRows {
@@ -40,8 +41,13 @@ function knownKeys(config: AkmConfig): Set<string> {
   return known;
 }
 
-/** Silent (undefined) when every row is filed under a known key, when there is no state.db to read, and when the config cannot be read (`bundle-adapters` says that). */
+/**
+ * Silent (undefined) when every row is filed under a known key, or under a directory whose bundle the next command that
+ * writes state re-files it under ({@link pathBundleMoves}), and when the config cannot be read (`bundle-adapters` says
+ * that).
+ */
 export function collectStateUnknownBundleCheck(
+  db: Database,
   readConfig: () => AkmConfig = loadConfig,
 ): HealthCheckResult | undefined {
   let known: Set<string>;
@@ -50,20 +56,19 @@ export function collectStateUnknownBundleCheck(
   } catch {
     return undefined;
   }
+  for (const { root } of pathBundleMoves(db)) known.add(root);
   const byId = new Map<string, UnknownRows>();
-  withReadonlyStateDb((db) => {
-    for (const { table, column } of BUNDLE_ID_COLUMNS) {
-      const counted = db
-        .prepare(`SELECT ${column} AS id, COUNT(*) AS n FROM ${table} GROUP BY ${column} ORDER BY ${column}`)
-        .all() as Array<{ id: string; n: number }>;
-      for (const { id, n } of counted) {
-        if (known.has(id)) continue;
-        const entry = byId.get(id) ?? { id, kind: isPathKey(id) ? "directory" : "name", rows: {} };
-        entry.rows[table] = n;
-        byId.set(id, entry);
-      }
+  for (const { table, column } of BUNDLE_ID_COLUMNS) {
+    const counted = db
+      .prepare(`SELECT ${column} AS id, COUNT(*) AS n FROM ${table} GROUP BY ${column} ORDER BY ${column}`)
+      .all() as Array<{ id: string; n: number }>;
+    for (const { id, n } of counted) {
+      if (known.has(id)) continue;
+      const entry = byId.get(id) ?? { id, kind: isPathKey(id) ? "directory" : "name", rows: {} };
+      entry.rows[table] = n;
+      byId.set(id, entry);
     }
-  }, undefined);
+  }
   if (byId.size === 0) return undefined;
   const found = [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
   const describe = ({ id, kind, rows }: UnknownRows) =>

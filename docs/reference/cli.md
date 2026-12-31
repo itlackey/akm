@@ -378,7 +378,7 @@ akm's own agent runtime; its first agent run does.
 Build or refresh the search index.
 
 ```sh
-akm index            # Incremental (only changed directories)
+akm index            # Incremental (only changed files)
 akm index --full     # Re-drain every directory (keeps unchanged embeddings — see below)
 akm index --verbose  # Print phase progress to stderr
 akm index --clean    # Normal index + remove stale entries from the DB
@@ -447,7 +447,7 @@ which entries would be removed without modifying the database.
 re-persists every directory, but entry ids are kept, so a vector stays
 attached to its entry and only entries whose embedded text (the search text
 cut to `embedding.maxInputTokens`) changed go back to the embedding provider.
-An incremental run re-persists only the files that changed.
+An incremental run reads and re-persists only the files that changed.
 
 **Embedding model changes:** every stored vector records the embedding model
 it was generated under (`embedding.model` plus dimension for a remote
@@ -1277,42 +1277,31 @@ and for a fragment show (`<ref>#<slug>`). `--format text` prints it as a
 
 `links` lists the asset's declared links, grouped by kind: `outgoing` (the
 assets its own `xrefs:`, `supersededBy:`, `contradictedBy:`,
-`currentBeliefRefs:`, wiki `sources:`, `.derived` parent, page links, or
-workflow and task targets name), `incoming` (the assets that name it), and
+`currentBeliefRefs:`, wiki `sources:`, `.derived` parent, the links in its text,
+or workflow and task targets name), `incoming` (the assets that name it), and
 `unresolved` (tokens it names that match no indexed asset, as written). Each
 kind is `{ "total": n, "refs": [...] }` with at most 10 refs; `total` counts
 them all. The field is omitted when nothing links either way. Links are read
-from frontmatter and parsed structure at index time, with no model; they do
+from the file at index time, with no model; they do
 not affect search ranking.
 
-Indexed body-link syntax depends on the bundle adapter:
+The links in a Markdown file's text are kind `links_to`: an inline link to
+another Markdown file, `[label](./target.md)`, and a wiki link, `[[target]]` or
+`[[target|label]]`, whose target is an asset ref. A bundle of adapter `okf` also has reference
+links, `[label][id]` with a `[id]: ./target.md` definition. A target the asset
+already declares in its frontmatter is listed once, under that kind.
 
-| Adapter | Body links that produce `links_to` relationships |
-| --- | --- |
-| `okf` | Inline `[label](./target.md)` and explicit reference `[label][id]` with `[id]: ./target.md` definitions |
-| `llm-wiki` | Inline Markdown links; frontmatter `xrefs:` and `sources:` retain their separate contracts |
-| `akm` and other native adapters | Their declared frontmatter/structural relationships; ordinary Markdown body links do not automatically become `links_to` |
+A relative path resolves from the linking file's directory. In `okf` and
+`llm-wiki` bundles a `/`-rooted path resolves from the component root. Optional
+titles, fragments and queries do not change the target. Repeated targets
+collapse in first appearance order. External schemes, protocol-relative URLs,
+in-page anchors and paths that leave the bundle are no links. A target that is
+not indexed is listed under `unresolved`; it is not an error. Code, inline or
+fenced, holds no links, nor does an env or secret file.
 
-For OKF and LLM Wiki, relative paths resolve from the linking file's directory
-and `/`-rooted paths from the component root. Optional titles, fragments and
-queries do not change the target identity. Repeated targets collapse in first
-appearance order. External schemes, protocol-relative URLs, in-page anchors,
-non-`.md` targets and paths escaping the component root are excluded. Missing
-supported targets stay unresolved; their diagnostics are non-blocking.
-
-Inline backtick code and backtick/tilde fenced code (including fences inside
-lists and blockquotes) produce no body-link relationships or broken-link
-warnings. Reference definitions inside code cannot supply OKF links. Rendering
-`[[wiki links]]` in the UI does not establish indexed support: neither adapter
-indexes that syntax, and LLM Wiki does not index reference-style body links.
-This is the existing indexed subset, not a full Markdown syntax parser.
-
-After upgrading a build that indexed links inside examples, run `akm index
---full` once. It reparses unchanged files and replaces their stored relationships,
-removing false outgoing links, backlinks and curated support references. Ordinary
-incremental indexing updates changed/deleted entries but can retain unchanged
-older parsing results. No data migration is required; rebuilding the index
-under the selected build is also the recovery action after reverting the fix.
+Akm 0.10.261214 is the first to index the links in the text of every Markdown
+file. The first `akm index` after the update reads every file once for them;
+until then only the links indexed before are listed.
 
 Opaque fragment shows and `--context lead` keep `ref` as the canonical parent
 identity and add
@@ -1933,7 +1922,7 @@ still publishes and skips the build, reporting `index.skipped`. If the build fai
 that the bundle was updated but its index was not refreshed, then fails with the
 original error; `akm index` or the next scheduled build indexes it.
 
-An update reindexes incrementally: only directories whose files changed are
+An update reindexes incrementally: only files that changed are
 re-read, and `akm index --full` is the explicit full pass. `--force` never skips
 a refusal over local work.
 

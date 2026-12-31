@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import { fencedRegions } from "../asset/markdown-document";
+
 /**
  * Table-aware insertion-point selection for markdown auto-fixers.
  *
@@ -118,66 +120,12 @@ export function isInsideTable(lines: string[], lineIdx: number): number {
 // ── Fenced code block detection ───────────────────────────────────────────────
 
 /**
- * Match a fenced code block opener/closer: ```` ``` ```` or `~~~`, with
- * optional leading whitespace and optional language identifier. The fence
- * character must repeat at least three times; the matched group is the
- * fence character + repeat count so we can detect matching closers.
- */
-const FENCE_RE = /^(\s*)(`{3,}|~{3,})(.*)$/;
-
-interface FenceRegion {
-  /** 0-based inclusive line of the opening fence. */
-  start: number;
-  /** 0-based inclusive line of the closing fence (or last line if unterminated). */
-  end: number;
-}
-
-/**
- * Return all fenced-code-block regions in `lines`. A fence is considered
- * unterminated if EOF is reached without a matching closer — in that case
- * the region extends to the last line. This matches CommonMark behaviour
- * and means "EOF closes any open fence" so we still treat the tail as a
- * no-insert region (otherwise a fixer could inject content into what the
- * author meant as a multi-line code sample).
- */
-export function findFenceRegions(lines: string[]): FenceRegion[] {
-  const regions: FenceRegion[] = [];
-  let openIdx = -1;
-  let openFence = "";
-
-  for (let i = 0; i < lines.length; i += 1) {
-    const match = lines[i]!.match(FENCE_RE);
-    if (!match) continue;
-    const fence = match[2]!;
-    if (openIdx === -1) {
-      // Opening fence
-      openIdx = i;
-      openFence = fence[0]!; // ``` or ~~~
-      continue;
-    }
-    // Inside a fence — only a matching fence character closes it, and the
-    // closer must be at least as long. Per CommonMark we ignore any info
-    // string on the closer (`match[3]` is allowed but typically empty).
-    if (fence[0] === openFence && fence.length >= openFence.length) {
-      regions.push({ start: openIdx, end: i });
-      openIdx = -1;
-      openFence = "";
-    }
-  }
-  if (openIdx !== -1) {
-    // Unterminated fence — extends to EOF.
-    regions.push({ start: openIdx, end: lines.length - 1 });
-  }
-  return regions;
-}
-
-/**
  * If `lineIdx` falls inside any fenced code block, return the exclusive
  * end line (one past the closing fence). Otherwise return -1.
  */
 export function isInsideCodeFence(lines: string[], lineIdx: number): number {
   if (lineIdx < 0 || lineIdx >= lines.length) return -1;
-  for (const region of findFenceRegions(lines)) {
+  for (const region of fencedRegions(lines.join("\n"))) {
     if (lineIdx >= region.start && lineIdx <= region.end) {
       return region.end + 1;
     }

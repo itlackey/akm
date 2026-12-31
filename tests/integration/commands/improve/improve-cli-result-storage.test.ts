@@ -18,7 +18,7 @@ const disposers: Array<{ cleanup: () => void }> = [];
 const repoRoot = path.resolve(import.meta.dir, "..", "..", "..", "..");
 const cliPath = path.join(repoRoot, "src", "cli.ts");
 const improveCliPath = path.join(repoRoot, "src", "commands", "improve", "improve-cli.ts");
-const sqliteSnapshotPath = path.join(repoRoot, "src", "storage", "sqlite-read-snapshot.ts");
+const stateDbPath = path.join(repoRoot, "src", "storage", "state-db.ts");
 
 function makeStashDir(): string {
   const stash: SandboxedDir = sandboxMakeStashDir();
@@ -323,9 +323,9 @@ describe("akm improve CLI result storage", () => {
         wrapperPath,
         [
           `import { _setAkmImproveForTests } from ${JSON.stringify(improveCliPath)};`,
-          `import { openSqliteReadSnapshot } from ${JSON.stringify(sqliteSnapshotPath)};`,
+          `import { openStateForReading } from ${JSON.stringify(stateDbPath)};`,
           `_setAkmImproveForTests(async () => {`,
-          `  const db = openSqliteReadSnapshot(${JSON.stringify(snapshotSourcePath)});`,
+          `  const db = openStateForReading(${JSON.stringify(snapshotSourcePath)});`,
           `  try { await Bun.sleep(30_000); } finally { db?.close(); }`,
           `  throw new Error("unreachable");`,
           `});`,
@@ -363,7 +363,7 @@ describe("akm improve CLI result storage", () => {
         child.stderr.on("data", onData);
         child.once("close", onClose);
       });
-      expect(fs.readdirSync(snapshotTemp.dir).some((entry) => entry.startsWith("akm-sqlite-read-"))).toBe(true);
+      expect(fs.readdirSync(snapshotTemp.dir).some((entry) => entry.startsWith("akm-state-copy-"))).toBe(true);
       child.kill(signal);
       const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
         child.once("close", (code, signal) => resolve({ code, signal }));
@@ -375,7 +375,7 @@ describe("akm improve CLI result storage", () => {
       expect(fs.statSync(path.join(data.dir, "akm", "metrics.db")).isFile()).toBe(true);
       expect(readImproveRuns(data.dir)).toEqual([]);
       expect(snapshotRoots(roots)).toEqual(before);
-      expect(fs.readdirSync(snapshotTemp.dir).filter((entry) => entry.startsWith("akm-sqlite-read-"))).toEqual([]);
+      expect(fs.readdirSync(snapshotTemp.dir).filter((entry) => entry.startsWith("akm-state-copy-"))).toEqual([]);
     });
   }
 });

@@ -71,10 +71,11 @@ Vector search is an exact scan of `embeddings` (`src/storage/repositories/index-
 #### `index_meta`
 
 `key` TEXT PRIMARY KEY, `value` TEXT NOT NULL. Keys: `version`, `builtAt`,
+`stashDir`, `stashDirs`, `embeddingFingerprint` (the embedding setup the
 vectors were made under), `hasEmbeddings` (`"0"` or `"1"`), `semanticSearch` (what the
 last `akm index` found about semantic search; `akm doctor` reads it), `vacuumPending`,
-and `ftsTotalsStale` (set when a delete removed a row from `entries_fts`;
-cleared when `akm index` rebuilds the FTS table).
+and `ftsTotalsStale` (set when a SQLite before 3.54 removed a row from a contentless
+`entries_fts`; cleared when `akm index` rebuilds that table).
 
 #### `entries`
 
@@ -98,13 +99,16 @@ Indexes: `idx_entries_bundle`, `idx_entries_type`, `idx_entries_file_path`,
 Columns `entry_id` (UNINDEXED), `name`, `description`, `tags`, `hints`,
 `content`. Tokenizer `porter unicode61`. The table is contentless
 (`content=''`, `contentless_delete=1`) and rows are addressed by
-`rowid = entries.id`; a SQLite older than 3.43 gets a content-bearing table
-instead, and readers handle both. All BM25 column weights are 1.0
+`rowid = entries.id`. All BM25 column weights are 1.0
 (`BM25_COLUMN_WEIGHTS`, `src/storage/repositories/index-fts-repository.ts`).
 
-A contentless FTS5 table cannot take a deleted row out of its BM25 totals.
-A delete that removes a row sets `index_meta.ftsTotalsStale`, and the next
-`akm index` rebuilds the table from `entries`.
+Before SQLite 3.54.0, FTS5 leaves a deleted row in the BM25 totals of a contentless
+table, so there akm writes the content-bearing layout, which holds a second copy of the
+text and keeps its totals under every SQLite. akm installs a newer SQLite for Node, and
+Bun has one from 1.4.5; on macOS Bun loads the system's. akms that share the index leave
+each other's layout as it is, and `akm index --full` writes the one that suits its own
+SQLite. When an older SQLite removes a row from a contentless table, it sets
+`index_meta.ftsTotalsStale`, and the next `akm index` writes the table anew.
 
 #### `entry_fragments`
 
@@ -150,7 +154,7 @@ mtimes are unchanged.
 | `reason` | TEXT NOT NULL | Why the directory was last drained |
 | `updated_at` | TEXT NOT NULL | ISO-8601 |
 | `row_count` | INTEGER | Rows the directory produced |
-| `index_variant` | TEXT | Adapter variant the rows were built under |
+| `index_variant` | TEXT | What filed the rows: the adapter variant, `INDEX_CONTENT_VERSION`, and the stat of a `package.json` beside them |
 
 #### `llm_enrichment_cache`
 

@@ -58,7 +58,7 @@ import type {
 } from "./improve-run-types";
 import { type ResolvedImprovePlan, shouldSkipRef } from "./improve-strategies";
 import { type AkmDistillResult, type ImproveActionResult, type ImproveEligibleRef, reflectMode } from "./improve-types";
-import { plannedAsset } from "./indexed-asset";
+import { plannedAsset, plannedAssetFinder } from "./indexed-asset";
 import { type ImproveLedgerOutcome, recordLedgerAttempt, stateKey, stripBundle } from "./ledger";
 import type { applyMemoryCleanup } from "./memory/memory-improve";
 import { isDeprecatedOrSuperseded, isFlaggedSinceLastEdit, pushRecentError } from "./preparation";
@@ -291,7 +291,7 @@ async function runLoopDistillPass(
   }
   const explicitRefScope = env.scope.mode === "ref";
   // The ledger holds cooled refs; an explicit scope ref overrides it.
-  if (!isDistillCandidateRef(planned, env.options.stashDir)) return;
+  if (!isDistillCandidateRef(planned, (ref) => plannedAsset(ref, env.options.stashDir))) return;
   if (env.distillCooledRefs.has(planned.ref) && !explicitRefScope) return;
   // A memory flagged wrong and not edited since is no source for a lesson. The attempt goes in the
   // ledger so the ref waits for newer feedback; an explicit scope ref still runs.
@@ -410,26 +410,23 @@ export async function runImprovePostLoopStage(args: {
     try {
       // Every actionable knowledge ref is scanned; checkDeadUrls bounds the
       // network concurrency (#892).
+      const find = plannedAssetFinder(primaryStashDir);
       const knowledgeEntries = actionableRefs
         .filter((r) => r.type === "knowledge")
         .map((r) => {
           let body = "";
-          if (r.filePath) {
-            try {
-              body = plannedAsset(r, primaryStashDir)?.entry.content() ?? "";
-            } catch {
-              // best-effort
-            }
+          try {
+            if (r.filePath) body = find(r)?.entry.content() ?? "";
+          } catch {
+            // best-effort
           }
           return { ref: r.ref, body };
         });
       if (knowledgeEntries.length > 0) {
         info(`[improve] checking URLs in ${knowledgeEntries.length} knowledge refs`);
-        const urlCheck = await checkDeadUrls(primaryStashDir, knowledgeEntries);
-        deadUrls = urlCheck.deadUrls;
-        deadUrlCoverage = urlCheck.coverage;
+        ({ deadUrls, coverage: deadUrlCoverage } = await checkDeadUrls(primaryStashDir, knowledgeEntries));
         info(
-          `[improve] URL check complete (${deadUrls.length} dead/timeout URLs; checked ${urlCheck.coverage.checked} of ${urlCheck.coverage.total})`,
+          `[improve] URL check complete (${deadUrls.length} dead/timeout URLs; checked ${deadUrlCoverage.checked} of ${deadUrlCoverage.total})`,
         );
       }
     } catch {

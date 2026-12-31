@@ -127,30 +127,3 @@ export function projectView(project: ResolvedProject): ProjectView {
     prefer: project.prefer,
   };
 }
-
-function scopeText(scope: ScopeFilters): string {
-  return Object.entries(scope)
-    .map(
-      ([key, value]) =>
-        `${key}=${[value ?? []]
-          .flat()
-          .map((v) => v || '""')
-          .join(",")}`,
-    )
-    .join(" ");
-}
-
-/** `text` opened by the project line when a project applied: `Project akm (~/code/akm): prefer project=akm`. */
-export function withProjectLine(text: string, view: ProjectView | undefined): string {
-  return view ? `${formatProjectLine(view)}\n${text}` : text;
-}
-
-function formatProjectLine(view: ProjectView): string {
-  const parts = [
-    view.from !== undefined ? `from ${[view.from].flat().join(",") || "no enabled bundles"}` : "",
-    view.include ? `include ${scopeText(view.include)}` : "",
-    view.filters ? `filter ${scopeText(view.filters)}` : "",
-    view.prefer ? `prefer ${scopeText(view.prefer)}` : "",
-  ].filter(Boolean);
-  return `Project ${view.name}${view.path ? ` (${view.path})` : ""}${parts.length > 0 ? `: ${parts.join("; ")}` : ""}`;
-}

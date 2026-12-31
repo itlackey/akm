@@ -4,7 +4,7 @@
 
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { getLastUseMsByRef } from "../../src/commands/improve/salience";
+import { getUseByRef } from "../../src/commands/improve/salience";
 import { recomputeUtilityScores } from "../../src/indexer/indexer";
 import { deriveEntryProvenance } from "../../src/indexer/installations";
 import type { Database as AkmDatabase } from "../../src/storage/database";
@@ -208,6 +208,30 @@ describe("getRetrievalCounts", () => {
     expect(scoped.get("skills/duplicate")).toBe(2);
   });
 
+  test("the statements it runs do not grow with the assets asked for, or with their use", () => {
+    const statements = (assets: number): number => {
+      const refs = Array.from({ length: assets }, (_, i) => `lessons/${assets}-${i}`);
+      for (const ref of refs) for (const id of [1, 2, 3]) seed("show", `team//${ref}`, "user", id);
+      let ran = 0;
+      const counting = (target: AkmDatabase): AkmDatabase =>
+        ({
+          prepare: (sql: string) => {
+            const statement = target.prepare(sql);
+            const counted =
+              (method: "get" | "all") =>
+              (...params: []) => {
+                ran++;
+                return statement[method](...params);
+              };
+            return { get: counted("get"), all: counted("all") };
+          },
+        }) as unknown as AkmDatabase;
+      getRetrievalCounts(counting(db), counting(stateDb), refs, { sourceName: "team" });
+      return ran;
+    };
+    expect(statements(1500)).toBe(statements(5));
+  });
+
   test("last-use recency does not select a nested bundle through the requested source root", () => {
     db.close();
     db = openIndexDatabase(":memory:");
@@ -240,8 +264,8 @@ describe("getRetrievalCounts", () => {
       lastUsedAt: "2026-06-01T00:00:00.000Z",
     });
 
-    const recency = getLastUseMsByRef(db, [{ ref: "skills/duplicate", itemRef: "selected//skills/duplicate" }]);
+    const recency = getUseByRef(db, [{ ref: "skills/duplicate", itemRef: "selected//skills/duplicate" }]);
 
-    expect(recency.get("skills/duplicate")).toBe(Date.parse("2026-01-01T00:00:00.000Z"));
+    expect(recency.get("skills/duplicate")?.lastUseMs).toBe(Date.parse("2026-01-01T00:00:00.000Z"));
   });
 });

@@ -67,6 +67,21 @@ export function withAgentIdentity(metadata: string | undefined, env: NodeJS.Proc
   return JSON.stringify({ agent: { harness, ...(sessionId ? { session: sessionId } : {}) }, ...parsed });
 }
 
+/**
+ * Insert the usage events of one command in one transaction: one commit, however many results it returned, and one wait
+ * when another process is writing. Errors are silently caught, as in {@link insertUsageEvent}.
+ */
+export function insertUsageEvents(db: Database, events: readonly UsageEvent[]): void {
+  try {
+    db.transaction(() => {
+      for (const event of events) insertUsageEventStrict(db, event);
+    })();
+  } catch (error) {
+    rethrowIfTestIsolationError(error);
+    /* fire-and-forget: silently ignore errors */
+  }
+}
+
 /** Insert a usage event and let a failed write throw, for callers whose record is the event itself. */
 export function insertUsageEventStrict(db: Database, event: UsageEvent): void {
   writeUsageEvent(db, event, withAgentIdentity(event.metadata));

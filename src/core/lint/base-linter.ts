@@ -49,12 +49,12 @@ import { BUNDLE_REF_RE } from "../asset/asset-ref";
 import { removeFrontmatterListValues, rewriteFrontmatterListValue, spliceFrontmatterLine } from "../asset/frontmatter";
 import { checkUnquotedDescriptionColon } from "../asset/frontmatter-lint";
 import { ruleApplies } from "../asset/lint-text";
+import { fencedRegions } from "../asset/markdown-document";
 import { conceptIdFromTypeName } from "../asset/resolve-ref";
 import { findStalePaths } from "../asset/stale-path";
 import { localDateStamp } from "../common";
 import { containsRedactedContent, REDACTED_CONTENT_MARKER } from "../content-safety";
 import { DERIVED_SUFFIX } from "../recognition-util";
-import { findFenceRegions } from "./markdown-insertion";
 import { rewriteMovedLinks } from "./moved-refs";
 import type { LintContext, LintIssue } from "./types";
 
@@ -153,11 +153,12 @@ function fixMissingUpdated(raw: string, mtime: Date): string {
 
 /**
  * Returns `body` with all fenced code block lines replaced by empty strings,
- * so that ref-shaped tokens inside ``` examples are not flagged as broken refs.
+ * so that what an example names (a ref, a generated file, a sample input) is
+ * not flagged as missing.
  */
 function stripFencedBlocks(body: string): string {
   const lines = body.split(/\r?\n/);
-  const regions = findFenceRegions(lines);
+  const regions = fencedRegions(body);
   if (regions.length === 0) return body;
   for (const { start, end } of regions) {
     for (let i = start; i <= end; i++) lines[i] = "";
@@ -398,16 +399,11 @@ function classifyConceptRef(
   if (isNonRefName(conceptId.slice(slash + 1))) return null;
   const spellings = [conceptId, conceptId.slice(slash + 1)];
   // A memory's `<name>.derived.md` child also reaches an edge to its parent (#882).
-  const candidates = spellings.flatMap((id) => [
-    ...filesForRef("", id),
-    ...(id.endsWith(DERIVED_SUFFIX) ? [] : filesForRef("", `${id}${DERIVED_SUFFIX}`)),
-  ]);
-  for (const root of allRoots) {
-    for (const candidate of candidates) {
-      if (holdsFile(root, candidate) || isRetired(root, candidate)) return null;
-    }
-  }
-  return `${conceptId}.md`;
+  const children = spellings.filter((id) => !id.endsWith(DERIVED_SUFFIX)).map((id) => `${id}${DERIVED_SUFFIX}`);
+  const found = [...spellings, ...children].some((id) =>
+    filesForRef("", id).some((file) => allRoots.some((root) => holdsFile(root, file) || isRetired(root, file))),
+  );
+  return found ? null : `${conceptId}.md`;
 }
 
 /**
@@ -431,23 +427,22 @@ function legacyTypeSlugParts(rawConceptId: string): { type: string; name: string
 
 /**
  * Returns an array of {ref, resolvedRelPath} for every local AKM ref in the
- * PROSE body that does not resolve to a real file under any of the provided
- * stash roots. Recognizes the fully-qualified `bundle//conceptId` grammar
+ * PROSE body (its fenced code blocks left out) that does not resolve to a real
+ * file under any of the provided stash roots. Recognizes the
+ * fully-qualified `bundle//conceptId` grammar
  * ({@link scanBundleRefs}). Bare short conceptIds are NOT refs in prose (D-R3) —
  * those are recognized only in the ref-list channels
  * ({@link checkMissingRefsInList}).
  */
 function checkMissingRefs(
-  body: string,
+  prose: string,
   stashRoot: string,
   extraStashRoots: string[] = [],
   movedConcepts: MovedConcepts = NO_CONCEPTS,
   bundleRoots: ReadonlyMap<string, string[]> = NO_BUNDLES,
 ): Array<{ ref: string; resolvedRelPath: string }> {
   const allRoots = [stashRoot, ...extraStashRoots];
-  // C1: Strip fenced code blocks so example refs inside ``` are not flagged.
-  const scanBody = stripFencedBlocks(body);
-  return dedupeMissing(scanBundleRefs(scanBody, allRoots, movedConcepts, bundleRoots));
+  return dedupeMissing(scanBundleRefs(prose, allRoots, movedConcepts, bundleRoots));
 }
 
 /**
@@ -668,7 +663,11 @@ export function runBaseChecks(ctx: LintContext): LintIssue[] {
 
   const shouldRun = (rule: string) => ruleApplies(rule, { relPath: ctx.relPath, skip: ctx.lintSkip });
 
-  if (shouldRun("redacted-content") && containsRedactedContent(stripQuotedExamples(currentRaw))) {
+  if (
+    shouldRun("redacted-content") &&
+    containsRedactedContent(currentRaw) &&
+    containsRedactedContent(stripQuotedExamples(currentRaw))
+  ) {
     issues.push({
       file: ctx.relPath,
       issue: "redacted-content",
@@ -773,12 +772,14 @@ export function runBaseChecks(ctx: LintContext): LintIssue[] {
 
   flushIfModified();
 
+  const prose = stripFencedBlocks(ctx.body);
+
   // ── 3. stale-path ──────────────────────────────────────────────────────
   if (shouldRun("stale-path")) {
-    const { frontmatter, body, bodyStartLine } = ctx;
+    const { frontmatter, bodyStartLine } = ctx;
     const stale = [
-      ...(frontmatter ? findStalePaths(frontmatter, 2, ctx.stalePathRoots, ctx.stashRoot) : []),
-      ...findStalePaths(body, bodyStartLine, ctx.stalePathRoots, ctx.stashRoot),
+      ...(frontmatter ? findStalePaths(stripFencedBlocks(frontmatter), 2, ctx.stalePathRoots, ctx.stashRoot) : []),
+      ...findStalePaths(prose, bodyStartLine, ctx.stalePathRoots, ctx.stashRoot),
     ];
     for (const { detail, ...finding } of stale) {
       issues.push({ file: ctx.relPath, issue: "stale-path", detail, fixed: false, ...finding });
@@ -786,7 +787,7 @@ export function runBaseChecks(ctx: LintContext): LintIssue[] {
   }
 
   // ── 4. missing-ref ─────────────────────────────────────────────────────
-  const missingRefPass = runMissingRefChecks(ctx, currentRaw, shouldRun, pendingFixes);
+  const missingRefPass = runMissingRefChecks(ctx, currentRaw, prose, shouldRun, pendingFixes);
   issues.push(...missingRefPass.issues);
   if (missingRefPass.modified) {
     currentRaw = missingRefPass.raw;
@@ -807,6 +808,7 @@ export function runBaseChecks(ctx: LintContext): LintIssue[] {
 function runMissingRefChecks(
   ctx: LintContext,
   raw: string,
+  prose: string,
   shouldRun: (issueType: string) => boolean,
   pendingFixes: LintIssue[],
 ): { issues: LintIssue[]; raw: string; modified: boolean } {
@@ -878,7 +880,7 @@ function runMissingRefChecks(
             movedConcepts,
             bundleRoots,
           )
-        : checkMissingRefs(ctx.body, ctx.stashRoot, ctx.extraStashRoots, movedConcepts, bundleRoots);
+        : checkMissingRefs(prose, ctx.stashRoot, ctx.extraStashRoots, movedConcepts, bundleRoots);
     for (const { ref, resolvedRelPath } of missingRefs) {
       issues.push(
         movedFinding(ref, "") ?? {

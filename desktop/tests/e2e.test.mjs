@@ -8,7 +8,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { chromium, expect } from "@playwright/test";
-import { akm, answered, go, launchFixture, open, pick } from "./support.mjs";
+import { akm, answered, documentEditor, go, launchFixture, open, pickTheme } from "./support.mjs";
 
 // Wiring only: each section shows what its operations return, reaches them, and shows a refusal. What the operations
 // decide (revisions, leases, staleness, write targets) is akm's and is tested there.
@@ -26,7 +26,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     page
       .getByRole("navigation", { name: "Primary navigation" })
       .getByRole("link", { name: new RegExp(`^${name}(?:\\s|$)`) });
-  const editor = () => page.getByRole("textbox", { name: /^Markdown (body|source, including optional frontmatter)$/ });
+  const editor = documentEditor(page);
   const searchBox = page.getByRole("searchbox", { name: "Search library" });
   const search = async (query) => {
     await searchBox.fill(query);
@@ -35,12 +35,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     await response;
   };
   const openResult = (text) =>
-    page
-      .getByRole("region", { name: "Search results" })
-      .getByRole("link")
-      .filter({ hasText: text.replaceAll("-", " ") })
-      .first()
-      .click();
+    page.getByRole("region", { name: "Search results" }).getByRole("link").filter({ hasText: text }).first().click();
   /** Answer the next call to `pattern` with an error, as the server would. */
   const refuse = (pattern, status, code, error) =>
     page.route(pattern, (route) => route.fulfill({ status, json: { ok: false, code, error } }), { times: 1 });
@@ -48,25 +43,95 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
   await open(page, server);
 
   await t.test("Home: shows the workspace; a failed read is an error with a retry", async () => {
-    await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
-    await expect(page.locator(".host")).toContainText("AKM");
+    await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+    await expect(page.locator(".host")).not.toBeEmpty();
     await page.screenshot({ path: path.join(screenshots, "home-desktop.png"), fullPage: true });
-    await refuse("**/api/overview?*", 500, "INTERNAL_ERROR", "The overview failed.");
+    // Until it is asked again: what changed behind the page is read again on its own.
+    const failed = { status: 500, json: { ok: false, code: "INTERNAL_ERROR", error: "The checks failed." } };
+    await page.route("**/api/health", (route) => route.fulfill(failed));
     await page.getByRole("button", { name: "Check health", exact: true }).click();
-    await expect(page.getByRole("alert").filter({ hasText: "The overview failed." })).toBeVisible();
-    await page.getByRole("button", { name: "Retry overview", exact: true }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "The checks failed." })).toBeVisible();
+    await page.unroute("**/api/health");
+    // A person who tries again gets a new run of the checks, not the failure that is kept.
+    await Promise.all([
+      page.waitForRequest("**/api/health/check"),
+      page.getByRole("button", { name: "Try again", exact: true }).click(),
+    ]);
     await expect(page.getByRole("alert")).toHaveCount(0);
   });
+
+  await t.test(
+    "Home: changes to review come first with the page's one filled button; an empty queue and an all-clear are plain",
+    async () => {
+      const main = page.locator("main");
+      const heading = main.getByRole("heading", { level: 2 }).first();
+      await expect(heading).toHaveText(/^\d+ suggested changes? to review$/);
+      await expect(main.locator(".btn:not(.btn-secondary)")).toHaveText(["Review changes"]);
+      await expect(main.getByText("Quick actions")).toHaveCount(0);
+      // The whole row opens the change, not only its name.
+      const row = main.locator(".changes li").first();
+      await row.locator("time").click();
+      await expect(page).toHaveURL(/\/review\/[^/]+$/);
+
+      const clear = main.getByRole("region", { name: "Nothing needs attention" });
+      const healthy = async (route) => {
+        const json = await (await route.fetch()).json();
+        const { data } = json;
+        const passing = (check) => ({ ...check, status: "pass", reason: undefined });
+        data.hardChecks = data.hardChecks.map(passing);
+        data.advisories = [{ name: "cli-version", status: "unknown", reason: "not-probed", message: "" }];
+        await route.fulfill({ json });
+      };
+      const noRuns = async (route) => {
+        const json = await (await route.fetch()).json();
+        await route.fulfill({ json: { ...json, data: { ...json.data, runs: [] } } });
+      };
+      await page.route("**/api/health", healthy);
+      await page.route("**/api/*/runs?*", noRuns);
+      await page.route("**/api/proposals?*", async (route) => {
+        const json = await (await route.fetch()).json();
+        await route.fulfill({ json: { ok: true, data: { ...json.data, totalCount: 0, fullCount: 0, proposals: [] } } });
+      });
+      await go(page, "/");
+      await page.getByRole("button", { name: "Check health", exact: true }).click();
+      await expect(clear).toContainText(/^Nothing needs attention/);
+      await expect(clear).toContainText(/Checked just now\s*$/);
+      await expect(main.getByRole("heading", { level: 2 })).toHaveText([
+        "Nothing needs attention",
+        "No runs this week",
+      ]);
+      // A queue that could not be read is not an empty one.
+      await page.route("**/api/proposals?*", (route) => route.abort());
+      await go(page, "/activity/health");
+      await go(page, "/");
+      await expect(main).toContainText("Not up to date: suggested changes.");
+      await expect(clear).toHaveCount(0);
+      await page.unroute("**/api/proposals?*");
+      // Nor is a list of runs that could not be read a list with no failures.
+      await page.route("**/api/tasks/runs?*", (route) => route.abort());
+      await go(page, "/activity/health");
+      await go(page, "/");
+      await expect(main).toContainText("Not up to date: runs.");
+      await expect(clear).toHaveCount(0);
+      await go(page, "/activity/health");
+      await expect(main).toContainText("Not up to date: runs.");
+      // A view reads again behind what it shows, so an answer can still be on its way.
+      await page.unrouteAll({ behavior: "wait" });
+    },
+  );
 
   await t.test(
     "Library: related assets list a stored-embedding match with its score (before any edit re-indexes it)",
     async () => {
       await go(page, `/library/asset?ref=${encodeURIComponent(server.refs.document)}`);
-      await page.getByRole("button", { name: "Related assets", exact: true }).click();
-      await page.getByRole("button", { name: "Similar content", exact: true }).click();
-      await expect(page.locator(".related-list")).toContainText("Shared backup");
-      await expect(page.locator(".score")).toContainText("0.994");
+      await page.getByRole("link", { name: "Related", exact: true }).click();
+      const match = page
+        .getByRole("region", { name: "Similar assets" })
+        .getByRole("listitem")
+        .filter({ hasText: "Shared backup" });
+      await expect(match).toContainText("Knowledge in shared, 99% similar");
       await go(page, "/library/search");
+      await expect(searchBox).toBeVisible();
     },
   );
 
@@ -74,21 +139,29 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     await nav("Library").click();
     await expect(page).toHaveURL(/\/library\/search/);
     await search("backup");
-    await openResult("restore-laptop");
+    await openResult("Restore a laptop");
     await expect(page.locator(".markdown")).toContainText("Verify the checksum");
     await page.screenshot({ path: path.join(screenshots, "library-desktop.png"), fullPage: true });
-    await page.getByRole("link", { name: "Edit page", exact: true }).click();
-    const draft = `${await editor().inputValue()}\nHuman edit from the desktop.\n`;
-    await editor().fill(draft);
+    await page.getByRole("link", { name: "Edit", exact: true }).click();
+    await editor.type("Human edit from the desktop.");
+    const draft = `${server.content}\nHuman edit from the desktop.\n`;
+    assert.equal(await editor.text(), draft);
     await writeFile(server.documentPath, `${server.content}\nConcurrent edit from another client.\n`);
     await Promise.all([
       answered(page, "/api/desktop/file/save"),
       page.getByRole("button", { name: "Save changes", exact: true }).click(),
     ]);
-    await expect(page.getByRole("heading", { name: "A newer version exists" })).toBeVisible();
-    assert.equal(await editor().inputValue(), draft);
-    await expect(page.locator(".conflict")).toContainText("Concurrent edit from another client.");
-    await editor().fill(`${draft}\nConcurrent edit from another client.\n`);
+    // The message says so and holds the way on; nothing is written over the other version before it was compared.
+    const conflict = page.getByRole("region", { name: "Newer version" });
+    await expect(conflict.getByRole("alert")).toHaveText(
+      "This file changed while you were editing. Your text is safe.",
+    );
+    await expect(page.getByRole("button", { name: "Save changes", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Save my version", exact: true })).toHaveCount(0);
+    assert.equal(await editor.text(), draft);
+    await conflict.getByRole("button", { name: "Compare and save", exact: true }).click();
+    await expect(conflict).toContainText("Concurrent edit from another client.");
+    await editor.type("Concurrent edit from another client.");
     await page.route(
       "**/api/desktop/file/save",
       async (route) => {
@@ -103,21 +176,21 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     );
     await Promise.all([
       answered(page, "/api/desktop/file/save"),
-      page.getByRole("button", { name: "Save reviewed version", exact: true }).click(),
+      page.getByRole("button", { name: "Save my version", exact: true }).click(),
     ]);
     await expect(page.getByRole("alert")).toContainText("The index could not be refreshed.");
-    await expect(page.getByRole("heading", { name: "A newer version exists" })).toHaveCount(0);
-    await editor().fill(`${await editor().inputValue()}\nSecond edit after the warning.\n`);
+    await expect(conflict).toHaveCount(0);
+    await editor.type("Second edit after the warning.");
     await Promise.all([
       answered(page, "/api/desktop/file/save"),
       page.getByRole("button", { name: "Save changes", exact: true }).click(),
     ]);
-    await expect(page.getByRole("heading", { name: "A newer version exists" })).toBeVisible();
-    await expect(page.locator(".conflict")).toContainText("Later edit from another client.");
-    await editor().fill(`${await editor().inputValue()}\nLater edit from another client.\n`);
+    await conflict.getByRole("button", { name: "Compare and save", exact: true }).click();
+    await expect(conflict).toContainText("Later edit from another client.");
+    await editor.type("Later edit from another client.");
     await Promise.all([
       answered(page, "/api/desktop/file/save"),
-      page.getByRole("button", { name: "Save reviewed version", exact: true }).click(),
+      page.getByRole("button", { name: "Save my version", exact: true }).click(),
     ]);
     await expect(page.locator(".document-body")).toContainText("Human edit from the desktop.");
     const saved = await readFile(server.documentPath, "utf8");
@@ -129,32 +202,32 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
   await t.test("Library: a read-only bundle's asset cannot be edited", async () => {
     await go(page, "/library/search");
     await search("vendor-backup");
-    await openResult("vendor-backup");
+    await openResult("Vendor backup");
     await expect(page.locator(".markdown")).toContainText("Use the vendor tool.");
-    await expect(page.getByRole("link", { name: "Edit page", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Edit", exact: true })).toHaveCount(0);
   });
 
   await t.test("Library: create knowledge; copy a skill; a refused copy changes nothing", async () => {
     await nav("Library").click();
     await page.goto(`${server.origin}/library/files?bundle=personal&path=knowledge`);
-    await page.getByRole("button", { name: "New knowledge", exact: true }).click();
-    await page.getByRole("textbox", { name: "Name of the new knowledge", exact: true }).fill("desktop-created");
+    await page.getByRole("button", { name: "Create asset", exact: true }).click();
+    const form = page.getByRole("dialog", { name: "Create asset" });
+    await form.getByLabel("Name").fill("desktop-created");
     await Promise.all([
       answered(page, "/api/documents/create-file"),
-      page.getByRole("button", { name: "Create", exact: true }).click(),
+      form.getByRole("button", { name: "Create asset", exact: true }).click(),
     ]);
-    await editor().fill("# Desktop created\n\nA synthetic note written by the UI through AKM.\n");
+    await editor.paste("# Desktop created\n\nA synthetic note written by the UI through AKM.\n");
     await Promise.all([
       answered(page, "/api/desktop/file/save"),
       page.getByRole("button", { name: "Save changes", exact: true }).click(),
     ]);
-    await expect(page.getByRole("status").filter({ hasText: "Changes saved." })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Changes saved" })).toBeVisible();
     assert.match(
       await readFile(path.join(server.root, "personal/knowledge/desktop-created.md"), "utf8"),
       /synthetic note written/,
     );
     const copyToShared = async () => {
-      await page.getByRole("button", { name: "More", exact: true }).click();
       await page.getByRole("button", { name: "Copy to…", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "Copy restore-laptop.md" });
       await dialog.getByRole("treeitem", { name: "shared", exact: true }).click();
@@ -166,7 +239,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     };
     await page.goto(`${server.origin}/library/asset?ref=${encodeURIComponent(server.refs.document)}`);
     await copyToShared();
-    await expect(page.getByRole("status").filter({ hasText: "Copied restore-laptop.md to shared." })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "restore-laptop.md copied to shared" })).toBeVisible();
     assert.match(
       await readFile(path.join(server.root, "shared/restore-laptop.md"), "utf8"),
       /personal\/\/knowledge\/restore-laptop/,
@@ -180,6 +253,8 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     await page.goto(
       `${server.origin}/library/files?${new URLSearchParams({ bundle: "personal", path: "memories", file: "memories/backup-preference.md", ref: server.refs.memory, open: "1" })}`,
     );
+    // What was opened takes the focus once it is there.
+    await expect(page.locator(".document-body")).toContainText("offline copy");
     await page
       .getByRole("tree", { name: "Bundle files" })
       .getByRole("treeitem", { name: "backup-preference.md" })
@@ -199,44 +274,42 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     await nav("Review").click();
     await expect(page.getByRole("heading", { name: "Review", exact: true })).toBeVisible();
     await page
-      .getByRole("region", { name: "Proposals" })
+      .getByRole("region", { name: "Suggested changes" })
       .getByRole("link")
-      .filter({ hasText: "review example" })
+      .filter({ hasText: "Review example" })
       .click();
-    await page.getByRole("button", { name: "Reject…", exact: true }).click();
-    await page.getByRole("textbox", { name: "Details" }).fill("Synthetic review: verify the evidence first.");
+    await page.getByRole("button", { name: "Reject change", exact: true }).click();
+    const reject = page.getByRole("dialog", { name: "Reject Review example?" });
+    await reject.getByRole("textbox", { name: "Details" }).fill("Synthetic review: verify the evidence first.");
     await refuse("**/api/proposals/*/reject", 409, "PROPOSAL_NOT_PENDING", "This proposal is no longer pending.");
-    await page.getByRole("button", { name: "Confirm reject", exact: true }).click();
+    await reject.getByRole("button", { name: "Reject change", exact: true }).click();
     // A refused write is not recorded, nothing advances, and the reviewer's input stays.
-    await expect(page.getByRole("alert").filter({ hasText: "The decision was not recorded." })).toContainText(
-      "no longer pending",
-    );
-    await expect(page.getByRole("textbox", { name: "Details" })).toHaveValue(/verify the evidence/);
-    await expect(page.getByRole("heading", { name: "review example", exact: true })).toBeVisible();
+    await expect(reject.getByRole("alert")).toContainText("This suggested change was already decided.");
+    await expect(reject.getByRole("textbox", { name: "Details" })).toHaveValue(/verify the evidence/);
     await Promise.all([
       answered(page, /^\/api\/proposals\/[^/]+\/reject$/),
-      page.getByRole("button", { name: "Confirm reject", exact: true }).click(),
+      reject.getByRole("button", { name: "Reject change", exact: true }).click(),
     ]);
-    // The next proposal opens by itself, and the Last line (no toast, no Dismiss step) says what was rejected, with Reopen….
-    await expect(page.getByRole("heading", { name: "review example", exact: true })).toHaveCount(0);
+    // The next change opens by itself, and a toast says what was rejected and takes it back.
+    await expect(page.getByRole("heading", { name: "Review example", exact: true })).toHaveCount(0);
     await expect(
-      page.getByRole("region", { name: "Proposal detail" }).getByRole("heading", { level: 2 }),
+      page.getByRole("region", { name: "Selected change" }).getByRole("heading", { level: 2 }),
     ).toBeFocused();
-    await expect(page.getByRole("region", { name: "Proposal detail" }).getByText(/^Last: Rejected/)).toBeVisible();
+    const toast = (text) => page.locator("[data-toast]").filter({ hasText: text });
+    await expect(toast("Review example rejected").getByRole("button", { name: "Undo" })).toBeVisible();
     await page
-      .getByRole("region", { name: "Proposals" })
+      .getByRole("region", { name: "Suggested changes" })
       .getByRole("link")
-      .filter({ hasText: "recovery checklist" })
+      .filter({ hasText: "Recovery checklist" })
       .click();
     await page.screenshot({ path: path.join(screenshots, "review-desktop.png"), fullPage: true });
-    await page.getByRole("button", { name: "Accept…", exact: true }).click();
+    // This one adds an asset, which has no Undo, so it is asked about.
+    await page.getByRole("button", { name: "Accept change", exact: true }).click();
     await Promise.all([
       answered(page, /^\/api\/proposals\/[^/]+\/accept$/),
-      page.getByRole("button", { name: "Confirm accept", exact: true }).click(),
+      page.getByRole("dialog").getByRole("button", { name: "Accept change", exact: true }).click(),
     ]);
-    await expect(
-      page.getByRole("region", { name: "Proposal detail" }).getByText(/^Last: Accepted “recovery checklist”/),
-    ).toBeVisible();
+    await expect(toast("Recovery checklist accepted")).toBeVisible();
     assert.match(
       await readFile(path.join(server.root, "personal/knowledge/recovery-checklist.md"), "utf8"),
       /Preserve the original backup/,
@@ -246,49 +319,34 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
 
   await t.test("Activity: opens its views from recorded measurements; a failed read is shown", async () => {
     await nav("Activity").click();
-    await expect(page.getByRole("heading", { name: "Health", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Other checks", exact: true })).toBeVisible();
     await page.screenshot({ path: path.join(screenshots, "activity-desktop.png"), fullPage: true });
-    await page.getByRole("link", { name: "Improve impact", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Is review keeping up?", exact: true })).toBeVisible();
+    await page.getByRole("link", { name: "Insights", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Are accepted changes holding up?", exact: true })).toBeVisible();
     await refuse("**/api/improve/impact*", 500, "INTERNAL_ERROR", "Impact could not be read.");
     await page.reload();
     await expect(page.getByText("Impact could not be read.")).toBeVisible();
   });
 
-  await t.test("Activity: a recorded task run and an improve run open in place; Back returns focus", async () => {
-    await go(page, "/activity/overview?view=runs");
-    await page.getByRole("button", { name: "synthetic-failure", exact: true }).click();
-    const task = page.getByRole("region", { name: "Task run details", exact: true });
-    await expect(task).toBeFocused();
-    await expect(task).toContainText("failed");
-    await task.getByText("timeout", { exact: true }).click();
-    await expect(task).toContainText("Synthetic timeout");
-    // The chart of the latest improve runs opens first; its table lists each run with a button.
-    await page
-      .getByRole("region", { name: "Latest improve runs", exact: true })
-      .getByRole("button", { name: "Table", exact: true })
-      .click();
-    const inspect = page.getByRole("button", { name: "Inspect run synthetic-improve", exact: true });
-    await inspect.click();
-    const run = page.getByRole("region", { name: "Improve run details", exact: true });
-    await expect(run.getByRole("table", { name: "Run usage by process, execution target and model" })).toContainText(
-      "reflect",
-    );
-    await run.getByRole("button", { name: "Back to run records", exact: true }).click();
-    await expect(inspect).toBeFocused();
-  });
-
-  await t.test("Activity: the run timeline draws the recorded runs and lists them as a table", async () => {
-    await go(page, "/activity/overview?view=runs");
-    const timeline = page.getByRole("region", { name: "Run timeline", exact: true });
-    // One mark per recorded run: the failed task run, the improve run and the fixture's index build.
-    await expect(timeline.locator("#activity-run-timeline svg")).toBeVisible();
-    await timeline.getByRole("button", { name: "Table", exact: true }).click();
-    const cells = (name) => timeline.getByRole("row", { name: new RegExp(`^${name}`) }).getByRole("cell");
-    await expect(cells("synthetic-failure").nth(0)).toHaveText("1");
-    await expect(cells("synthetic-failure").nth(1)).toHaveText("1");
-    await expect(cells("Improve").nth(1)).toHaveText("0");
-  });
+  await t.test(
+    "Activity: a recorded task run and an improve run open on their own page; Back returns focus",
+    async () => {
+      await go(page, "/activity/runs");
+      const list = page.getByRole("table", { name: "Runs, newest first" });
+      await list.getByRole("link", { name: "synthetic-failure", exact: true }).click();
+      await expect(page.getByRole("heading", { level: 1, name: "synthetic-failure", exact: true })).toBeVisible();
+      const failure = page.getByRole("region", { name: "What failed", exact: true });
+      await expect(failure).toContainText("It took longer than allowed");
+      await expect(failure).toContainText("Synthetic timeout");
+      await page.getByRole("link", { name: "Runs", exact: true }).click();
+      await expect(list.getByRole("link", { name: "synthetic-failure", exact: true })).toBeFocused();
+      const improve = list.getByRole("link", { name: "Improve run", exact: true });
+      await improve.click();
+      await expect(page.getByRole("table", { name: "Model use" })).toContainText("Suggesting edits");
+      await page.goBack();
+      await expect(improve).toBeFocused();
+    },
+  );
 
   await t.test("Activity: a workflow run is listed and opens its trace", async () => {
     // A finished run with one step, written as akm's workflow engine journals it.
@@ -309,23 +367,23 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       db.close();
     }
     // The page was already on Runs: Refresh reads the new run.
-    await go(page, "/activity/overview?view=runs");
-    await page.getByRole("button", { name: "Refresh activity", exact: true }).click();
-    const runs = page.getByRole("table", { name: /Workflow runs started/ });
-    await expect(runs).toContainText("claude");
+    await go(page, "/activity/runs");
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    const runs = page.getByRole("table", { name: "Runs, newest first" });
     await runs.getByRole("link", { name: "Release check", exact: true }).click();
-    const trace = page.getByRole("region", { name: "Workflow run trace", exact: true });
-    await expect(trace).toBeFocused();
-    await expect(trace.getByRole("heading", { name: "Release check" })).toBeVisible();
-    await expect(trace).toContainText("Collect changes");
-    await expect(trace).toContainText("No units recorded for this run yet.");
+    await expect(page.getByRole("heading", { level: 1, name: "Release check" })).toBeVisible();
+    await expect(page.getByText("Started by Claude Code")).toBeVisible();
+    const steps = page.getByRole("table", { name: "Steps, in order" });
+    await expect(steps.getByRole("row", { name: /Collect changes/ })).toContainText("Completed");
+    // No unit of it recorded a start, so there is no clock to draw it on.
+    await expect(steps.getByRole("columnheader")).toHaveCount(3);
   });
 
   await t.test(
     "Library: the mind map shows the library's types and tags, and a chosen one's assets link to their pages",
     async () => {
       await go(page, "/library/map");
-      await expect(page.getByRole("heading", { name: "Library map", exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: "Library" })).toBeVisible();
       // The map keeps Library's tabs.
       await expect(page.getByRole("navigation", { name: "Library views" }).getByRole("link")).toHaveText([
         "Search",
@@ -341,12 +399,11 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       await expect(map.getByRole("button", { name: /^(env|secrets?)\b/i })).toHaveCount(0);
       await expect(filters).not.toContainText(/\b(env|secrets?)\b/i);
       // Choosing a type fills the column beside the map, and what a filter finds links to its page.
-      await map.getByRole("button", { name: /^Knowledge: / }).click();
+      await map.getByRole("button", { name: /^Knowledge \d/ }).click();
       await expect(figures.getByRole("heading", { level: 2 })).toHaveText("Knowledge");
-      await page.getByRole("tab", { name: "Use", exact: true }).click();
-      await pick(page, "Most read");
-      await figures.locator(".read-row a").first().click();
-      await expect(page).toHaveURL(/\/library\/search\?ref=/);
+      await page.getByRole("button", { name: "Use", exact: true }).click();
+      await figures.locator(".rows a").first().click();
+      await expect(page).toHaveURL(/\/library\/asset\?ref=.*&returnTo=%2Flibrary%2Fmap%3F/);
       await expect(page.locator(".markdown")).toBeVisible();
     },
   );
@@ -361,11 +418,8 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
     // The fixture's four searches are counted beside the ones that found nothing, and its events are in the log.
-    await expect(replay.getByRole("heading", { name: /^Searches that found nothing/ })).toContainText("of 4");
-    await replay
-      .locator("section", { hasText: "Latest events" })
-      .getByRole("button", { name: /^Show all/ })
-      .click();
+    await expect(replay.getByRole("heading", { name: /^Searches with no results/ })).toContainText("of 4");
+    await replay.locator("section", { hasText: "Latest events" }).getByRole("button", { name: "Show more" }).click();
     await expect(replay.locator("section", { hasText: "Latest events" }).locator(".rows")).toContainText(
       "“missing restore steps”",
     );
@@ -373,55 +427,71 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
   });
 
   await t.test("Activity: charts follow the chosen appearance", async () => {
-    await go(page, "/activity/overview?view=retrieval");
-    const label = page.locator("#activity-operations svg text").first();
-    await expect(label).toBeVisible();
-    const appearance = page.getByRole("combobox", { name: "Appearance" });
-    await appearance.selectOption("light");
-    await expect.poll(() => label.getAttribute("fill")).toBeTruthy();
-    const light = await label.getAttribute("fill");
-    await appearance.selectOption("dark");
-    await expect.poll(() => label.getAttribute("fill")).not.toBe(light);
-    await appearance.selectOption("system");
+    // The fixture has one week of searches, which is a sentence; a chart takes five.
+    await page.route("**/api/retrieval*", async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      body.data.weekly = [1, 2, 3, 4, 5].map((n) => ({
+        week: `2026-10-0${n}`,
+        n: 10,
+        x: n,
+        rate: n / 10,
+        partial: false,
+      }));
+      await route.fulfill({ response, json: body });
+    });
+    await go(page, "/activity/insights");
+    const column = page
+      .getByRole("img", { name: /by week/ })
+      .locator(".fill")
+      .first();
+    await expect(column).toBeVisible();
+    const colour = () => column.evaluate((element) => getComputedStyle(element).backgroundColor);
+    await pickTheme(page, "Light");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+    const light = await colour();
+    await pickTheme(page, "Dark");
+    await expect.poll(colour).not.toBe(light);
+    await pickTheme(page, "Same as the system");
+    await page.unroute("**/api/retrieval*");
   });
 
   await t.test("Settings: a bundle setting persists; a refused save keeps the form", async () => {
     await nav("Settings").click();
     await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
     await page.screenshot({ path: path.join(screenshots, "settings-desktop.png"), fullPage: true });
-    await page
-      .getByRole("article", { name: "Bundle shared", exact: true })
-      .getByRole("link", { name: "Manage shared", exact: true })
-      .click();
-    const management = page.getByRole("article", { name: "Manage bundle shared", exact: true });
-    await management.getByRole("switch", { name: "Enabled", exact: true }).uncheck();
+    await page.getByRole("table", { name: "Bundles" }).getByRole("link", { name: "shared", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "shared", exact: true })).toBeFocused();
+    const uses = page.getByRole("checkbox", { name: "akm uses this bundle", exact: true });
+    const save = page.getByRole("button", { name: "Save changes", exact: true });
+    await expect(save).toHaveCount(0);
+    await uses.uncheck();
     await refuse("**/api/bundles/settings", 409, "CONFIG_CONFLICT", "The configuration changed. Reload it.");
-    await management.getByRole("button", { name: "Save shared settings", exact: true }).click();
+    await save.click();
     await expect(page.getByRole("alert").filter({ hasText: "The configuration changed" })).toBeVisible();
-    await management.getByRole("button", { name: "Save shared settings", exact: true }).click();
-    await expect(management.getByRole("button", { name: "Save shared settings", exact: true })).toBeEnabled();
+    await expect(uses).not.toBeChecked();
+    await save.click();
+    await expect(page.getByRole("status").filter({ hasText: "Bundle “shared” saved" })).toBeVisible();
+    // The page says what was saved.
+    await expect(page).toHaveURL(/manage=shared$/);
+    await expect(page.getByText("Turned off", { exact: true })).toBeVisible();
     const config = JSON.parse(await readFile(path.join(server.root, "config/config.json"), "utf8"));
     assert.equal(config.bundles.shared.enabled, false);
     assert.deepEqual(errors, []);
   });
-  await t.test(
-    "Settings: Browse folders asks the app's folder dialog; outside the app it says so and typing still works",
-    async () => {
-      await go(page, "/settings/bundles");
-      const source = page.getByLabel("Source", { exact: true });
-      await source.fill("/tmp/typed-by-hand");
-      const dialogRequest = page.waitForResponse((r) => r.url().endsWith("/api/desktop/pick-folder"));
-      await page.getByRole("button", { name: "Browse folders…", exact: true }).click();
-      const response = await dialogRequest;
-      assert.equal(response.status(), 400);
-      assert.equal((await response.json()).code, "FOLDER_DIALOG_FAILED");
-      await expect(
-        page.getByRole("alert").filter({ hasText: "folder dialog is available in the AKM Desktop app" }),
-      ).toBeVisible();
-      await expect(source).toHaveValue("/tmp/typed-by-hand");
-      await expect(source).toBeFocused();
-    },
-  );
+  await t.test("Settings: Browse folders is off outside the app, with the reason, and typing works", async () => {
+    await go(page, "/settings/bundles?add");
+    const source = page.getByLabel("Location", { exact: true });
+    await source.fill("/tmp/typed-by-hand");
+    const browse = page.getByRole("button", { name: "Browse folders…", exact: true });
+    await expect(browse).toHaveAttribute("aria-disabled", "true");
+    await expect(browse).toHaveAccessibleDescription(/Browse folders opens only in the AKM Desktop app\.$/);
+    let asked = 0;
+    page.on("request", (request) => (asked += Number(request.url().endsWith("/api/desktop/pick-folder"))));
+    await browse.click({ force: true });
+    await expect(source).toHaveValue("/tmp/typed-by-hand");
+    assert.equal(asked, 0);
+  });
   console.log(`Screenshots: ${screenshots}`);
 });
 
@@ -446,8 +516,8 @@ test("Library: the link map draws an asset's recorded links, both ways, and foll
   page.on("pageerror", (error) => errors.push(error.message));
   const map = page.getByRole("group", { name: /^Links of / });
   const openMap = async () => {
-    await page.getByRole("button", { name: "Related assets", exact: true }).click();
-    await page.getByRole("button", { name: "Link map", exact: true }).click();
+    await page.getByRole("link", { name: "Related", exact: true }).click();
+    await page.getByRole("button", { name: "Map", exact: true }).click();
   };
   await open(page, server, `/library/asset?ref=${encodeURIComponent("personal//knowledge/recovery-index")}`);
   await openMap();
@@ -456,12 +526,12 @@ test("Library: the link map draws an asset's recorded links, both ways, and foll
   await expect(map).toContainText("Cross-reference (missing)");
   await expect(map).toContainText("knowledge/not-written-yet");
   await expect(map.getByRole("link")).toHaveCount(1);
-  await map.getByRole("link", { name: "Cross-reference: knowledge/restore-laptop", exact: true }).click();
+  await map.getByRole("link", { name: "Cross-reference: Restore a laptop", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Restore a laptop", exact: true })).toBeVisible();
   // From the other end the same link is on the left.
   await openMap();
   await expect(map).toContainText("Linked from");
-  await expect(map.getByRole("link", { name: "Cross-reference: knowledge/recovery-index", exact: true })).toBeVisible();
+  await expect(map.getByRole("link", { name: "Cross-reference: Recovery index", exact: true })).toBeVisible();
   assert.deepEqual(errors, []);
 });
 
@@ -474,10 +544,13 @@ test("a Git bundle whose repository cannot be read says so instead of showing a 
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   await open(page, server, "/settings/bundles");
-  await expect(page.getByText(/Git could not be read: .*not a git repository/).first()).toBeVisible();
-  await expect(page.getByText("Clean", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("No commits", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("Detached HEAD", { exact: true })).toHaveCount(0);
+  const row = page.getByRole("row", { name: /^personal/ });
+  await expect(row.getByText("Git error", { exact: true })).toBeVisible();
+  await expect(row.getByRole("cell").last()).toHaveText("No data");
+  await row.getByRole("link", { name: "personal", exact: true }).click();
+  await expect(page.getByText(/not a git repository/).first()).toBeVisible();
+  for (const fact of ["Git branch", "To commit", "Last commit"])
+    await expect(page.getByRole("term").filter({ hasText: fact }), `${fact}: nothing is said about it`).toHaveCount(0);
 });
 
 test("Source history shows each commit's own author, date and subject and offers no origin filter", async (t) => {
@@ -487,11 +560,27 @@ test("Source history shows each commit's own author, date and subject and offers
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   await open(page, server, "/activity/history");
-  const commit = page.locator(".commit").filter({ hasText: "Add verified recovery step" });
+  const commits = page.locator("main ol > li");
+  const commit = commits.filter({ hasText: "Add verified recovery step" });
   await expect(commit).toContainText("by Synthetic UI test");
-  await expect(commit.locator(".commit-head span").first()).not.toBeEmpty();
+  await expect(commit.locator("time")).not.toBeEmpty();
   await expect(page.getByText("Made by")).toHaveCount(0);
-  await expect(page.locator(".commit .badge")).toHaveCount(0);
+  await expect(commits.locator(".badge")).toHaveCount(0);
+  await expect(commit.getByText("knowledge/restore-laptop.md")).toBeVisible();
+  // A commit of many files names the first three; the rest is one step away, and a reload still has it.
+  const first = commits.filter({ hasText: "Initial synthetic reference library" });
+  await expect(first.getByRole("listitem")).toHaveCount(3);
+  const more = first.getByRole("button", { name: /^and \d+ more files of / });
+  const files = 3 + Number((await more.innerText()).match(/^and (\d+) more$/)[1]);
+  await more.click();
+  await expect(first.getByRole("listitem")).toHaveCount(files);
+  await expect(page).toHaveURL(/\/activity\/history\?commit=[0-9a-f]{40}$/);
+  await page.reload();
+  await expect(first.getByRole("listitem")).toHaveCount(files);
+  // A bundle without Git has nothing to search.
+  await open(page, server, "/activity/history?bundle=shared");
+  await expect(page.getByText("This bundle is not in Git, so past versions are not kept.")).toBeVisible();
+  await expect(page.getByRole("searchbox")).toHaveCount(0);
 });
 
 test("an asset whose improvement read fails says why, not only that the context is unavailable", async (t) => {
@@ -507,9 +596,8 @@ test("an asset whose improvement read fails says why, not only that the context 
     }),
   );
   await open(page, server, `/library/search?ref=${encodeURIComponent(server.refs.document)}`);
-  await page.getByRole("button", { name: "More", exact: true }).click();
-  await page.getByRole("button", { name: "Details", exact: true }).click();
-  await expect(page.getByText("Usage and proposal context unavailable. Synthetic improve read failure.")).toBeVisible();
+  await page.getByRole("link", { name: "Details", exact: true }).click();
+  await expect(page.getByText("This history could not load. Synthetic improve read failure.")).toBeVisible();
 });
 
 test("new content goes where akm says: the working stash when no write target is configured", async (t) => {
@@ -526,8 +614,9 @@ test("new content goes where akm says: the working stash when no write target is
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  await open(page, server, "/");
+  await open(page, server, "/library/files");
   const akmAnswer = (await server.call("/api/bundles")).body.data.writeTarget.name;
   assert.equal(akmAnswer, "personal", "AKM_BUNDLE_DIR is the working stash, not the default bundle");
-  await expect(page.getByRole("link", { name: "Create in Files" })).toHaveAttribute("href", /bundle=personal(&|$)/);
+  // Files with no bundle in its address opens the bundle new content goes to.
+  await expect(page.getByRole("navigation", { name: "File location", exact: true })).toContainText("personal");
 });

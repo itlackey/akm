@@ -124,8 +124,8 @@ test("one card per harness found, with the plugin's version, the Bun gate and ak
       ],
     ],
   );
-  assert.deepEqual(cards[1].plugin, { text: "AKM plugin 0.9.1" });
-  assert.deepEqual(cards[2].plugin, { text: "AKM plugin akm-opencode@next" });
+  assert.deepEqual(cards[1].plugin, { text: "akm plugin 0.9.1" });
+  assert.deepEqual(cards[2].plugin, { text: "akm plugin set up" });
   assert.deepEqual(
     cards.map((card) => card.name),
     ["Claude Code", "Codex", "OpenCode"],
@@ -136,9 +136,9 @@ test("OpenCode 2 is the same program told apart by its major, and the plugin row
   assert.equal(harnessLabel({ id: "opencode", major: 2 }), "OpenCode 2");
   assert.equal(harnessLabel({ id: "opencode", major: 1 }), "OpenCode");
   assert.equal(harnessLabel({ id: "codex" }), "Codex");
-  assert.equal(pluginLine({ id: "opencode", installed: false }), "Harness not found");
-  assert.equal(pluginLine({ id: "claude", installed: true, runnable: false }), "Harness could not start");
-  assert.equal(pluginLine({ id: "claude", installed: true, runnable: true }), "AKM plugin not checked");
+  assert.equal(pluginLine({ id: "opencode", installed: false }), "Not installed");
+  assert.equal(pluginLine({ id: "claude", installed: true, runnable: false }), "Could not start");
+  assert.equal(pluginLine({ id: "claude", installed: true, runnable: true }), "akm plugin not checked");
   assert.equal(
     pluginLine({
       id: "claude",
@@ -146,7 +146,7 @@ test("OpenCode 2 is the same program told apart by its major, and the plugin row
       runnable: true,
       plugin: { state: "installed", version: "0.10.261118" },
     }),
-    "AKM plugin 0.10.261118 installed",
+    "akm plugin 0.10.261118",
   );
   assert.equal(
     pluginLine({
@@ -155,7 +155,7 @@ test("OpenCode 2 is the same program told apart by its major, and the plugin row
       runnable: true,
       plugin: { state: "disabled", version: "0.10.261118" },
     }),
-    "AKM plugin 0.10.261118 installed but turned off in the harness",
+    "akm plugin 0.10.261118, turned off",
   );
   assert.equal(
     pluginLine({
@@ -164,11 +164,11 @@ test("OpenCode 2 is the same program told apart by its major, and the plugin row
       runnable: true,
       plugin: { state: "configured", spec: "akm-opencode@next" },
     }),
-    "AKM plugin akm-opencode@next configured (OpenCode installs it when it starts)",
+    "akm plugin set up. OpenCode installs it when it starts",
   );
   assert.equal(
     pluginLine({ id: "codex", installed: true, runnable: true, plugin: { state: "unknown" } }),
-    "AKM plugin could not be verified",
+    "akm plugin could not be checked",
   );
   const plugins = [
     { harness: "claude-code", channel: "next" },
@@ -238,12 +238,12 @@ test("turning learning on never lands on an agent the person has not picked", ()
   const off = detected({ learning: { on: false, harness: "claude", scheduled: false } });
   const plan = learnPlan(off, ["claude"], { ...blank, learn: true });
   assert.equal(plan.where, "internal");
-  assert.match(plan.problem, /model connection/);
+  assert.match(plan.problem, /Enter an endpoint and a model/);
 });
 
 test("learning on needs a connection or an agent, and says why in one line", () => {
   const none = learnPlan(detected(), ["claude"], { ...blank, learn: true });
-  assert.match(none.problem, /needs a model connection/);
+  assert.match(none.problem, /Enter an endpoint and a model/);
   // Not turned on: off is written still, so that an agent enabled in the same apply does not take akm's model calls.
   assert.deepEqual([none.changed, none.learning], [false, { on: false }]);
   const wasOn = learnPlan(detected({ learning: { on: true, harness: "claude", scheduled: false } }), [], {
@@ -292,20 +292,26 @@ test("learning on an agent names its platform, and an agent that is not allowed 
 });
 
 test("the receipt says only what akm reports afterwards", () => {
-  assert.equal(learnReceipt(detected(), false, undefined), "Background learning is off.");
-  assert.equal(learnReceipt(detected(), true, undefined), "Background learning stays off.");
+  assert.equal(learnReceipt(detected(), false), "Background learning is off.");
+  assert.equal(learnReceipt(detected(), true), "Background learning stays off.");
   const on = detected({
     learning: { on: true, harness: null, scheduled: false },
     connection: "lab",
     modelCalls: { platform: null, description: 'connection "lab" (m).' },
   });
-  assert.equal(
-    learnReceipt(on, true, undefined),
-    'Background learning is on and runs on akm itself: connection "lab" (m).',
-  );
+  assert.equal(learnReceipt(on, true), "Background learning is on. It runs on the connection “lab” (m).");
   const agent = detected({
     learning: { on: true, harness: "claude", scheduled: false },
     modelCalls: { platform: "claude", description: 'harness "default", limited to reading and searching' },
   });
-  assert.match(learnReceipt(agent, true, "Claude Code"), /runs on Claude Code: harness "default", limited/);
+  // The agent's own name, and what akm says it can do there is kept.
+  assert.equal(
+    learnReceipt(agent, true),
+    "Background learning is on. It runs on Claude Code, limited to reading and searching.",
+  );
+  const gone = {
+    ...on,
+    modelCalls: { platform: null, description: 'Connection "x" is not configured. Configured connections: lab.' },
+  };
+  assert.equal(learnReceipt(gone, true), "Background learning is on, but its connection “x” does not exist.");
 });

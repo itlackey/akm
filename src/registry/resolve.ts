@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { ConfigError, NotFoundError, UsageError } from "../core/errors";
 import { findGitRepoRoot } from "../core/git-path-safety";
 import { NPM_REGISTRY } from "../core/npm-package";
+import { expandHome } from "../core/paths";
 import { asRecord, asString } from "../integrations/github";
 import { fetchRegistryJson } from "./network";
 import { isExactSemver, isSemverRange, maxSatisfying } from "./semver";
@@ -56,7 +57,7 @@ export function validateGitRef(ref: string): void {
 }
 
 export function parseRegistryRef(rawRef: string): ParsedRegistryRef {
-  const ref = rawRef.trim();
+  const ref = expandHome(rawRef.trim());
   if (!ref) throw new UsageError("Registry ref is required.", "MISSING_REQUIRED_ARGUMENT");
 
   // Detect registry search result IDs (e.g. "skills-sh:org/skills/name")

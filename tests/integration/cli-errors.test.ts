@@ -4,12 +4,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { main } from "../../src/cli";
+import { loadSubCommands } from "../../src/cli/command-traits";
 import { GLOBAL_OUTPUT_ARGS } from "../../src/cli/shared";
 import { adapterIds } from "../../src/core/adapter/registry";
 import { ConfigError, NotFoundError, UsageError } from "../../src/core/errors";
 import { MIGRATION_FLOOR } from "../../src/core/migration-floor";
 import { runCliCapture } from "../_helpers/cli";
 import { makeSandboxDir, makeStashDir, type SandboxedDir, withEnv } from "../_helpers/sandbox";
+
+// These tests read the whole command tree, whose commands are imported on demand.
+await loadSubCommands(main);
 
 // Helpers.
 //
@@ -523,6 +527,23 @@ describe("R-032: citty CLIError family exits 2, not 1", () => {
     expect(status).toBe(2);
     expect(stderr).toContain("Unknown command");
     expect(stderr).toContain("wiki");
+  });
+
+  // citty takes any name `in` the subcommands for one of them, and every object has these.
+  test.each([
+    "toString",
+    "help toString",
+    "help constructor",
+    "help __proto__",
+    "help hasOwnProperty",
+    "doctor toString",
+    "task constructor",
+  ])("akm %s, a name every object has, is an unknown command", (command) => {
+    const words = command.split(" ");
+    const { status, stdout, stderr } = spawnCli(words, { cwd: repoRoot });
+    expect(status).toBe(2);
+    expect(stdout).toBe("");
+    expect(JSON.parse(stderr)).toMatchObject({ code: "UNKNOWN_COMMAND", error: `Unknown command ${words.at(-1)}` });
   });
 
   // C4: `config enable`/`config disable` (a hardcoded skills.sh registry

@@ -152,7 +152,7 @@ export const MAX_REJECTED_PROPOSALS = 3;
  * The newest content rejections for this input. A guard can reject before
  * minting, and a distill proposal targets its output, not its input; the
  * exact input's last ledger attempt covers both. Procedural refusals do not
- * judge content. Read through the live connection or open one read snapshot.
+ * judge content. Read through the live connection or a read-only one.
  */
 export function rejectedProposalContext(
   stash: string,

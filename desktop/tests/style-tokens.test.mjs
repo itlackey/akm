@@ -18,11 +18,9 @@ const src = fileURLToPath(new URL("../src/", import.meta.url));
 const ALLOWED = {
   // White alpha masks for the 3D map's points; three.js multiplies each by the point's own token colour.
   "lib/SimilarityMap.svelte": ["#fff", "#fff", "#fff", "rgba(255,255,255,0)"],
-  // Not used by any page (nothing imports Trend.svelte), so nothing draws it.
-  "lib/Trend.svelte": ["#e1e7e2"],
 };
 /** Not the UI: the vendored chart library, the server (its login page has its own minimal style), and the tokens. */
-const SKIP = new Set(["lib/ui/echarts.js", "lib/ui/tokens.css"]);
+const SKIP = new Set(["lib/ui/tokens.css"]);
 
 // CSS's named colours. `transparent`, `currentColor` and the system colours used under forced colours are not themes.
 const NAMED =
@@ -94,6 +92,69 @@ test("the guard finds a colour in a style sheet, a component's style, its markup
     '<script>const c = "#fff"; const ok = rgb("--bg");</script><rect fill="#abc" /><style>.y { outline: 1px solid red; }</style>';
   assert.deepEqual(literals(write("b.svelte", svelte)), ["#fff", "#abc", "red"]);
   assert.deepEqual(literals(write("c.svelte", '<a href="#main">x</a><style>.z { color: var(--text); }</style>')), []);
+});
+
+/** The size literals of a style sheet that the scale already names, or that are off it. 0 to 2px are hairlines and optical nudges. */
+function offScale(css) {
+  const rules = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const found = [];
+  for (const [text, value] of rules.matchAll(/font-size\s*:\s*([^;}]+)/g))
+    if (!/^(var\(--text-[\w-]+\)|inherit|1em)$/.test(value.trim())) found.push(text);
+  for (const [text, value] of rules.matchAll(/font-weight\s*:\s*([^;}]+)/g))
+    if (!/^(var\(--weight-[\w-]+\)|inherit|normal)$/.test(value.trim())) found.push(text);
+  for (const [text] of rules.matchAll(/@media[^{]*/g))
+    for (const [, width] of text.matchAll(/width\s*[<>]=?\s*([\d.]+\w+)/g))
+      if (!["48rem", "64rem", "80rem"].includes(width)) found.push(text.trim());
+  for (const [text, value] of rules.matchAll(
+    /(?<![\w-])(?:margin|padding|gap|inset|border-radius)[\w-]*\s*:\s*([^;}]+)/g,
+  ))
+    if (
+      [...value.matchAll(/(?<![\w.-])([\d.]+)(px|rem|em)\b/g)].some(
+        ([, n, unit]) => Number(n) * (unit === "px" ? 1 : 16) > 2,
+      )
+    )
+      found.push(text);
+  return found;
+}
+
+test("text sizes, weights, spacing, radii and breakpoints come from the scale", () => {
+  const found = Object.fromEntries(
+    files(src)
+      .map((file) => [path.relative(src, file).split(path.sep).join("/"), file])
+      .filter(([name]) => !SKIP.has(name) && /\.(css|svelte)$/.test(name))
+      .map(([name, file]) => [name, offScale(styles(readFileSync(file, "utf8"), file))])
+      .filter(([, hits]) => hits.length),
+  );
+  assert.deepEqual(found, {}, "A size outside the scale in tokens.css (docs/theming.md): use its token.");
+  assert.deepEqual(
+    offScale(
+      "a { font-size: 13px; font-weight: 650; padding: 5px 2px; margin: var(--space-2) 1px } @media (width < 50rem) { b { gap: 0 } }",
+    ),
+    ["font-size: 13px", "font-weight: 650", "@media (width < 50rem)", "padding: 5px 2px"],
+  );
+});
+
+/** Rules that ask what is somewhere in the whole page: the browser then styles all of it again on each change to any part. */
+const pageWide = (css) =>
+  [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{};]*:has\([^{]*)\{/g)]
+    .map(([, selector]) => selector.trim())
+    .filter((selector) => /(^|[\s,(])(html|body|main|:root|#akm-web|\.shell)\b[^{>+~]*?:has\(/.test(selector));
+
+test("no rule has the whole page styled again when a part of it changes", () => {
+  const found = files(src)
+    .filter((file) => /\.(css|svelte)$/.test(file))
+    .flatMap((file) =>
+      pageWide(styles(readFileSync(file, "utf8"), file)).map((rule) => `${path.relative(src, file)}: ${rule}`),
+    );
+  assert.deepEqual(
+    found,
+    [],
+    "`:has()` on the page itself makes every change slow: set a class or an attribute instead.",
+  );
+  assert.deepEqual(
+    pageWide("body:has(.x) .y { top: 0 } .card:has(img) { gap: 0 } :is(html, .z):has(form) { top: 0 }"),
+    ["body:has(.x) .y", ":is(html, .z):has(form)"],
+  );
 });
 
 test("every token in tokens.css is in the theming reference, and the reference names no other", () => {

@@ -2,22 +2,18 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import fs from "node:fs";
 import path from "node:path";
 import type { extractPackageMetadata } from "../../core/adapter/adapters/akm-metadata";
 import type { buildFileContext } from "../../core/adapter/directory/file-context";
 import { isValueBearingType } from "../../core/asset/asset-placement";
 import { parseBundleRef } from "../../core/asset/asset-ref";
-import { parseFrontmatter, readFrontmatterDate } from "../../core/asset/frontmatter";
+import { parseFrontmatterBlock, readFrontmatterDate } from "../../core/asset/frontmatter";
 import type { IndexDocument, ScopeFilters, ScopeKey, StashIntent } from "../../core/asset/index-document";
 import {
-  getMarkdownFragmentContent,
-  hasMarkdownFragmentContent,
   hasSessionMemoryMarker,
   MARKDOWN_CONTENT_MAX_CHARS,
-  projectMarkdownContent,
-  projectMarkdownFragmentContent,
   setMarkdownFragmentContent,
+  truncateUnicodeSafe,
 } from "../../core/asset/markdown-projection";
 import type { StashEntryScope } from "../../core/asset/scope";
 import { asNonEmptyString } from "../../core/common";
@@ -474,21 +470,6 @@ function mergeAliases(existing: string[] | undefined, generated: string[]): stri
   return merged.length > 0 ? merged : undefined;
 }
 
-/**
- * A copy of `entry` carrying `filePath`'s size (and its fragment projection),
- * or `entry` itself when the file cannot be stat'ed.
- */
-export function withFileSize(entry: IndexDocument, filePath: string): IndexDocument {
-  try {
-    // asset-io: disk-usage the indexed file's size
-    const sized = { ...entry, fileSize: fs.statSync(filePath).size };
-    if (hasMarkdownFragmentContent(entry)) setMarkdownFragmentContent(sized, getMarkdownFragmentContent(entry));
-    return sized;
-  } catch {
-    return entry;
-  }
-}
-
 // ── Metadata Generation ─────────────────────────────────────────────────────
 
 /**
@@ -504,7 +485,7 @@ export function withFileSize(entry: IndexDocument, filePath: string): IndexDocum
 export function applyPreContributorFields(
   entry: IndexDocument,
   file: string,
-  ctx: Pick<ReturnType<typeof buildFileContext>, "content">,
+  ctx: Pick<ReturnType<typeof buildFileContext>, "content" | "frontmatter" | "markdown">,
   pkgMeta: ReturnType<typeof extractPackageMetadata> | undefined,
 ): void {
   const ext = path.extname(file).toLowerCase();
@@ -516,7 +497,7 @@ export function applyPreContributorFields(
       entry.source = "package";
       entry.confidence = 0.8;
     }
-    if (pkgMeta.keywords && pkgMeta.keywords.length > 0) entry.tags = normalizeTerms(pkgMeta.keywords);
+    if (pkgMeta.keywords?.length) entry.tags = normalizeTerms(pkgMeta.keywords);
   }
 
   // Priority 2: Frontmatter (for .md files -- overrides package.json description)
@@ -524,40 +505,36 @@ export function applyPreContributorFields(
   // is the secret value and must never be read for frontmatter or any metadata.
   if (ext === ".md" && entry.type !== "secret") {
     const content = ctx.content();
-    const parsed = parseFrontmatter(content);
-    applyCuratedFrontmatter(entry, parsed.data);
+    const data = ctx.frontmatter() ?? {};
+    const body = parseFrontmatterBlock(content)?.content ?? content;
+    applyCuratedFrontmatter(entry, data);
     // Extract parameters from frontmatter params: key
-    const fmParams = extractFrontmatterParameters(parsed.data);
+    const fmParams = extractFrontmatterParameters(data);
     if (fmParams) entry.parameters = fmParams;
     // Pass wiki-pattern frontmatter through onto the entry
-    applyWikiFrontmatter(entry, parsed.data);
+    applyWikiFrontmatter(entry, data);
     // #730: reread the namespaced `provenance:` block promoteProposal stamps.
-    applyProvenanceFrontmatter(entry, parsed.data);
+    applyProvenanceFrontmatter(entry, data);
     // Native Markdown has one bounded low-weight body projection. Sensitive
     // types and raw session/checkpoint material never cross this boundary.
     const safeForFragments =
-      !isValueBearingType(entry.type) &&
-      entry.type !== "session" &&
-      !hasSessionMemoryMarker(parsed.data, parsed.content);
-    setMarkdownFragmentContent(entry, safeForFragments ? projectMarkdownFragmentContent(content) : undefined);
-    if (safeForFragments) {
-      const truncationInfo = { truncated: false };
-      const contentProjection = projectMarkdownContent(parsed.content, truncationInfo);
-      if (contentProjection) {
-        entry.content = contentProjection;
-        if (truncationInfo.truncated) {
-          entry.contentTruncated = true;
-          // Unconditional, not warnVerbose: this bound sits far past any
-          // real document, so tripping it means
-          // something unusual is in the bundle and the operator should see
-          // it without having to pass --verbose.
-          warn(`${file}: indexed content truncated to ${MARKDOWN_CONTENT_MAX_CHARS} chars`);
-        }
+      !isValueBearingType(entry.type) && entry.type !== "session" && !hasSessionMemoryMarker(data, body);
+    const document = safeForFragments ? ctx.markdown() : undefined;
+    setMarkdownFragmentContent(entry, document?.lines.trim() ? document.lines : undefined);
+    if (document?.text) {
+      entry.content = truncateUnicodeSafe(document.text, MARKDOWN_CONTENT_MAX_CHARS);
+      if (document.text.length > MARKDOWN_CONTENT_MAX_CHARS) {
+        entry.contentTruncated = true;
+        // Unconditional, not warnVerbose: this bound sits far past any
+        // real document, so tripping it means
+        // something unusual is in the bundle and the operator should see
+        // it without having to pass --verbose.
+        warn(`${file}: indexed content truncated to ${MARKDOWN_CONTENT_MAX_CHARS} chars`);
       }
     }
     // Extract parameters from template placeholders ($1, $ARGUMENTS, {{named}})
     if (entry.type === "command") {
-      const cmdParams = extractCommandParameters(parsed.content);
+      const cmdParams = extractCommandParameters(body);
       if (cmdParams) {
         entry.parameters = mergeParameters(entry.parameters, cmdParams);
       }

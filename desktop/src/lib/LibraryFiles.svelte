@@ -5,16 +5,22 @@
 -->
 
 <script lang="ts">
-  import { onDestroy, onMount, tick, untrack, type Snippet } from "svelte";
+  import { tick, untrack, type Snippet } from "svelte";
+  import { onNavigate } from "$app/navigation";
+  import type { Answer } from "./answers.svelte";
   import { api, apiPost, appHref } from "./client";
+  import { explain } from "./messages";
   import {
     ancestorPaths,
+    type Created,
+    createdHref,
     directoryKey,
+    filesHref,
     followMove,
-    modifiedShort,
-    newFileLabel,
+    keepEnding,
+    nameProblem,
     parentPath,
-    sizeText,
+    selectName,
   } from "./library-files-model";
   import type {
     FileActions,
@@ -24,78 +30,71 @@
     FileActionResult,
     FileRequest,
     Placement,
-    FilesViewState,
+    MovedLinksReport,
   } from "./library-files-model";
-  import { FileTreeState } from "./file-tree-state.svelte";
-  import { refreshBundles, workspace } from "./state/workspace.svelte";
-  import type { Bundle, Retirement } from "./types";
+  import { isGone } from "./file-tree-state.svelte";
+  import { searchHref } from "./library-model";
+  import { navigate } from "./navigation";
+  import { files, filesChanged, fileTree as tree, gitOnPage } from "./state/library.svelte";
+  import { showToast } from "./state/toasts.svelte";
+  import { workspace } from "./state/workspace.svelte";
+  import BundleChanges from "./BundleChanges.svelte";
+  import CreateAsset from "./CreateAsset.svelte";
   import FileDialog from "./FileDialog.svelte";
   import FileMenu from "./FileMenu.svelte";
   import FileTree from "./FileTree.svelte";
   import Icon from "./Icon.svelte";
+  import ConfirmDialog from "./ui/ConfirmDialog.svelte";
+  import Empty from "./ui/Empty.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Field from "./ui/Field.svelte";
+  import PageHeader from "./ui/PageHeader.svelte";
+  import Time from "./ui/Time.svelte";
+  import Unread from "./ui/Unread.svelte";
+  import MovedLinks from "./MovedLinks.svelte";
+  import { bytes, number, plural } from "./format";
   let {
-    bundles = [],
     bundleName = "",
     path = "",
     file = "",
+    listing: folder,
     documentOpen = false,
-    revision = 0,
-    comparisonMode = false,
-    selectedCompare = [],
-    viewState = {},
-    onNavigate,
-    onSelect,
-    onSearch,
-    onChanged,
-    onCreated,
-    onCreateProtected,
-    actions,
+    writing = false,
+    documentOnly = false,
+    readingHref = "",
+    reviewHref = "",
     children,
   }: {
-    bundles?: Bundle[];
     bundleName?: string;
     path?: string;
     file?: string;
+    /** The folder at `path`; undefined when there is none to open. */
+    listing: Answer<FileListing> | undefined;
     documentOpen?: boolean;
-    revision?: number;
-    comparisonMode?: boolean;
-    selectedCompare?: string[];
-    /** What the tree looked like when Files was last left; this view writes its own state back when it goes. */
-    viewState?: FilesViewState;
-    onNavigate?: (location: FileLocation) => void;
-    onSelect?: (ref: string) => void;
-    onSearch?: (bundle: string) => void;
-    /** A file operation finished; `moved` carries akm's answer to a move, a rename or a copy. */
-    onChanged?: (change?: { moved?: Record<string, unknown> }) => void;
-    /** A new file was made: it opens in the editor. */
-    onCreated?: (created: { bundle: string; folder: string; file: string; ref: string | null }) => void;
-    /** akm says the folder takes an environment file or a secret: it is made in the protected editor. */
-    onCreateProtected?: (kind: "env" | "secret", bundle: string, folder: string) => void;
-    /** Links and buttons at the end of the location bar. */
-    actions?: Snippet;
-    /** The open document, with what the folder listing knows about its file. */
-    children?: Snippet<[{ selectedFile?: FileEntry; indexAvailable?: boolean; loading: boolean; error?: string }]>;
+    /** The open document is in an editor, whose own Save is then the one thing to do. */
+    writing?: boolean;
+    /** The open document has the pane to itself: its text and its properties need the room. */
+    documentOnly?: boolean;
+    /** The pages the person came from: the asset they were reading, or the change they review. */
+    readingHref?: string;
+    reviewHref?: string;
+    /** The open document. */
+    children?: Snippet;
   } = $props();
-  // Read once, as this view starts: what the last Files view left behind, and the revision it starts from.
-  const kept = untrack(() => viewState),
-    startRevision = untrack(() => revision);
-  const tree = new FileTreeState({
-    listings: kept.revision === startRevision ? kept.listings : undefined,
-    expanded: kept.expanded,
-    showHidden: kept.showHidden,
-  });
-  let seen = "",
-    seenRevision = startRevision;
-  let focused = $state(kept.focused ?? ""),
-    fileTree = $state<ReturnType<typeof FileTree>>(),
+  const bundles = $derived(workspace.bundles);
+  const shownGit = gitOnPage(() => [bundleName]);
+  /** What git says of the bundle, when it is in Git. */
+  const git = $derived(shownGit.answers[bundleName]);
+  let fileTree = $state<ReturnType<typeof FileTree>>(),
     treePane = $state<HTMLElement>(),
     contentPane = $state<HTMLElement>(),
+    // The scrollbar's width, taken from the space beside it: the right edges stay in one line, and nothing moves as it comes.
+    paneOuter = $state(0),
+    paneInner = $state(0),
     foldersButton = $state<HTMLButtonElement>(),
     filter = $state(""),
     showTree = $state(false),
-    showHidden = $state(kept.showHidden ?? false),
-    notice = $state(""),
-    failure = $state("");
+    failure = $state<unknown>(null);
   let menu = $state<{
       bundle: string;
       path: string;
@@ -110,24 +109,25 @@
     renaming = $state<{ bundle: string; path: string; where: "tree" | "list" } | null>(null),
     dragging = $state<{ bundle: string; path: string; name: string; actions: FileActions } | null>(null),
     dropKey = $state("");
-  let committing = $state(false),
-    committed = $state<{
-      committed: boolean;
-      pushed: boolean;
-      commit?: string;
-      output: string;
-      reason?: string;
-    } | null>(null),
-    commitFailure = $state("");
-  let creating = $state<{ kind: "new-file" | "new-folder"; bundle: string; path: string } | null>(null),
-    createName = $state(""),
-    createBusy = $state(false);
-  let restoreLocation = kept.location;
+  /** The entry a change gave a new place: it gets focus when its folder has been read again. */
+  let awaited = $state<{ bundle: string; path: string; where: "tree" | "list" } | null>(null);
+  let creating = $state<{ kind: "new-file" | "new-folder"; bundle: string; path: string; type: string | null } | null>(
+      null,
+    ),
+    folderName = $state(""),
+    folderAsked = $state(false);
+  /** The links that still name the old place of what was moved, and why akm could not list them. */
+  let movedLinks = $state.raw<MovedLinksReport | null>(null),
+    movedLinksError = $state(""),
+    movedChecks = $state(0);
+  const place = $derived(`${bundleName}\n${path}\n${file}`);
+  // The tree is where it was left when the same place opens again.
+  const left = { ...files };
+  let seen = "";
   const names = $derived(bundles.filter((b) => b.enabled).map((b) => b.name));
   const key = $derived(directoryKey(bundleName, path));
   const listing = $derived(tree.listings.get(key));
   const selectedKey = $derived(directoryKey(bundleName, file || path));
-  const selectedFile = $derived(listing?.entries.find((entry) => entry.path === file));
   const locationError = $derived(
     !names.length
       ? "No enabled bundles are available in Files."
@@ -140,62 +140,93 @@
       (entry) => !filter || entry.name.toLocaleLowerCase().includes(filter.toLocaleLowerCase()),
     ),
   );
-  const showStatus = $derived(
-    listing?.entries.some(
-      (entry) =>
-        entry.unavailable || (entry.kind !== "directory" && (!listing.indexAvailable || entry.assets.length !== 1)),
-    ) ?? false,
-  );
-  const git = $derived(bundles.find((entry) => entry.name === bundleName)?.git);
+  /** What a row says beside its name: only what is not as expected of a file here. */
+  const remark = (entry: FileEntry) =>
+    entry.unavailable
+      ? "Not available"
+      : entry.kind === "directory" || !listing?.indexAvailable || entry.assets.length === 1
+        ? ""
+        : entry.assets.length
+          ? plural(entry.assets.length, "asset")
+          : "Not indexed";
+  // A column that says the same on every row, or nothing, is not shown.
+  const showKind = $derived(new Set(listing?.entries.map(entryKind)).size > 1);
+  const showSize = $derived(listing?.entries.some((entry) => entry.kind === "file") ?? false);
+  const gitError = $derived(git?.current?.error ?? git?.error);
   const newFile = $derived(listing?.newFile);
   const newPlace = $derived(listing?.place);
-  const createLabel = $derived(
-    creating?.kind === "new-folder" ? "Name of the new folder" : `Name of the new ${listing?.newFile.type ?? "file"}`,
+  // Why a new asset or folder cannot be made here, each reason once.
+  const refusals = $derived([
+    ...new Set([newFile, newPlace].flatMap((verdict) => (verdict?.allowed === false ? [verdict.reason] : []))),
+  ]);
+  // The way to what is open. A folder is the end of its own path; an open file has its title below.
+  const crumbs = $derived(
+    (bundleName ? ancestorPaths(path) : []).map((folder) => ({
+      folder,
+      label: folder.split("/").at(-1) || bundleName,
+    })),
   );
-  // A new location is revealed in the tree, and the folder filter starts empty again.
-  $effect(() => {
-    const location = `${bundleName}\n${path}\n${file}`;
-    if (location === seen) return;
-    seen = location;
-    filter = "";
-    untrack(() => void revealLocation());
+  const here = $derived(crumbs.at(-1)?.label ?? "");
+  // A new location is revealed in the tree; the folder filter starts empty again, and what was asked of the last place closes.
+  $effect.pre(() => {
+    void place;
+    untrack(() => {
+      filter = "";
+      creating = request = null;
+      if (bundleName) tree.expand(...ancestorPaths(path).map((one) => directoryKey(bundleName, one)));
+      files.focused = selectedKey;
+    });
   });
-  // The files changed: the folders already opened are read again.
   $effect(() => {
-    if (seenRevision === revision) return;
-    seenRevision = revision;
-    untrack(invalidate);
+    void place;
+    untrack(() => {
+      const moved = seen !== "";
+      seen = place;
+      void revealLocation(moved);
+    });
   });
-  // A failed read of the folder shown is announced where the person is.
   $effect(() => {
-    const message = tree.errors.get(key);
-    if (message) notice = `Could not open ${path || bundleName}: ${message}`;
+    const entry = awaited;
+    if (!entry || !entryOf(entry)) return;
+    awaited = null;
+    void focusEntry(entry);
   });
-  async function revealLocation() {
-    if (!bundleName || !names.includes(bundleName)) return;
-    const requested = seen;
-    for (const ancestor of ancestorPaths(path)) {
-      await tree.open(directoryKey(bundleName, ancestor), bundleName, ancestor);
-      if (requested !== seen) return;
-    }
-    focused = selectedKey;
+  /** Focus goes to an entry in the tree or the list, unless the person has it somewhere else by now. */
+  async function focusEntry(place: { bundle: string; path: string; where: "tree" | "list" }) {
     await tick();
-    const selected = [...(fileTree?.container()?.querySelectorAll<HTMLElement>("[role=treeitem]") ?? [])].find(
-      (el) => el.dataset.key === focused,
-    );
-    selected?.scrollIntoView({ block: "nearest" });
+    if (document.activeElement !== document.body) return;
+    if (place.where === "tree") await fileTree?.focus(directoryKey(place.bundle, place.path));
+    else contentPane?.querySelector<HTMLElement>(`.file-link[data-path="${CSS.escape(place.path)}"]`)?.focus();
+  }
+  async function revealLocation(moved: boolean) {
+    if (moved && contentPane) contentPane.scrollTop = 0;
+    await tick();
+    if (!moved && left.location === place && treePane) treePane.scrollTop = left.scroll;
+    else
+      [...(fileTree?.container()?.querySelectorAll<HTMLElement>("[role=treeitem]") ?? [])]
+        .find((el) => el.dataset.key === files.focused)
+        ?.scrollIntoView({ block: "nearest" });
     if (!documentOpen && file) {
       const row = contentPane?.querySelector<HTMLElement>("tr.selected");
       row?.scrollIntoView({ block: "nearest" });
       row?.querySelector<HTMLButtonElement>(".file-link")?.focus({ preventScroll: true });
     }
-    if (restoreLocation === requested && treePane) treePane.scrollTop = viewState.scroll ?? 0;
-    restoreLocation = undefined;
+    // What was open is gone, and what had focus with it: the list it was in is next.
+    if (!documentOpen && !file && moved && document.activeElement === document.body)
+      contentPane?.focus({ preventScroll: true });
   }
-  function invalidate() {
-    tree.showHidden = showHidden;
-    void tree.invalidate();
-    void revealLocation();
+  const go = (location: FileLocation) => navigate(filesHref(location, readingHref, reviewHref));
+  /** Files changed, and these pages with them: the folder shown here too when it is closed in the tree. */
+  const changed = () => Promise.all([folder?.revisit(), filesChanged(bundleName)]);
+  /** After a move akm lists the links that still name the old place; a failed read is said, never shown as none. */
+  async function checkMovedLinks() {
+    try {
+      movedLinks = await api("/assets/moved-links");
+      movedLinksError = "";
+    } catch (cause) {
+      movedLinks = null;
+      movedLinksError = `Could not check for links to the old place: ${(cause as Error).message}`;
+    }
   }
   /** Close the folder drawer a phone shows in place of the page; focus goes back to the button that opened it. */
   async function closeTree() {
@@ -208,7 +239,7 @@
   }
   function open(bundle: string, entry: Pick<FileEntry, "kind" | "path" | "unavailable" | "assets">) {
     showTree = false;
-    onNavigate?.(
+    void go(
       entry.kind === "directory" && !entry.unavailable
         ? { bundle, path: entry.path }
         : {
@@ -230,13 +261,6 @@
         ? "Markdown"
         : "File";
   }
-  function focusOnShow(input: HTMLInputElement) {
-    input.focus();
-  }
-  function focusName(input: HTMLInputElement) {
-    input.focus();
-    input.setSelectionRange(0, input.value.includes(".") ? input.value.lastIndexOf(".") : input.value.length);
-  }
   function entryOf(node: { bundle: string; path: string }) {
     return tree.listings
       .get(directoryKey(node.bundle, parentPath(node.path)))
@@ -249,7 +273,7 @@
     origin: HTMLElement,
   ) {
     const isFolder = target.kind === "directory";
-    if (isFolder) await tree.load(target.bundle, target.path);
+    if (isFolder) await tree.read(target.bundle, target.path).shown();
     menu = {
       bundle: target.bundle,
       path: target.path,
@@ -271,6 +295,9 @@
     if (!target) return;
     requestOrigin = target.origin;
     menu = null;
+    // A dialog gives focus back to what had it, which the menu's own item no longer can.
+    await tick();
+    if (target.origin.isConnected) target.origin.focus({ preventScroll: true });
     const allowed = target.actions;
     if (action === "rename")
       renaming = {
@@ -290,12 +317,16 @@
       };
     } else if (action === "retire") await retire(target.bundle, target.path);
     else if (action === "reveal") await reveal(target.bundle, target.path);
-    else if (action === "new-file" || action === "new-folder") startCreate(action, target.bundle, target.path);
+    else if (action === "new-file" || action === "new-folder") await startCreate(action, target.bundle, target.path);
   }
-  async function renameTo(node: { bundle: string; path: string; name: string }, name: string) {
+  async function renameTo(node: { bundle: string; path: string; name: string; kind: string }, given: string) {
+    const where = renaming?.where ?? "list";
+    const name = given.trim() && node.kind !== "directory" ? keepEnding(given.trim(), node.name) : given.trim();
     renaming = null;
+    void focusEntry({ ...node, where });
     if (!name || name === node.name) return;
-    failure = "";
+    failure = nameProblem(name) || null;
+    if (failure) return;
     try {
       const result = await apiPost("/desktop/files/move", {
         bundle: node.bundle,
@@ -303,9 +334,10 @@
         folder: parentPath(node.path),
         name,
       });
-      moved(node, result, `Renamed ${node.name} to ${name}.`);
+      awaited = { bundle: node.bundle, path: result.to, where };
+      moved(node, result, `${node.name} renamed to ${name}`);
     } catch (cause) {
-      failure = (cause as Error).message;
+      failure = cause;
     }
   }
   /** A move, rename or copy happened: follow the open file to its new place and say what akm did. */
@@ -315,15 +347,17 @@
     message: string,
     follow = true,
   ) {
-    notice = message;
+    const [remark] = "warnings" in result ? (result.warnings ?? []) : [];
+    showToast({ title: message, ...(remark ? { kind: "warning", detail: explain(remark).message } : {}) });
     if (result.indexError) failure = `The change was made, but akm could not index it: ${result.indexError}`;
-    else if ("warnings" in result && result.warnings?.length) failure = result.warnings.join(" ");
     const { to, toBundle } = result;
     const next = follow && bundleName === node.bundle ? followMove(file, node.path, to) : null;
-    onChanged?.({ moved: result });
+    void changed();
+    movedChecks++;
+    void checkMovedLinks();
     if (next !== null && file) {
       const assets = "assets" in result ? (result.assets ?? []) : [];
-      onNavigate?.({
+      void go({
         bundle: toBundle,
         path: parentPath(next),
         file: next,
@@ -333,30 +367,41 @@
     }
   }
   async function retire(bundle: string, filePath: string) {
-    failure = "";
+    failure = null;
     const entry = entryOf({ bundle, path: filePath });
     if (!entry) return;
     if (entry.assets.length !== 1) {
-      failure = `${entry.name} holds ${entry.assets.length} assets: open one and retire it from its page.`;
+      failure = `${entry.name} holds ${plural(entry.assets.length, "asset")}. Open one to archive it.`;
       return;
     }
     try {
       const ref = entry.assets[0].ref;
       const { revision: current } = await api("/desktop/file", { ref });
       const receipt = await apiPost("/asset/retire", { ref, revision: current });
-      notice = `Retired ${entry.name}. Restore it from Review (proposal ${receipt.proposalId}).`;
-      onChanged?.();
-      if (file === filePath) onNavigate?.({ bundle, path: parentPath(filePath) });
+      showToast({
+        title: `${entry.name} archived`,
+        action: {
+          label: "Undo",
+          run: async () => {
+            await apiPost(`/proposals/${encodeURIComponent(receipt.proposalId)}/revert`, {});
+            awaited = { bundle, path: filePath, where: "list" };
+            void changed();
+          },
+        },
+      });
+      void changed();
+      if (file === filePath) void go({ bundle, path: parentPath(filePath) });
+      else contentPane?.focus({ preventScroll: true });
     } catch (cause) {
-      failure = (cause as Error).message;
+      failure = cause;
     }
   }
   async function reveal(bundle: string, filePath: string) {
-    failure = "";
+    failure = null;
     try {
       await apiPost("/desktop/files/reveal", { bundle, path: filePath });
     } catch (cause) {
-      failure = (cause as Error).message;
+      failure = cause;
     }
   }
   async function requestDone(
@@ -365,22 +410,29 @@
     destination: { bundle: string; path: string },
   ) {
     request = null;
-    failure = "";
+    failure = null;
     if (done.kind === "delete") {
-      notice = `Deleted ${done.name}.`;
-      onChanged?.();
-      if (followMove(file, done.path, "") !== null) onNavigate?.({ bundle: done.bundle, path: parentPath(done.path) });
-    } else if ("to" in result) {
+      showToast({ title: `${done.name} deleted` });
+      void changed();
+      if (followMove(file, done.path, "") !== null) void go({ bundle: done.bundle, path: parentPath(done.path) });
+      // The row that opened the dialog is about to go.
+      await tick();
+      contentPane?.focus({ preventScroll: true });
+      return;
+    }
+    if ("to" in result) {
       const where = destination.path || destination.bundle;
       moved(
         done,
         result,
-        done.kind === "copy" ? `Copied ${done.name} to ${where}.` : `Moved ${done.name} to ${where}.`,
+        done.kind === "copy" ? `${done.name} copied to ${where}` : `${done.name} moved to ${where}`,
         done.kind !== "copy",
       );
     }
     await tick();
-    if (requestOrigin?.isConnected) requestOrigin.focus();
+    // The row a move started from is about to go; the one a copy was made of stays.
+    if (done.kind === "copy" && requestOrigin?.isConnected) requestOrigin.focus();
+    else contentPane?.focus({ preventScroll: true });
   }
   async function cancelRequest() {
     request = null;
@@ -425,83 +477,57 @@
     dragging = null;
     dropKey = "";
   }
-  /** Commit the bundle as `akm sync` does: nothing commits unless this is chosen. */
-  async function commitBundle() {
-    if (committing) return;
-    committing = true;
-    committed = null;
-    commitFailure = "";
-    try {
-      committed = await apiPost("/bundles/commit", { bundle: bundleName });
-      await refreshBundles();
-    } catch (cause) {
-      commitFailure = (cause as Error).message;
-    } finally {
-      committing = false;
-    }
+  /** A commit or a push is done: its button may have nothing left to do, and be gone. A person who went elsewhere stays there. */
+  function committed() {
+    if (document.activeElement === document.body || document.activeElement?.closest(".files-location"))
+      contentPane?.focus();
   }
-  // New file and new folder: a name for what is made in the folder shown.
-  function startCreate(kind: "new-file" | "new-folder", bundle: string, folder: string) {
-    const here = tree.listings.get(directoryKey(bundle, folder))?.newFile;
-    if (kind === "new-file" && here?.through === "protected-editor") {
-      onCreateProtected?.(here.type === "secret" ? "secret" : "env", bundle, folder);
-      return;
-    }
-    creating = { kind, bundle, path: folder };
-    createName = "";
-    if (bundle !== bundleName || folder !== path) onNavigate?.({ bundle, path: folder });
+  async function startCreate(kind: "new-file" | "new-folder", bundle: string, folder: string) {
+    await tree.read(bundle, folder).shown();
+    const here = tree.listings.get(directoryKey(bundle, folder));
+    if (!(kind === "new-file" ? here?.newFile : here?.place)?.allowed) return;
+    folderName = "";
+    folderAsked = false;
+    creating = { kind, bundle, path: folder, type: here?.newFile.type ?? null };
   }
-  async function create() {
-    if (!creating || createBusy || !createName.trim()) return;
-    createBusy = true;
-    failure = "";
-    const made = creating;
-    try {
-      if (made.kind === "new-folder") {
-        await apiPost("/desktop/files/folder", { bundle: made.bundle, folder: made.path, name: createName.trim() });
-        notice = `Created folder ${createName.trim()}.`;
-        creating = null;
-        onChanged?.();
-      } else {
-        const result = await apiPost("/documents/create-file", {
-          bundle: made.bundle,
-          folder: made.path,
-          name: createName.trim(),
-        });
-        creating = null;
-        onChanged?.();
-        onCreated?.({ bundle: made.bundle, folder: made.path, file: result.file, ref: result.ref });
-      }
-    } catch (cause) {
-      failure = (cause as Error).message;
-    } finally {
-      createBusy = false;
-    }
+  async function createFolder() {
+    const asked = creating;
+    if (!asked) return;
+    folderAsked = true;
+    if (nameProblem(folderName)) return false;
+    const { bundle, path: parent } = asked,
+      name = folderName.trim();
+    await apiPost("/desktop/files/folder", { bundle, folder: parent, name });
+    showToast({ title: `Folder ${name} created` });
+    void changed();
+    // Someone who went elsewhere meanwhile, which closed this, stays there.
+    if (creating !== asked) return;
+    creating = null;
+    if (bundle !== bundleName || parent !== path) void go({ bundle, path: parent });
   }
-  onMount(() => {
-    if (!focused) focused = names[0] ? directoryKey(names[0], "") : "";
-  });
-  onDestroy(() => {
-    tree.abort();
-    Object.assign(viewState, {
-      listings: tree.listings,
-      expanded: tree.expanded,
-      focused,
-      showHidden,
-      location: seen,
-      scroll: treePane?.scrollTop ?? 0,
-      revision,
-    });
+  // Before the page goes: what is taken out of the window has no scroll position any more.
+  onNavigate(() => {
+    Object.assign(files, { scroll: treePane?.scrollTop ?? 0, location: seen });
   });
 </script>
 
 <svelte:window onkeydown={drawerKey} />
-<div class="files-workspace" class:tree-open={showTree}>
+{#if movedLinksError}<p class="notice notice-warn" role="alert">{movedLinksError}</p>{/if}
+<div class="moved" aria-live="polite">
+  {#if movedLinks}{#key movedChecks}<MovedLinks
+        report={movedLinks}
+        onUpdated={() => {
+          void changed();
+          void checkMovedLinks();
+          // The button is about to go.
+          contentPane?.focus({ preventScroll: true });
+        }}
+      />{/key}{/if}
+</div>
+<div class={["files-workspace", { "tree-open": showTree, "document-only": documentOnly }]}>
   <aside class="files-tree-pane" aria-label="Bundle navigation">
     <div class="tree-heading">
-      <span>Bundles & folders</span><button class="quiet mobile-control" onclick={closeTree}
-        ><Icon name="close" size={16} />Close</button
-      >
+      <span>Folders</span><button class="btn-quiet" onclick={closeTree}><Icon name="close" />Close</button>
     </div>
     <div class="tree-scroll" bind:this={treePane}>
       <FileTree
@@ -510,7 +536,7 @@
         {tree}
         label="Bundle files"
         {selectedKey}
-        bind:focused
+        bind:focused={files.focused}
         renaming={renaming?.where === "tree" ? renaming : null}
         {dropKey}
         onOpen={(node) => open(node.bundle, node)}
@@ -527,218 +553,190 @@
       />
       {#if !names.length}<p class="muted small">No enabled bundles.</p>{/if}
     </div>
-    <label class="hidden-files"
-      ><input type="checkbox" bind:checked={showHidden} onchange={invalidate} /> Show hidden entries</label
-    >
+    <label class="hidden-files"><input type="checkbox" bind:checked={tree.showHidden} /> Show hidden files</label>
   </aside>
   <div class="files-main">
     <div class="files-location">
       <button
-        class="quiet mobile-control"
+        class="btn-secondary mobile-control"
+        title="Folders"
         bind:this={foldersButton}
         onclick={() => {
           showTree = true;
-          void fileTree?.focus(focused || selectedKey);
-        }}><Icon name="folder" size={18} />Folders</button
+          void fileTree?.focus(files.focused || selectedKey);
+        }}><Icon name="folder" /><span class="sr-only">Folders</span></button
       >
       <nav aria-label="File location" class="file-breadcrumbs">
-        {#if bundleName}<button
-            onclick={() => onNavigate?.({ bundle: bundleName, path: "" })}
-            aria-current={!path && !documentOpen ? "location" : undefined}>{bundleName}</button
-          >{/if}
-        {#each path.split("/").filter(Boolean) as part, index}<Icon name="chevron-right" size={14} /><button
-            onclick={() =>
-              onNavigate?.({
-                bundle: bundleName,
-                path: path
-                  .split("/")
-                  .slice(0, index + 1)
-                  .join("/"),
-              })}
-            aria-current={index === path.split("/").length - 1 && !documentOpen ? "location" : undefined}>{part}</button
-          >{/each}
-        {#if documentOpen && file}<Icon name="chevron-right" size={14} /><span aria-current="location"
-            >{file.split("/").at(-1)}</span
-          >{/if}
+        {#each crumbs as { label, folder }, index (folder)}{#if index}<Icon
+              name="chevron-right"
+            />{/if}{#if folder === path && !documentOpen}<span title={label} aria-current="location">{label}</span
+            >{:else}<button
+              title={label}
+              class={{ parent: index === crumbs.length - (documentOpen ? 1 : 2) }}
+              onclick={() => void go({ bundle: bundleName, path: folder })}
+              ><Icon name="arrow-left" /><span>{label}</span></button
+            >{/if}{/each}
       </nav>
-      {@render actions?.()}
+      {#if reviewHref}<a class="way-back" href={appHref(reviewHref)}>Back to review</a>{:else if readingHref}<a
+          class="way-back"
+          href={appHref(readingHref)}>Back to the asset</a
+        >{/if}
+      {#if !writing && git}<BundleChanges {git} onDone={committed} />{/if}
     </div>
-    <p class="sr-only" role="status">{notice}</p>
-    {#if git}<section class="bundle-git" aria-label={`Git for ${bundleName}`}>
-        {#if git.error}<span role="alert">Git could not be read: {git.error}</span>
-        {:else}<span
-            >{git.uncommitted === null || git.uncommitted === undefined
-              ? "Uncommitted files: unknown, akm could not list the changes."
-              : `${git.uncommitted} ${git.uncommitted === 1 ? "file" : "files"} uncommitted`}</span
-          ><button
-            class="btn btn-secondary"
-            aria-disabled={committing ? "true" : undefined}
-            aria-busy={committing || undefined}
-            onclick={commitBundle}>{committing ? "Committing…" : "Commit"}</button
-          >{/if}
-        {#if committed}<span role="status" class="muted small"
-            >{committed.committed
-              ? `Committed ${committed.commit ?? ""}${committed.pushed ? " and pushed." : "."}`
-              : `Nothing was committed${committed.reason ? `: ${committed.reason}` : "."}`}
-            <span class="mono wrap">{committed.output}</span></span
-          >{/if}
-        {#if commitFailure}<span role="alert">The commit failed: {commitFailure}</span>{/if}
-      </section>{/if}
-    {#if failure}<p class="notice notice-warn files-failure" role="alert">{failure}</p>{/if}
-    <div class="files-content" bind:this={contentPane}>
+    {#if gitError && !writing}<div class="files-failure">
+        <ErrorBlock title="Git could not be read" error={gitError} />
+      </div>{/if}
+    {#if failure}<div class="files-failure"><ErrorBlock title="That did not work" error={failure} /></div>{/if}
+    <div
+      class="files-content"
+      tabindex="-1"
+      bind:this={contentPane}
+      bind:offsetWidth={paneOuter}
+      bind:clientWidth={paneInner}
+      style:--scrollbar={`${paneOuter - paneInner}px`}
+    >
       {#if locationError}<section class="folder-content">
-          <h1>Files</h1>
-          <p role="status">{locationError}</p>
-          <p>
-            {names.length
-              ? "Choose an enabled bundle in the tree, or check your bundle settings."
-              : "Add or enable a bundle to browse its folders and files."}
-          </p>
-          <a href={appHref("/settings/bundles")}>Bundle settings</a>
+          <PageHeader level={2} title="Files" />
+          <ErrorBlock title="This folder could not open" error={locationError}
+            ><a class="btn btn-secondary" href={appHref("/settings/bundles")}>Open Bundles</a></ErrorBlock
+          >
         </section>
-      {:else if documentOpen}{@render children?.({
-          selectedFile,
-          indexAvailable: listing?.indexAvailable,
-          loading: tree.loading.has(key) || (!listing && !tree.errors.has(key)),
-          error: tree.errors.get(key),
-        })}
+      {:else if documentOpen}{@render children?.()}
       {:else if !bundleName}<section class="folder-content">
-          <h1>Files</h1>
-          <p>Select a bundle to browse its folders.</p>
+          <PageHeader level={2} title="Files" />
+          <Empty text="Select a bundle to see its folders." />
         </section>
-      {:else if tree.errors.has(key)}<section class="folder-content">
-          <p role="alert">{tree.errors.get(key)}</p>
-          <button class="btn-secondary" onclick={() => tree.load(bundleName, path, true)}>Retry folder</button>
+      {:else if path && isGone(folder?.error)}<section class="folder-content">
+          <ErrorBlock title="This folder no longer exists" error="It may have been moved, renamed or deleted."
+            ><button class="btn-secondary" onclick={() => void go({ bundle: bundleName, path: "" })}
+              >Open {bundleName}</button
+            ></ErrorBlock
+          >
         </section>
-      {:else if !listing}<p class="folder-content" role="status">Loading folder…</p>
-      {:else}<section class="folder-content" aria-label="Folder contents" aria-busy={tree.loading.has(key)}>
-          <div class="folder-heading">
-            <div>
-              <h1>{path.split("/").at(-1) || bundleName}</h1>
-              <p class="muted small">
-                {visibleEntries.length}{filter ? ` of ${listing?.entries.length ?? 0}` : ""} items
-              </p>
-            </div>
-            <div class="folder-tools">
-              <button class="quiet" onclick={() => onSearch?.(bundleName)}
-                ><Icon name="search" size={16} />Search this bundle</button
-              ><label class="folder-filter">Filter this folder<input type="search" bind:value={filter} /></label>
-            </div>
-          </div>
-          {#if listing && !listing.indexAvailable}<p class="notice">
-              The index is unavailable. Files are listed, but asset identities cannot be checked.
-            </p>{/if}
-          <div class="folder-new">
+      {:else}<section class="folder-content" aria-label="Folder contents" aria-busy={tree.waiting.has(key)}>
+          <!-- The path above names the folder; where it has room only for the way back, the page does. -->
+          <h2 class={["folder-title", { "sr-only": crumbs.length < 2 }]}>{here}</h2>
+          <div class="folder-bar">
             <button
-              class="btn btn-secondary"
-              aria-disabled={newFile?.allowed ? undefined : "true"}
-              aria-describedby={newFile?.allowed ? undefined : "new-file-reason"}
-              onclick={() => newFile?.allowed && startCreate("new-file", bundleName, path)}
-              ><Icon name="plus" size={16} />{newFileLabel(newFile)}</button
+              aria-disabled={newFile?.allowed === false ? "true" : undefined}
+              aria-describedby={newFile?.allowed === false ? "new-reason" : undefined}
+              onclick={() => startCreate("new-file", bundleName, path)}><Icon name="plus" />Create asset</button
             ><button
-              class="btn btn-secondary"
-              aria-disabled={newPlace?.allowed ? undefined : "true"}
-              aria-describedby={newPlace?.allowed ? undefined : "new-folder-reason"}
-              onclick={() => newPlace?.allowed && startCreate("new-folder", bundleName, path)}>New folder</button
+              class="btn-secondary"
+              aria-disabled={newPlace?.allowed === false ? "true" : undefined}
+              aria-describedby={newPlace?.allowed === false ? "new-reason" : undefined}
+              onclick={() => startCreate("new-folder", bundleName, path)}>New folder</button
             >
-            {#if newFile && !newFile.allowed}<p class="muted small" id="new-file-reason">{newFile.reason}</p>{/if}
-            {#if newPlace && !newPlace.allowed}<p class="muted small" id="new-folder-reason">{newPlace.reason}</p>{/if}
+            {#if refusals.length}<span class="muted" id="new-reason"
+                >{refusals.map((reason) => explain(reason).message).join(" ")}</span
+              >{/if}
+            <div class="folder-find">
+              <input
+                type="search"
+                aria-label="Filter this folder"
+                placeholder="Filter this folder"
+                bind:value={filter}
+              /><button
+                class="btn-quiet"
+                onclick={() => navigate(searchHref(new URLSearchParams({ bundle: bundleName })))}
+                ><Icon name="search" /><span class="if-room">Search this bundle</span></button
+              >
+            </div>
           </div>
-          {#if creating && creating.bundle === bundleName && creating.path === path}
-            <form
-              class="create-form"
-              onsubmit={(event) => {
-                event.preventDefault();
-                void create();
-              }}
-            >
-              <label
-                >{createLabel}<input
-                  use:focusOnShow
-                  bind:value={createName}
-                  aria-busy={createBusy || undefined}
-                  onkeydown={(event) => event.key === "Escape" && (creating = null)}
-                /></label
-              ><button class="btn" aria-disabled={createBusy || !createName.trim() ? "true" : undefined}
-                >{createBusy ? "Creating…" : "Create"}</button
-              ><button type="button" class="btn-secondary" onclick={() => (creating = null)}>Cancel</button>
-            </form>
-          {/if}
-          <table class="folder-table" class:with-status={showStatus}>
-            <thead
-              ><tr
-                ><th>Name</th><th>Kind</th><th class="num">Size</th><th>Modified</th>{#if showStatus}<th>Status</th
-                  >{/if}<th class="row-actions"><span class="sr-only">Actions</span></th></tr
-              ></thead
-            ><tbody>
-              {#each visibleEntries as entry (entry.path)}<tr
-                  class:selected={entry.path === file}
-                  class:drop-target={dropKey === directoryKey(bundleName, entry.path)}
-                  draggable={movable(entry) ? "true" : undefined}
-                  ondragstart={(event) => startDrag({ bundle: bundleName, ...entry }, event)}
-                  ondragend={endDrag}
-                  ondragover={(event) => dropOnto({ bundle: bundleName, ...entry }, event, true)}
-                  ondrop={(event) => dropOnto({ bundle: bundleName, ...entry }, event, false)}
-                  oncontextmenu={(event) => {
-                    event.preventDefault();
-                    void openMenu(
-                      { bundle: bundleName, ...entry },
-                      { x: event.clientX, y: event.clientY },
-                      event.currentTarget as HTMLElement,
-                    );
-                  }}
-                  ><td
-                    ><div class="entry-name">
-                      {#if comparisonMode && entry.assets.length === 1}<input
-                          type="checkbox"
-                          aria-label={`Compare ${entry.name}`}
-                          checked={selectedCompare.includes(entry.assets[0].ref)}
-                          disabled={selectedCompare.length === 2 && !selectedCompare.includes(entry.assets[0].ref)}
-                          onchange={() => onSelect?.(entry.assets[0].ref)}
-                        />{/if}
-                      {#if renaming?.where === "list" && renaming.bundle === bundleName && renaming.path === entry.path}<input
-                          class="row-rename"
-                          aria-label={`New name for ${entry.name}`}
-                          value={entry.name}
-                          use:focusName
-                          onkeydown={(event) => {
-                            if (event.key === "Enter") {
-                              event.preventDefault();
-                              void renameTo({ bundle: bundleName, ...entry }, event.currentTarget.value);
-                            } else if (event.key === "Escape") renaming = null;
-                          }}
-                          onblur={() => (renaming = null)}
-                        />{:else}<button class="file-link" onclick={() => open(bundleName, entry)}
-                          ><Icon name={entry.kind === "directory" ? "folder" : "file"} size={16} /><span
-                            >{entry.name}</span
-                          >{#if entry.symlink}<Icon name="external" size={14} />{/if}</button
-                        >{/if}
-                    </div>
-                  </td><td>{entryKind(entry)}</td><td class="num">{sizeText(entry.size)}</td><td
-                    class="modified"
-                    title={entry.modified ? new Date(entry.modified).toLocaleString() : undefined}
-                    >{modifiedShort(entry.modified)}</td
-                  >{#if showStatus}<td class="entry-status"
-                      >{#if entry.unavailable}Unavailable{:else if entry.kind !== "directory"}{#if !listing?.indexAvailable}Not
-                          checked{:else if entry.assets.length > 1}{entry.assets.length} assets{:else if !entry.assets.length}Not
-                          indexed{:else}<span class="sr-only">Indexed</span>{/if}{/if}</td
-                    >{/if}<td class="row-actions"
-                    ><button
-                      class="quiet"
-                      aria-haspopup="menu"
-                      aria-label={`Actions for ${entry.name}`}
-                      title={`Actions for ${entry.name}`}
-                      onclick={(event) =>
-                        openMenu({ bundle: bundleName, ...entry }, null, event.currentTarget as HTMLElement)}
-                      ><Icon name="more" size={16} /></button
-                    ></td
-                  ></tr
-                >{/each}
-            </tbody>
-          </table>
-          {#if !visibleEntries.length}<p class="muted">
-              {filter ? "No files match this filter." : "This folder is empty."}
-            </p>{/if}
+          {#if listing && folder?.error}<ErrorBlock
+              title="The folder could not load"
+              error={folder.error}
+              retry={() => folder.refresh()}
+            />{/if}
+          {#if !listing}{#if folder}<Unread
+                answer={folder}
+                title="The folder could not load"
+                label="Loading the folder…"
+                rows={8}
+              />{/if}{:else}
+            {#if !listing.indexAvailable}<p class="notice">
+                The search index could not be read, so akm cannot say which files are assets.
+              </p>{/if}
+            {#if listing.entries.length}
+              <table class="folder-table">
+                <caption>Files in {here}</caption>
+                <thead
+                  ><tr
+                    ><th>Name</th>{#if showKind}<th class="kind">Kind</th>{/if}{#if showSize}<th class="size num"
+                        >Size</th
+                      >{/if}<th class="modified">Modified</th><th class="row-actions"
+                      ><span class="sr-only">Actions</span></th
+                    ></tr
+                  ></thead
+                ><tbody>
+                  {#each visibleEntries as entry (entry.path)}<tr
+                      class={{
+                        selected: entry.path === file,
+                        "drop-target": dropKey === directoryKey(bundleName, entry.path),
+                      }}
+                      draggable={movable(entry) ? "true" : undefined}
+                      ondragstart={(event) => startDrag({ bundle: bundleName, ...entry }, event)}
+                      ondragend={endDrag}
+                      ondragover={(event) => dropOnto({ bundle: bundleName, ...entry }, event, true)}
+                      ondrop={(event) => dropOnto({ bundle: bundleName, ...entry }, event, false)}
+                      oncontextmenu={(event) => {
+                        event.preventDefault();
+                        void openMenu(
+                          { bundle: bundleName, ...entry },
+                          { x: event.clientX, y: event.clientY },
+                          event.currentTarget as HTMLElement,
+                        );
+                      }}
+                      ><td
+                        ><div class="entry-name">
+                          {#if renaming?.where === "list" && renaming.bundle === bundleName && renaming.path === entry.path}<input
+                              class="row-rename"
+                              aria-label={`New name for ${entry.name}`}
+                              value={entry.name}
+                              {@attach selectName}
+                              onkeydown={(event) => {
+                                if (event.key === "Enter") {
+                                  event.preventDefault();
+                                  void renameTo({ bundle: bundleName, ...entry }, event.currentTarget.value);
+                                } else if (event.key === "Escape") {
+                                  renaming = null;
+                                  void focusEntry({ bundle: bundleName, path: entry.path, where: "list" });
+                                }
+                              }}
+                              onblur={() => (renaming = null)}
+                            />{:else}<button
+                              class="file-link"
+                              data-path={entry.path}
+                              onclick={() => open(bundleName, entry)}
+                              ><Icon name={entry.kind === "directory" ? "folder" : "file"} /><span title={entry.name}
+                                >{entry.name}</span
+                              >{#if entry.symlink}<Icon name="external" />{/if}</button
+                            >{#if remark(entry)}<span class="badge">{remark(entry)}</span>{/if}{/if}
+                        </div>
+                      </td>{#if showKind}<td class="kind">{entryKind(entry)}</td>{/if}{#if showSize}<td class="size num"
+                          >{bytes(entry.size)}</td
+                        >{/if}<td class="modified"
+                        >{#if entry.modified}<Time value={entry.modified} />{/if}</td
+                      ><td class="row-actions"
+                        ><button
+                          class="btn-quiet"
+                          aria-haspopup="menu"
+                          aria-label={`Actions for ${entry.name}`}
+                          title={`Actions for ${entry.name}`}
+                          onclick={(event) =>
+                            openMenu({ bundle: bundleName, ...entry }, null, event.currentTarget as HTMLElement)}
+                          ><Icon name="more" /></button
+                        ></td
+                      ></tr
+                    >{/each}
+                </tbody>
+              </table>
+              <p class={["folder-count", { "sr-only": !filter }]} role="status">
+                {filter
+                  ? `${number(visibleEntries.length)} of ${plural(listing.entries.length, "item")}`
+                  : plural(listing.entries.length, "item")}
+              </p>
+            {:else}<Empty text="This folder is empty." />{/if}{/if}
         </section>{/if}
     </div>
   </div>
@@ -753,17 +751,68 @@
     onChoose={choose}
     onClose={() => closeMenu(false)}
   />{/if}
+{#if creating?.kind === "new-file"}<CreateAsset
+    {bundles}
+    bundle={creating.bundle}
+    folder={creating.path}
+    type={creating.type}
+    onCreated={(created) => {
+      creating = null;
+      void changed();
+      void navigate(createdHref(created, readingHref));
+    }}
+    onCancel={() => (creating = null)}
+  />{/if}
+<ConfirmDialog
+  bind:open={() => creating?.kind === "new-folder", (open) => !open && (creating = null)}
+  title="New folder"
+  confirm="Create folder"
+  onconfirm={createFolder}
+>
+  <Field label="Name" error={folderAsked ? nameProblem(folderName) : ""}>
+    {#snippet children(field)}<input
+        {...field}
+        bind:value={folderName}
+        required
+        autocomplete="off"
+        spellcheck="false"
+      />{/snippet}
+  </Field>
+</ConfirmDialog>
 {#if request}<FileDialog {request} bundles={names} onDone={requestDone} onCancel={cancelRequest} />{/if}
 
 <style>
+  /* On a phone the page has scrolled to the file that was renamed, so what can be updated comes along. */
+  @media (width < 48rem) {
+    .moved:has(:global(button)) {
+      position: sticky;
+      inset-block-start: var(--space-2);
+      z-index: 10;
+    }
+  }
+  .way-back {
+    margin-inline-start: auto;
+    font-size: var(--text-s);
+    @media (width < 48rem) {
+      font-size: var(--text-xs);
+    }
+  }
   .files-workspace {
     display: grid;
-    grid-template-columns: 236px minmax(0, 1fr);
+    /* The tree is as wide as the window can spare, so a name four folders down is read whole. */
+    grid-template-columns: clamp(18rem, 30vw, 21rem) minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
     flex: 1;
     min-height: 0;
     min-width: 0;
-    border-top: 1px solid var(--border);
+    /* From the tabs to the edges of the window. */
+    margin-inline: calc(-1 * var(--page-inset));
+  }
+  .document-only {
+    grid-template-columns: minmax(0, 1fr);
+    & > .files-tree-pane {
+      display: none;
+    }
   }
   .files-tree-pane {
     position: relative;
@@ -771,28 +820,21 @@
     flex-direction: column;
     overflow: hidden;
     min-height: 0;
-    background: var(--surface-2);
     border-right: 1px solid var(--border);
-    padding: 0 var(--space-2);
+    padding-inline-start: var(--space-2);
   }
+  /* The first row is level with the path beside it. */
   .tree-scroll {
     position: relative;
     min-height: 0;
     flex: 1;
     overflow: auto;
     scrollbar-gutter: stable;
-    padding-block: var(--space-1);
+    padding: var(--space-2) var(--space-1) var(--space-2) 0;
   }
+  /* Only the drawer a phone shows needs a name and a way to close it. */
   .tree-heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex: none;
-    min-height: 56px;
-    padding: var(--space-2) 10px;
-    font-size: var(--text-2xs);
-    font-weight: 600;
-    color: var(--muted);
+    display: none;
   }
   .hidden-files {
     display: flex;
@@ -800,8 +842,8 @@
     gap: var(--space-2);
     flex: none;
     margin: 0;
-    padding: 14px 10px;
-    font-size: var(--text-2xs);
+    padding: var(--space-3) var(--space-3);
+    font-size: var(--text-xs);
     color: var(--muted);
     border-top: 1px solid var(--border);
   }
@@ -810,142 +852,144 @@
     flex-direction: column;
     min-height: 0;
     min-width: 0;
-    background: var(--surface);
+    background: var(--bg);
   }
   .files-content {
     /* Visually hidden text inside a long page is placed within the pane that scrolls it, not the document. */
     position: relative;
+    /* The pane scrolls, so nothing covers its top. */
+    --top-inset: 0px;
     flex: 1;
     min-height: 0;
     overflow: auto;
-    scrollbar-gutter: stable;
   }
+  /* One band: where this is, and the one thing the bundle waits for. */
   .files-location {
     display: flex;
-    align-items: center;
-    gap: var(--space-3);
     flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
     padding: var(--space-2) var(--space-5);
-    min-height: 56px;
-    border-bottom: 1px solid var(--border);
+    border-block-end: 1px solid var(--border);
+    container: location / inline-size;
+  }
+  @media (width >= 48rem) {
+    .files-location,
+    .folder-bar {
+      --control-height: var(--control-height-small);
+    }
   }
   .file-breadcrumbs {
     display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
     flex: 1;
-    min-width: 0;
-    font-size: var(--text-xs);
+    align-items: center;
+    gap: var(--space-1);
+    min-inline-size: 0;
+    min-block-size: var(--control-height);
+    margin-inline-start: calc(-1 * var(--space-1));
   }
   .file-breadcrumbs button {
+    min-inline-size: 0;
+    padding: 0 var(--space-1);
     border: 0;
     background: none;
     color: var(--muted);
-    padding: 3px 2px;
-    min-height: 28px;
-    font-size: var(--text-xs);
-    font-weight: 400;
+    font-weight: normal;
   }
-  .file-breadcrumbs [aria-current] {
+  .file-breadcrumbs button:hover {
     color: var(--text);
-    font-weight: 600;
-    overflow-wrap: anywhere;
+    text-decoration: underline;
   }
-  .folder-content {
-    padding: var(--space-5) 28px;
-    margin: 0;
+  .file-breadcrumbs button :global(svg) {
+    display: none;
   }
-  .folder-heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 20px;
-    margin-bottom: var(--space-5);
-  }
-  .folder-heading h1 {
-    font-size: var(--text-xl);
-    margin: 0;
-  }
-  .folder-heading p {
-    margin: var(--space-1) 0 0;
-  }
-  .folder-tools {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-  }
-  /* The filter's name is shown: before the field, and above it where the tools stack on a phone. */
-  .folder-filter {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    color: var(--muted);
-    font-size: var(--text-xs);
+  /* A long path stays on one line: its folders give way before the last one does. */
+  .file-breadcrumbs span {
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .folder-heading input {
-    flex: none;
-    max-width: 200px;
-    min-width: 0;
-    height: var(--control-height, 40px);
+  .file-breadcrumbs > span {
+    min-inline-size: 4rem;
+    padding-inline: var(--space-1);
+    font-weight: var(--weight-strong);
+  }
+  .folder-content {
+    padding: var(--space-4) calc(var(--space-5) - var(--scrollbar)) var(--space-5) var(--space-5);
+    margin: 0;
+    container: folder / inline-size;
+  }
+  .folder-title {
+    margin: 0 0 var(--space-3);
+  }
+  /* What fits goes by the pane and not the window: the tree is beside it, and larger text takes more of it. */
+  @container folder (width >= 36rem) {
+    .folder-title {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      margin: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+  .folder-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    margin-block-end: var(--space-3);
+  }
+  .folder-find {
+    display: flex;
+    flex: 1 1 14rem;
+    min-inline-size: 0;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    /* Its words end where the table does. */
+    & button {
+      margin-inline-end: calc(-1 * var(--space-4));
+    }
+  }
+  .folder-find input {
+    inline-size: 12rem;
+    min-inline-size: 5rem;
+  }
+  .folder-count {
+    margin: var(--space-3) 0 0;
+    color: var(--muted);
     font-size: var(--text-xs);
   }
   .folder-table {
     width: 100%;
     table-layout: fixed;
   }
-  .folder-table th:first-child {
-    width: 40%;
+  /* The name has all the width that the short facts leave. */
+  .folder-table .kind {
+    width: 8rem;
+  }
+  .folder-table .size {
+    width: 5rem;
   }
   .folder-table .modified {
-    white-space: nowrap;
-  }
-  .folder-table .num {
-    text-align: right;
+    width: 8rem;
+    color: var(--muted);
     white-space: nowrap;
   }
   .folder-table .row-actions {
     width: 48px;
     padding-inline: 0;
-    text-align: center;
+    text-align: end;
+    & button {
+      margin-inline-end: calc(-1 * var(--space-2));
+      padding-inline: var(--space-2);
+    }
   }
   .folder-table tr.drop-target {
     outline: 2px dashed var(--accent);
     outline-offset: -2px;
-  }
-  .folder-new {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2) var(--space-3);
-    margin-bottom: var(--space-4);
-  }
-  .folder-new p {
-    flex-basis: 100%;
-    margin: 0;
-  }
-  .create-form {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: end;
-    gap: var(--space-2) var(--space-3);
-    margin-bottom: var(--space-4);
-  }
-  .create-form label {
-    display: grid;
-    gap: var(--space-1);
-    font-size: var(--text-xs);
-    font-weight: 550;
-  }
-  .bundle-git {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2) var(--space-3);
-    padding: var(--space-2) var(--space-5);
-    font-size: var(--text-xs);
-    border-bottom: 1px solid var(--border);
   }
   .files-failure {
     margin: var(--space-2) var(--space-5) 0;
@@ -954,85 +998,95 @@
     flex: 1;
     min-width: 0;
     height: 32px;
-    font-size: var(--text-xs);
-  }
-  .folder-table th {
-    font-size: var(--text-2xs);
-    padding: 10px var(--space-3);
-    background: none;
-    color: var(--muted);
+    font-size: var(--text-s);
   }
   .folder-table td {
     position: relative;
-    font-size: var(--text-2xs);
-    padding: 2px var(--space-3);
+    padding-block: var(--space-1);
     vertical-align: middle;
-    border-bottom-color: var(--border);
   }
-  .folder-table td:first-child,
-  .folder-table th:first-child {
-    padding-left: 0;
+  .folder-table tbody tr {
+    --fill: transparent;
+    background: var(--fill);
+    box-shadow:
+      calc(-1 * var(--space-3)) 0 var(--fill),
+      var(--space-3) 0 var(--fill);
   }
   .folder-table tbody tr:hover {
-    background: var(--surface-2);
+    --fill: var(--surface-2);
   }
-  .folder-table tr.selected {
-    background: var(--accent-bg);
+  .folder-table tbody tr.selected {
+    --fill: var(--accent-bg);
   }
   .entry-name {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--space-3);
   }
   .file-link {
     display: flex;
+    flex: 0 1 auto;
     align-items: center;
-    gap: 10px;
-    width: 100%;
+    gap: var(--space-3);
+    min-width: 0;
     padding: 0;
     border: 0;
     background: none;
     color: var(--text);
-    font-size: var(--text-xs);
-    font-weight: 500;
     text-align: left;
-    overflow-wrap: anywhere;
   }
   .file-link span {
-    flex: 1;
     min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .file-link:hover {
-    color: var(--accent);
-  }
-  .entry-status {
-    color: var(--muted);
-  }
-  .quiet {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: 6px var(--space-2);
-    border: 0;
-    background: none;
-    font-size: var(--text-xs);
-    font-weight: 500;
-    color: var(--text);
-    white-space: nowrap;
+    text-decoration: underline;
   }
   .mobile-control {
     display: none;
   }
-  @media (max-width: 1000px) {
-    .folder-tools {
-      flex-direction: column;
-      align-items: end;
-      gap: var(--space-1);
+  @container folder (width < 44rem) {
+    .folder-find input {
+      flex: 1;
+      min-inline-size: 0;
+    }
+    .folder-table :is(.kind, .size) {
+      display: none;
     }
   }
-  @media (max-width: 850px) {
+  @container folder (width < 36rem) {
+    .folder-table .modified {
+      width: 6rem;
+      padding-inline: var(--space-2) 0;
+    }
+  }
+  /* The way back is the folder above; the page's own title says what is open. */
+  @container location (width < 36rem) {
+    .file-breadcrumbs:has(.parent) > :global(:not(.parent)) {
+      display: none;
+    }
+    .file-breadcrumbs button.parent :global(svg) {
+      display: inline;
+    }
+  }
+  /* Heard, and seen where there is room. */
+  @container (width < 40rem) {
+    .if-room {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+  @media (width < 48rem) {
+    /* From edge to edge, so that its words start where the page's do. */
     .files-workspace {
       display: block;
+      margin-inline: calc(-1 * var(--page-inset));
     }
     .files-tree-pane {
       display: none;
@@ -1049,55 +1103,37 @@
     .tree-open .files-main {
       display: none;
     }
+    .tree-heading {
+      display: flex;
+      flex: none;
+      align-items: center;
+      justify-content: space-between;
+      padding: var(--space-1) var(--space-3);
+      font-weight: var(--weight-strong);
+    }
     .mobile-control {
       display: inline-flex;
+      padding-inline: var(--space-3);
     }
     .files-location {
+      flex-wrap: nowrap;
+      gap: var(--space-2);
       padding: var(--space-2) var(--space-4);
     }
-    .file-breadcrumbs button {
-      min-height: var(--control-height, 44px);
-    }
-    /* Beside Folders and before the actions, as in the markup: wide enough that the actions take the next line. */
-    .file-breadcrumbs {
-      flex-basis: 60%;
-    }
     .folder-content {
-      padding: var(--space-5) 20px;
-    }
-    .folder-heading {
-      flex-wrap: wrap;
-      gap: var(--space-4);
-    }
-    .folder-tools {
-      width: 100%;
-      align-items: stretch;
-    }
-    .folder-tools .quiet {
-      align-self: start;
-      padding-inline: 0;
-    }
-    .folder-filter {
-      display: grid;
-      gap: var(--space-1);
-    }
-    .folder-heading input {
-      max-width: none;
-      width: 100%;
+      padding: var(--space-4);
     }
     .folder-table td {
       padding-block: 0;
     }
-    .folder-table th:nth-child(2),
-    .folder-table td:nth-child(2),
-    .folder-table th:nth-child(3),
-    .folder-table td:nth-child(3),
-    .folder-table th:nth-child(4),
-    .folder-table td:nth-child(4) {
-      display: none;
-    }
-    .folder-table th:first-child {
-      width: 100%;
+    /* As high as a finger needs, with air around a name of two lines. */
+    .file-link {
+      min-block-size: 2.75rem;
+      padding-block: var(--space-1);
+      & > span {
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
     }
   }
 </style>

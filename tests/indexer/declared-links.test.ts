@@ -120,4 +120,21 @@ describe("declaredLinks", () => {
       ["contradicted_by", "memories/a"],
     ]);
   });
+
+  test("a link in the text is a ref as it stands, and is left out when the asset declares its target too", () => {
+    const links = declaredLinks(
+      doc({
+        xrefs: ["memories/a"],
+        uses: ["workflows/release"],
+        links: ["memories/a", "workflows/release", "knowledge/hand over", "other//knowledge/b#top"],
+      }),
+      OWNER,
+    );
+    expect(links.map((link) => [link.kind, link.bundle, link.conceptId])).toEqual([
+      ["xref", undefined, "memories/a"],
+      ["uses", undefined, "workflows/release"],
+      ["links_to", undefined, "knowledge/hand over"],
+      ["links_to", "other", "knowledge/b"],
+    ]);
+  });
 });

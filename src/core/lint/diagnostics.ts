@@ -3,24 +3,16 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import type { Diagnostic } from "./diagnostic";
-import { LINT_RULE_FACTS, type LintIssue, type LintIssueType, type LintRuleFacts } from "./types";
+import { LINT_RULES, type LintIssue, type LintIssueType } from "./types";
 
 /**
- * Every closed {@link LintIssueType} member a current adapter `validate()` can
- * legitimately emit: the entries of `LINT_RULE_FACTS` marked `adapter: true`.
- * Anything outside this set folds onto `"adapter-diagnostic"` (see `types.ts`'s
- * doc comment on that member) rather than being dropped.
+ * Map one adapter {@link Diagnostic} onto a {@link LintIssue}: a code that is a lint rule stays that rule, and any
+ * other folds onto `"adapter-diagnostic"` (see `types.ts`'s doc comment on that member) rather than being dropped.
  */
-const KNOWN_ADAPTER_ISSUE_TYPES: ReadonlySet<string> = new Set(
-  Object.entries<LintRuleFacts>(LINT_RULE_FACTS)
-    .filter(([, facts]) => facts.adapter)
-    .map(([rule]) => rule),
-);
-
-/** Map one adapter {@link Diagnostic} onto a {@link LintIssue} — see `types.ts`'s `"adapter-diagnostic"` doc comment for the open→closed reconciliation. */
 export function diagnosticToLintIssue({ ref, ...diag }: Diagnostic): LintIssue {
   const issue = { ...diag, file: diag.file ?? ref };
-  if (KNOWN_ADAPTER_ISSUE_TYPES.has(issue.issue)) return { ...issue, issue: issue.issue as LintIssueType };
+  const rule = issue.issue as LintIssueType;
+  if (LINT_RULES.includes(rule)) return { ...issue, issue: rule };
   return { ...issue, issue: "adapter-diagnostic", detail: `[${issue.issue}] ${issue.detail}` };
 }
 

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import path from "node:path";
+import { isValueBearingType } from "../core/asset/asset-placement";
 import { safeRealpath } from "../core/common";
 import { clearIndexOnMissRefs, readIndexOnMissRefs } from "../core/index-on-miss";
 import { warn, warnVerbose } from "../core/warn";
@@ -20,23 +21,24 @@ import {
   upsertEntry,
 } from "../storage/repositories/index-entries-repository";
 import type { EntryProvenance } from "../storage/repositories/index-entry-types";
+import { emptyFts, fillFts } from "../storage/repositories/index-fts-repository";
 import { rekeyLlmCache } from "../storage/repositories/index-llm-cache-repository";
 import {
   bundleVariantKey,
   deleteIndexDirState,
   deleteMeta,
-  getIndexDirState,
   getMeta,
   setMeta,
   upsertIndexDirState,
 } from "../storage/repositories/index-meta-repository";
+import { deleteEntryVectors } from "../storage/repositories/index-vec-repository";
 import { withImmediateTransaction } from "../storage/sqlite-transaction";
 import { reclassifyIndexDbContention } from "./index-db-contention";
 import type { IndexMoves } from "./indexer";
 import { deriveEntryProvenance } from "./installations";
 import { legacyRefMove, rekeyLegacyEntry } from "./legacy-refs";
-import { computeDirFingerprint, inferZeroRowReason } from "./passes/dir-staleness";
-import { type IndexDocument, withFileSize } from "./passes/metadata";
+import { inferZeroRowReason } from "./passes/dir-staleness";
+import type { IndexDocument } from "./passes/metadata";
 import {
   type MovePairing,
   type NewEntry,
@@ -46,6 +48,7 @@ import {
   repointEntry,
   type StoredEntry,
 } from "./ref-moves";
+import { withFileStat } from "./scan/file-stat";
 import { addDeletedEntries, type DirRecord } from "./source-scan";
 
 /** The stored row a drained entry is compared against before it is re-persisted. */
@@ -124,10 +127,12 @@ export function persistDirRecords(
   },
 ): IndexMoves | undefined {
   const deletedEntries = new Map<number, DeletedEntry>();
+  // Old-style refs: those whose row was re-keyed, and those history may still be under without a row.
   const legacyMoves: RefMove[] = [];
+  const legacyOrphans: RefMove[] = [];
   const findPersisted = db.prepare("SELECT id, content_hash, file_path, adapter_id FROM entries WHERE item_ref = ?");
   // Files renamed or moved on disk since the last run: each vanished entry whose content is now at another path.
-  let pairing: MovePairing = { pairs: [], unpaired: [] };
+  let pairing: MovePairing = { pairs: [], refiled: new Map(), unpaired: [] };
   const movedRefs = new Set<string>();
 
   const onMissRefs = readIndexOnMissRefs(db);
@@ -138,11 +143,15 @@ export function persistDirRecords(
     for (const record of dirRecords) {
       const bundle = bundleOwners.get(record.bundleId);
       if (record.skip || record.rows !== undefined || !bundle) continue;
-      const kept = new Set<string>();
+      const kept = new Set<string>(record.unchangedRefs);
       for (const entry of record.remove ? [] : (record.stash?.entries ?? [])) {
         const found = identifyEntry(record.dirPath, bundle, entry, record.conceptIdByFile);
         if ("problem" in found) continue;
         kept.add(found.provenance.itemRef);
+        // A row under the file's old-style ref takes the new one before another file's row can take its place.
+        const legacy = legacyRefMove(bundle.bundleId, entry.type, found.provenance.conceptId);
+        if (legacy && rekeyLegacyEntry(db, legacy, found.provenance.conceptId, found.entryPath))
+          legacyMoves.push(legacy);
         const contentHash = record.hashByFile?.get(found.entryPath);
         // A row index-on-miss wrote since the last scan is a new file too: it may be a vanished entry's move.
         if (
@@ -176,6 +185,9 @@ export function persistDirRecords(
     setMeta(db, "stashDirs", JSON.stringify(library.sourceDirs));
     if (library.storeBundleIds.length > 0) setMeta(db, "stashBundles", JSON.stringify(library.storeBundleIds));
     else deleteMeta(db, "stashBundles");
+    // A full build writes every row again, so the search table starts empty and takes each once, with its totals right.
+    const full = dirRecords.some(({ reason }) => reason?.kind === "full-rebuild");
+    if (full) emptyFts(db);
     pairing = pairMoves();
     for (const pair of pairing.pairs) {
       // The row index-on-miss wrote for the moved file gives way to the vanished entry's, which keeps its history.
@@ -224,8 +236,8 @@ export function persistDirRecords(
         );
         continue;
       }
-      const { dirPath, files, fingerprint, stash, skip, persistedRowCount, hashByFile, conceptIdByFile, remove } =
-        record;
+      const { dirPath, fingerprint, stash, skip, sameVariant, hashByFile, conceptIdByFile, remove } = record;
+      const unchangedRefs = record.unchangedRefs ?? [];
       if (remove) {
         const removed = deleteEntriesByDirAndBundle(db, dirPath, bundle.bundleId, {
           cleanupUsageEvents: false,
@@ -234,42 +246,18 @@ export function persistDirRecords(
         deleteIndexDirState(db, dirPath);
         continue;
       }
-      if (skip) {
-        // "unchanged" is the post-drain verdict: re-persist so the row carries
-        // row_count and the gate skips this directory before draining next
-        // time. "unchanged-precheck" already matched the stored row.
-        if (reason?.kind === "unchanged" && fingerprint) {
-          upsertIndexDirState(db, {
-            dirPath,
-            ...fingerprint,
-            reason: reason.kind,
-            rowCount: persistedRowCount,
-            indexVariant,
-          });
-        }
-        continue;
-      }
+      // A scanned directory always has its fingerprint.
+      if (skip || !fingerprint) continue;
 
       // Diff-persist: upsert the current file set
       // FIRST (ON CONFLICT preserving `entries.id` so embeddings / utility /
       // usage stay attached to unchanged rows), tracking every upserted
       // durable `item_ref`, then prune only the departed rows below. Replaces the old
       // `deleteEntriesByDir` truncate-and-reinsert (which discarded ids).
-      const keptItemRefs = new Set<string>();
+      const keptItemRefs = new Set<string>(unchangedRefs);
+      for (const ref of unchangedRefs) scannedRefs.add(ref);
 
-      // Per-file cursor: a directory is drained whole (one changed file
-      // re-reads its siblings), but on an incremental run a sibling whose
-      // content hash, path and adapter are unchanged since the last drain
-      // under the same adapter variant is already persisted exactly as this
-      // drain would persist it — including any metadata layered onto its row
-      // — so it is neither rewritten nor re-persisted. `--full` re-persists
-      // every entry.
-      const sameVariant =
-        reason?.kind !== "full-rebuild" &&
-        indexVariant !== undefined &&
-        getIndexDirState(db, dirPath)?.indexVariant === indexVariant;
-
-      let persistedRows = 0;
+      let persistedRows = unchangedRefs.length;
 
       if (stash) {
         for (const entry of stash.entries) {
@@ -289,6 +277,13 @@ export function persistDirRecords(
           scannedRefs.add(provenance.itemRef);
           persistedRows++;
 
+          // Per-file cursor: a file whose stat is unchanged was not read at all
+          // (`unchangedRefs`). One that was read (it was touched, say) but whose
+          // content hash, path and adapter are unchanged since the last drain
+          // under the same adapter variant is already persisted exactly as this
+          // drain would persist it — including any metadata layered onto its row
+          // — so it is neither rewritten nor re-persisted. `--full` re-persists
+          // every entry.
           const previous = sameVariant ? holder : undefined;
           const moved = movedRefs.has(provenance.itemRef);
           const unchanged =
@@ -303,11 +298,12 @@ export function persistDirRecords(
           }
 
           const legacy = legacyRefMove(bundle.bundleId, entry.type, provenance.conceptId);
-          if (legacy) {
-            rekeyLegacyEntry(db, legacy, provenance.conceptId, entryPath);
-            legacyMoves.push(legacy);
-          }
-          upsertEntry(db, entryPath, withFileSize(entry, entryPath), provenance, contentHash, maxInputTokens, moved);
+          if (legacy) legacyOrphans.push(legacy);
+          const row = withFileStat(entry, entryPath);
+          const id = upsertEntry(db, entryPath, row, provenance, contentHash, maxInputTokens, moved);
+          // A secret value's vector is made from its name: one from what the file was before (a note moved into
+          // `secrets/`) goes.
+          if (isValueBearingType(entry.type)) deleteEntryVectors(db, id);
         }
       }
 
@@ -321,7 +317,6 @@ export function persistDirRecords(
         deleteEntriesByDirExceptRefs(db, dirPath, bundle.bundleId, keptItemRefs, { cleanupUsageEvents: false }),
       );
 
-      const persistedFingerprint = fingerprint ?? computeDirFingerprint(dirPath, files, indexVariant);
       const persistedReason =
         persistedRows === 0
           ? inferZeroRowReason(stash, reason, warnings, dirPath)
@@ -330,13 +325,15 @@ export function persistDirRecords(
             : (reason?.kind ?? "updated");
       upsertIndexDirState(db, {
         dirPath,
-        ...persistedFingerprint,
+        ...fingerprint,
         reason: persistedReason,
         rowCount: persistedRows,
         indexVariant,
       });
       if (persistedRows === 0) warnVerbose(`[index] zero-row ${dirPath}: ${persistedReason}`);
     }
+    // The rows this build did not write: those of a source it could not scan.
+    if (full) fillFts(db);
     for (const [bundleId, variant] of library.variants) setMeta(db, bundleVariantKey(bundleId), variant);
     clearIndexOnMissRefs(db, scannedRefs);
     // Atomicity observation point: the new generation is fully written but
@@ -346,17 +343,24 @@ export function persistDirRecords(
 
   withImmediateTransaction(db, persist, reclassifyIndexDbContention);
   // A ref deleted from one directory may have been re-inserted by another in
-  // this same run: only refs that no longer exist lose their events.
+  // this same run: only refs that no longer exist lose their events, or take them along to their file's new ref.
   const refStillIndexed = db.prepare("SELECT 1 FROM entries WHERE item_ref = ?");
-  deleteUsageEventsForEntries(
-    [...deletedEntries.values()].filter((entry) => refStillIndexed.get(entry.itemRef) == null),
-  );
-  const movedAssets = pairing.pairs.map((pair) => ({ from: pair.oldItemRef, to: pair.entry.provenance.itemRef }));
+  const gone = [...deletedEntries.values()].filter((entry) => refStillIndexed.get(entry.itemRef) == null);
+  deleteUsageEventsForEntries(gone.filter((entry) => !pairing.refiled.has(entry.itemRef)));
+  const movedAssets = [
+    ...gone.flatMap(({ itemRef: from }) => {
+      const to = pairing.refiled.get(from);
+      return to === undefined ? [] : [{ from, to }];
+    }),
+    ...pairing.pairs.map((pair) => ({ from: pair.oldItemRef, to: pair.entry.provenance.itemRef })),
+  ];
+  // What an old-style ref holds is another file's own when that file is indexed under it.
+  const carriedOver = [...legacyMoves, ...legacyOrphans.filter((move) => refStillIndexed.get(move.oldItemRef) == null)];
   try {
-    rekeyStateRefs([...legacyMoves, ...movedAssets.map(({ from, to }) => ({ oldItemRef: from, newItemRef: to }))]);
+    rekeyStateRefs([...carriedOver, ...movedAssets.map(({ from, to }) => ({ oldItemRef: from, newItemRef: to }))]);
   } catch (error) {
     warnings.push(
-      `[index] could not carry over the history of ${legacyMoves.length + movedAssets.length} re-keyed asset(s): ${String(error)}`,
+      `[index] could not carry over the history of ${carriedOver.length + movedAssets.length} re-keyed asset(s): ${String(error)}`,
     );
   }
   // Each move is recorded on the asset's new ref, which later moves re-key with the rest of its history.

@@ -34,6 +34,7 @@ import consolidatePairCheckPrompt from "../../../assets/prompts/consolidate-pair
 import consolidatePairSameAge from "../../../assets/prompts/consolidate-pair-same-age.md" with { type: "text" };
 import consolidatePairTerms from "../../../assets/prompts/consolidate-pair-terms.md" with { type: "text" };
 import { parseFrontmatter } from "../../../core/asset/frontmatter";
+import { assetFinder } from "../../../core/assets/read";
 import { asNonEmptyString } from "../../../core/common";
 import { concurrentMap } from "../../../core/concurrent";
 import type { AkmConfig } from "../../../core/config/config";
@@ -81,7 +82,7 @@ import type {
   PairFailure,
   PairFailureKind,
 } from "../improve-types";
-import { indexedAsset, indexedContent, indexedModifiedMs } from "../indexed-asset";
+import { type FindAsset, indexedAsset, indexedContent, indexedModifiedMs } from "../indexed-asset";
 import { loadLedgerSnapshot, PAIR_PASS_LEDGER_SOURCE, recordLedgerAttempt, stripBundle } from "../ledger";
 import { isInRetrievalScope, loadRetrievalScope } from "../retrieval-scope";
 import { callStage } from "../stage";
@@ -206,42 +207,20 @@ export function isOwnTwinOrParent(a: PairAsset, b: PairAsset): boolean {
  * Every asset eligible to be a pair-pass initiator or candidate: memory (any
  * depth), flat knowledge, or a lesson. @internal exported for unit tests.
  */
-export function loadPairPassPool(db: Database, bundleId: string): PairAsset[] {
-  const assets: PairAsset[] = [];
-  for (const e of getAllEntries(db, "memory")) {
-    if (e.bundleId !== bundleId || !indexedAsset(e.bundleId, e.conceptId)) continue;
-    assets.push({
-      ref: e.conceptId,
-      bundleId: e.bundleId,
-      type: "memory",
-      name: e.entry.name,
-      filePath: e.filePath,
-      entryId: e.id,
-    });
-  }
-  for (const e of getAllEntries(db, "knowledge")) {
-    if (e.bundleId !== bundleId || !isFlatName(e.entry.name) || !indexedAsset(e.bundleId, e.conceptId)) continue;
-    assets.push({
-      ref: e.conceptId,
-      bundleId: e.bundleId,
-      type: "knowledge",
-      name: e.entry.name,
-      filePath: e.filePath,
-      entryId: e.id,
-    });
-  }
-  for (const e of getAllEntries(db, "lesson")) {
-    if (e.bundleId !== bundleId || !indexedAsset(e.bundleId, e.conceptId)) continue;
-    assets.push({
-      ref: e.conceptId,
-      bundleId: e.bundleId,
-      type: "lesson",
-      name: e.entry.name,
-      filePath: e.filePath,
-      entryId: e.id,
-    });
-  }
-  return assets;
+export function loadPairPassPool(db: Database, bundleId: string, find?: FindAsset): PairAsset[] {
+  return ["memory", "knowledge", "lesson"].flatMap((type) =>
+    getAllEntries(db, type)
+      .filter((e) => e.bundleId === bundleId && (type !== "knowledge" || isFlatName(e.entry.name)))
+      .filter((e) => indexedAsset(e.bundleId, e.conceptId, find))
+      .map((e) => ({
+        ref: e.conceptId,
+        bundleId: e.bundleId,
+        type,
+        name: e.entry.name,
+        filePath: e.filePath,
+        entryId: e.id,
+      })),
+  );
 }
 
 // ── B1: created/updated dates from git, not frontmatter/mtime ──────────────
@@ -319,10 +298,11 @@ function createdMsOf(
   asset: PairAsset,
   gitFirstAdded: ReadonlyMap<string, number> | undefined,
   stashDir: string,
+  find?: FindAsset,
 ): number {
   const known = gitFirstAdded?.get(repoRelativeKey(stashDir, asset.filePath));
   if (known !== undefined) return known;
-  return indexedModifiedMs(asset.bundleId, asset.ref) ?? 0;
+  return indexedModifiedMs(asset.bundleId, asset.ref, find) ?? 0;
 }
 
 export interface Initiator extends PairAsset {
@@ -408,6 +388,7 @@ export function selectInitiators(
   opts: AkmConsolidateOptions,
   stashDir: string,
   gitFirstAdded: ReadonlyMap<string, number> | undefined,
+  find?: FindAsset,
 ): { initiators: Initiator[] } {
   const retrievalScope = loadRetrievalScope({ proposalsCtx: opts.proposalsCtx }, stashDir);
   const ledger = loadLedgerSnapshot({ proposalsCtx: opts.proposalsCtx }, stashDir, [PAIR_PASS_LEDGER_SOURCE]);
@@ -416,11 +397,11 @@ export function selectInitiators(
   for (const asset of pool) {
     if (!isInRetrievalScope(retrievalScope, asset.ref, asset.filePath)) continue;
     const row = ledger.get(`${PAIR_PASS_LEDGER_SOURCE}\0${asset.ref}`);
-    const raw = indexedContent(asset.bundleId, asset.ref);
+    const raw = indexedContent(asset.bundleId, asset.ref, find);
     if (raw === undefined) continue; // unreadable: selectCandidates/judgeOne would skip it anyway
     const bodyHash = contentHash(raw, "body");
     if (row && row.contentHash === bodyHash) continue; // unchanged since the last full attempt: not eligible
-    const createdMs = createdMsOf(asset, gitFirstAdded, stashDir);
+    const createdMs = createdMsOf(asset, gitFirstAdded, stashDir, find);
     const newMaterial = nowMs - createdMs <= NEW_MATERIAL_DAYS * MS_PER_DAY;
     initiators.push({ ...asset, backlog: row === undefined, newMaterial, bodyHash });
   }
@@ -444,6 +425,7 @@ export function selectCandidates(
   initiators: Initiator[],
   bundleId: string,
   unvectored?: Set<string>,
+  find?: FindAsset,
 ): PairCandidate[] {
   const candidates: PairCandidate[] = [];
   const seenPairs = new Set<string>();
@@ -456,7 +438,7 @@ export function selectCandidates(
     // rest of the backlog (no row, not recently git-added) needs the higher
     // BACKFILL_FLOOR.
     const floor = initiator.backlog && !initiator.newMaterial ? BACKFILL_FLOOR : T_PAIR;
-    const initiatorSide = loadSide(initiator, undefined, "");
+    const initiatorSide = loadSide(initiator, undefined, "", find);
     if (!initiatorSide) continue;
     const scope = scopeFromFrontmatter(initiatorSide.frontmatter);
     let kept = 0;
@@ -467,7 +449,7 @@ export function selectCandidates(
       if (!entry || entry.bundleId !== bundleId) continue;
       if (entry.entry.type !== "memory" && entry.entry.type !== "knowledge" && entry.entry.type !== "lesson") continue;
       if (entry.entry.type === "knowledge" && !isFlatName(entry.entry.name)) continue;
-      if (!indexedAsset(entry.bundleId, entry.conceptId)) continue;
+      if (!indexedAsset(entry.bundleId, entry.conceptId, find)) continue;
       const other: PairAsset = {
         ref: entry.conceptId,
         bundleId: entry.bundleId,
@@ -480,7 +462,7 @@ export function selectCandidates(
       // distance = sqrt(2 * (1 - cosine)) (index-vec-repository.ts) — invert it back to cosine.
       const cosine = 1 - (hit.distance * hit.distance) / 2;
       if (cosine < floor) continue;
-      const otherSide = loadSide(other, undefined, "");
+      const otherSide = loadSide(other, undefined, "", find);
       if (!otherSide || !sameScope(scope, scopeFromFrontmatter(otherSide.frontmatter))) continue;
       const key = pairKey(initiator.ref, other.ref);
       if (seenPairs.has(key)) continue;
@@ -514,15 +496,16 @@ function loadSide(
   asset: PairAsset,
   gitFirstAdded: ReadonlyMap<string, number> | undefined,
   stashDir: string,
+  find?: FindAsset,
 ): PairSide | undefined {
-  const raw = indexedContent(asset.bundleId, asset.ref);
+  const raw = indexedContent(asset.bundleId, asset.ref, find);
   if (raw === undefined) return undefined;
   const frontmatter = frontmatterOf(raw);
   // B1: created is the git first-add time (mtime only when git does not know
   // the file, or the bundle has none) — frontmatter createdAt/created is not
   // consulted; too few real assets carry it to be a reliable ordering.
   // Updated stays frontmatter `updated` when present, else falls back to created.
-  const createdIso = new Date(createdMsOf(asset, gitFirstAdded, stashDir)).toISOString();
+  const createdIso = new Date(createdMsOf(asset, gitFirstAdded, stashDir, find)).toISOString();
   return {
     asset,
     frontmatter,
@@ -1051,12 +1034,13 @@ export async function runConsolidatePairPass(
   let db: ReturnType<typeof openExistingDatabase> | undefined;
   const unvectored = new Set<string>();
   try {
-    db = opts.dryRun ? openReadonlyExistingDatabase(undefined, { isolatedSnapshot: true }) : openExistingDatabase();
+    db = opts.dryRun ? openReadonlyExistingDatabase() : openExistingDatabase();
     if (!db) return empty;
     gitFirstAdded = loadGitFirstAddedMap(stashDir);
-    const pool = loadPairPassPool(db, bundleId);
-    initiators = selectInitiators(pool, opts, stashDir, gitFirstAdded).initiators;
-    candidates = selectCandidates(db, initiators, bundleId, unvectored);
+    const find = assetFinder();
+    const pool = loadPairPassPool(db, bundleId, find);
+    initiators = selectInitiators(pool, opts, stashDir, gitFirstAdded, find).initiators;
+    candidates = selectCandidates(db, initiators, bundleId, unvectored, find);
   } catch (error) {
     warnings.push(
       `Pair pass: index unavailable — skipped (${error instanceof Error ? error.message : String(error)}).`,

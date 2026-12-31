@@ -29,6 +29,7 @@ import {
 import {
   compareCodePoints,
   existingFileMode,
+  groupBy,
   hasErrnoCode,
   isWithin,
   relativeToRoot,
@@ -51,6 +52,7 @@ import type {
   RetireNote,
 } from "./bundle-adapter";
 import { buildFileContext, type FileContext, fileContextOfEntry } from "./directory/file-context";
+import { textLinks } from "./directory/text-links";
 import { isWalkedFile, type WalkStashFlatResult, walkStashFlatWithStatus } from "./directory/walker";
 import {
   archiveFile,
@@ -164,8 +166,8 @@ export abstract class DirectoryAdapterBase implements BundleAdapter {
     return fs.statSync(rootOf(b), { throwIfNoEntry: false })?.isDirectory() === true;
   }
 
-  list(b: Bundle, type?: string): BundleListing {
-    const walked = walkStashFlatWithStatus(rootOf(b), this.walkOptions());
+  list(b: Bundle, type?: string, folder?: string): BundleListing {
+    const walked = walkStashFlatWithStatus(rootOf(b), { ...this.walkOptions(), folder });
     // One asset per concept: the winner among the files that spell it. The path says which concept a file holds.
     const byConcept = new Map<string, FileContext[]>();
     for (const file of walked.files) {
@@ -216,14 +218,19 @@ export abstract class DirectoryAdapterBase implements BundleAdapter {
     return { complete: true };
   }
 
-  /** The entry's metadata, then the identity its storage key names, which `describe` cannot change. */
+  /**
+   * The entry's metadata and the links in its text, then the identity its storage key names, which `describe` cannot
+   * change.
+   */
   recognize(b: Bundle, entry: AssetEntry): IndexDocument | null {
     const file = fileContextOfEntry(rootOf(b), entry);
     const conceptId = this.identify(file.relPath);
     if (conceptId === null) return null;
     const metadata = this.describe(b, file, conceptId);
+    const links = [...new Set([...(metadata.links ?? []), ...textLinks(file, (key) => this.identify(key))])];
     const document: IndexDocument = {
       ...metadata,
+      ...(links.length > 0 ? { links } : {}),
       ref: heldAssetRef(b.id, conceptId),
       bundle: b.id,
       conceptId,
@@ -241,11 +248,10 @@ export abstract class DirectoryAdapterBase implements BundleAdapter {
    * The asset `conceptId` names, found without reading any file: the first of its `spellings` that exists inside the
    * root, that a full listing reaches and that `identify` gives a concept id. The asset comes back under that id.
    */
-  read(b: Bundle, conceptId: string): BundleAsset | undefined {
+  read(b: Bundle, conceptId: string, _locator?: unknown): BundleAsset | undefined {
     const held = this.holders(liveView(b), conceptId);
-    const first = held?.files[0];
-    const file = first === undefined ? undefined : buildFileContext(rootOf(b), path.join(rootOf(b), first));
-    return held && file && { conceptId: held.conceptId, entry: file };
+    if (!held?.files[0]) return undefined;
+    return { conceptId: held.conceptId, entry: buildFileContext(rootOf(b), path.join(rootOf(b), held.files[0])) };
   }
 
   /**
@@ -258,19 +264,18 @@ export abstract class DirectoryAdapterBase implements BundleAdapter {
     // The configured bundles a ref resolves against, this one among them. Imported here: the sources reach back to the adapters.
     const { resolveSourceEntries } = await import("../../indexer/search/search-source");
     const sources = resolveSourceEntries(rootOf(b), config);
-    const base = { root: rootOf(b), sources, config, readMoves: ctx.readMoves };
     const live = liveView(b, "walk");
     const changes: FileChange[] = [];
+    const textChecked = new Set<FileChange>();
     for (const edit of edits) {
       const relPath = this.holders(live, edit.conceptId)?.files[0] ?? this.spellings(edit.conceptId)[0];
       if (relPath === undefined) continue;
-      changes.push(
-        edit.op === "delete"
-          ? { path: relPath, op: "delete" }
-          : { path: relPath, op: edit.op, ...(edit.content === undefined ? {} : { after: edit.content.toString() }) },
-      );
+      const change: FileChange = { path: relPath, op: edit.op, after: edit.content?.toString() };
+      changes.push(change);
+      if (ctx.textChecked?.has(edit.conceptId)) textChecked.add(change);
     }
-    const found = await this.checkChanges(b, changes, createFileValidateContext({ ...base, changes }));
+    const context = createFileValidateContext({ ...ctx, root: rootOf(b), sources, config, changes });
+    const found = await this.checkChanges(b, changes, context, textChecked);
     return found.map((diagnostic) => ({
       ...diagnostic,
       ref: heldAssetRef(b.id, this.identify(diagnostic.file) ?? diagnostic.file),
@@ -278,18 +283,21 @@ export abstract class DirectoryAdapterBase implements BundleAdapter {
   }
 
   /**
-   * The checks of `changes` over `ctx`, and a finding for every concept in them that more than one file spells
-   * (`skills/x.md` and `skills/x/SKILL.md`): reads and writes act on the winner, so the ignored files are only visible
-   * here.
+   * The checks of `changes` over `ctx` (less the `textChecked`, whose text the caller has checked), and a finding for every concept
+   * in them that more than one file spells (`skills/x.md` and `skills/x/SKILL.md`): reads and writes act on the winner,
+   * so the ignored files are only visible here.
    */
-  protected async checkChanges(b: Bundle, changes: FileChange[], ctx: FileValidateContext): Promise<FileDiagnostic[]> {
-    const diagnostics = await this.validateFiles(b, changes, ctx);
+  protected async checkChanges(
+    b: Bundle,
+    changes: FileChange[],
+    ctx: FileValidateContext,
+    textChecked = new Set<FileChange>(),
+  ): Promise<FileDiagnostic[]> {
+    const unchecked = changes.filter((change) => !textChecked.has(change));
+    const diagnostics = await this.validateFiles(b, unchecked, ctx);
     const view = snapshotView(b, buildOverlay(rootOf(b), changes));
-    const seen = new Set<string>();
-    for (const change of changes) {
-      const conceptId = this.identify(change.path);
-      if (conceptId === null || seen.has(conceptId)) continue;
-      seen.add(conceptId);
+    for (const conceptId of new Set(changes.map(({ path }) => this.identify(path)))) {
+      if (conceptId === null) continue;
       const files = this.holders(view, conceptId)?.files ?? [];
       if (files.length < 2) continue;
       const [winner, ...ignored] = files;
@@ -719,8 +727,9 @@ interface FileView {
 
 /**
  * The bundle's files as they are on disk. A view lives for one read or check. `"file"` asks git about each file a walk
- * may reach; `"walk"`, for a check of many assets, walks the bundle once, the first time it is asked, and answers every
- * file from that walk (one `git check-ignore` per file costs far more than one walk).
+ * may reach, less those the caller knows one reaches (`Bundle.reached`); `"walk"`, for a check of many assets, walks the
+ * bundle once, the first time it is asked, and answers every file from that walk (one `git check-ignore` per file costs
+ * far more than one walk).
  */
 function liveView(b: Bundle, reached: "file" | "walk" = "file", includeDanglingLinks = false): FileView {
   const walks = new Map<boolean, Set<string>>();
@@ -753,7 +762,7 @@ function liveView(b: Bundle, reached: "file" | "walk" = "file", includeDanglingL
       }
     },
     isWalked(relPath, options) {
-      if (reached === "file") return isWalkedFile(rootOf(b), path.join(rootOf(b), relPath), options);
+      if (reached !== "walk") return isWalkedFile(rootOf(b), path.join(rootOf(b), relPath), options, b.reached);
       let walked = walks.get(options.includeAllDirectories);
       if (walked === undefined) {
         walked = new Set(walkStashFlatWithStatus(rootOf(b), options).files.map((file) => file.relPath));
@@ -768,12 +777,12 @@ function liveView(b: Bundle, reached: "file" | "walk" = "file", includeDanglingL
 function snapshotView(b: Bundle, overlay: ReadonlyMap<string, string | null>): FileView {
   const live = liveView(b, "walk");
   const pending = new Map([...overlay].map(([relPath, content]) => [relPath, content !== null]));
+  const pendingIn = groupBy([...pending], ([relPath]) => path.posix.dirname(relPath));
   return {
     rootExists: live.rootExists,
     list(dir) {
       const names = new Set(live.list(dir));
-      for (const [relPath, present] of pending) {
-        if (path.posix.dirname(relPath) !== dir) continue;
+      for (const [relPath, present] of pendingIn.get(dir) ?? []) {
         const name = path.posix.basename(relPath);
         if (present) names.add(name);
         else names.delete(name);

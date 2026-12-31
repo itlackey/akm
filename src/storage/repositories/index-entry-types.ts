@@ -73,12 +73,16 @@ export interface IndexDirState {
    */
   rowCount?: number;
   /**
-   * Adapter id and version (`akm@1`) the last drain recognized this directory
-   * with. A drain under the same variant may skip re-persisting an entry whose
-   * content hash is unchanged; `undefined` on rows written before it was
-   * recorded, which re-persist every entry once.
+   * What filed this directory's rows at its last drain (`directoryVariant`). The directory is skipped, and a drain
+   * may skip re-persisting an entry whose content hash is unchanged, only under the same variant; `undefined` on rows
+   * written before it was recorded, which re-persist every entry once.
    */
   indexVariant?: string;
+  /**
+   * The size, mtime and ctime of each readable walked file at that drain, by file name: which files of a changed
+   * directory changed. `undefined` on a row written before it was recorded, whose directory is drained whole once.
+   */
+  fileStats?: Readonly<Record<string, string>>;
 }
 
 /** Parameters for `rekeyEntryInPlace`. */

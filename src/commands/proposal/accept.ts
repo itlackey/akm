@@ -18,7 +18,7 @@ import { stalePathRoots } from "../../core/asset/stale-path";
 import { indexFiles } from "../../core/assets/files";
 import { assertAdapterWrites } from "../../core/assets/gate";
 import { type Asset, readAsset } from "../../core/assets/read";
-import { type AssetAddress, addressOf, writeAssets } from "../../core/assets/write";
+import { type AssetAddress, addressOf, resolveAddressSafe, writeAssets } from "../../core/assets/write";
 import { stateBundleId } from "../../core/bundle-at-dir";
 import { groupBy, toErrorMessage } from "../../core/common";
 import { type AkmConfig, loadConfig } from "../../core/config/config";
@@ -360,7 +360,7 @@ export function preflightProposalPromotion(
   let stampedContent = markdown
     ? stampProposalProvenance(repairedContent, prepared, options.gateDecision, ctx, nowIso(ctx))
     : repairedContent;
-  const live = markdown && ref.exists ? readAsset(source, ref.conceptId) : undefined;
+  const live = markdown ? ref.asset : undefined;
   if (live) {
     // Keep the live target's bookkeeping frontmatter the proposal doesn't set
     // (STALE, R20) — dropping `inferenceProcessed` would re-run inference.
@@ -397,11 +397,10 @@ export function preflightProposalPromotion(
  */
 export function readFreshProposalTarget(
   proposal: Proposal,
-  bundle: WriteTargetSource,
   address: AssetAddress,
   stampedContent: string,
 ): Buffer | undefined {
-  const current = address.exists ? readAsset(bundle, address.conceptId)?.entry.bytes() : undefined;
+  const current = address.asset?.entry.bytes();
   if (proposal.beforeHash !== undefined) {
     const fresh =
       current !== undefined &&
@@ -538,7 +537,7 @@ function retirePromotionSource(mutationTarget: ResolvedWriteTarget, accepted: Pr
   const journal = beginWriteProvenance();
   try {
     const sourceRef = addressOf(mutationTarget.source, accepted.promotionSource);
-    const source = sourceRef.exists ? readAsset(mutationTarget.source, sourceRef.conceptId) : undefined;
+    const source = sourceRef.asset;
     if (!source) return;
     if (!accepted.promotionSourceHash) {
       warn(
@@ -604,12 +603,8 @@ async function promoteProposalWithLease(
   assertPending(proposal, "accepted");
   const preflight = preflightProposalPromotion(config, proposal, { ...options, queueTarget: target }, ctx);
   const mutationTarget = prepareWriteTargetForMutation(target);
-  const address = resolveAddressSafe(mutationTarget.source, proposal.ref);
-  const assetPath = address?.file;
-  if (!address || !assetPath)
-    throw new UsageError(`Cannot resolve proposal target ${proposal.ref}.`, "INVALID_PROPOSAL");
-  const backup = readFreshProposalTarget(proposal, mutationTarget.source, address, preflight.stampedContent);
-  assertAdapterWrites(mutationTarget.source, address.type);
+  const { ref: address, assetPath } = preflight;
+  const backup = readFreshProposalTarget(proposal, address, preflight.stampedContent);
   const refIdentity = proposalRefIdentity(preflight.proposal.ref);
   const proposalForMutation: Proposal =
     refIdentity?.bundle === undefined
@@ -827,7 +822,7 @@ async function retireProposalWithLease(
   let scheduler: Awaited<ReturnType<typeof disableRetiredTask>>;
   if (!intent) {
     // Fresh accept — no recorded intent yet, so the target must still be there.
-    const current = readAsset(target.source, ref.conceptId);
+    const current = ref.asset;
     if (!current) {
       throw new UsageError(
         `Retire proposal ${proposal.id} target (${proposal.ref}) no longer exists — it may already have been retired, promoted away, or removed by another proposal.`,
@@ -879,7 +874,7 @@ async function retireProposalWithLease(
         proposal.ref,
         working.retirement,
         target.source,
-        readAsset(target.source, ref.conceptId)?.entry.bytes() ?? Buffer.from(intent.backupContent),
+        ref.asset?.entry.bytes() ?? Buffer.from(intent.backupContent),
       );
     }
     scheduler = await disableRetiredTask(ref, target.source.name);
@@ -1102,9 +1097,9 @@ export function diffLoadedProposal(
   options: { target?: string; queueTarget?: ResolvedWriteTarget } = {},
 ): ProposalDiff {
   const target = resolveProposalWriteTarget(config, proposal, options.target, options.queueTarget);
-  const address = resolveAddressSafe(target.source, proposal.ref);
+  const address = resolveAddressSafe(target.source, proposal.ref, { asIndexed: true });
   const targetPath = address?.file;
-  const existing = address?.exists ? (readAsset(target.source, address.conceptId)?.entry.content() ?? null) : null;
+  const existing = address?.asset?.entry.content() ?? null;
   const base = { existing, ...(targetPath ? { targetPath } : {}) };
   if (isRetireProposal(proposal)) {
     // A retire proposal archives the asset; the diff shows it leaving.
@@ -1138,16 +1133,7 @@ export function matchesBeforeHash(proposal: Proposal, bytes: Buffer): boolean {
   );
 }
 
-export function resolveAddressSafe(source: WriteTargetSource, ref: string): AssetAddress | undefined {
-  try {
-    return addressOf(source, ref);
-  } catch {
-    return undefined;
-  }
-}
-
 /** The asset `ref` names in `source` now; undefined when none holds it, or the ref names none. */
 function currentAsset(source: WriteTargetSource, ref: string): Asset | undefined {
-  const address = resolveAddressSafe(source, ref);
-  return address?.exists ? readAsset(source, address.conceptId) : undefined;
+  return resolveAddressSafe(source, ref)?.asset;
 }

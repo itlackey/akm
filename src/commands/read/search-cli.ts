@@ -20,12 +20,13 @@ import { parseMetaRef } from "../../core/asset/stash-meta";
 import { loadConfig } from "../../core/config/config";
 import { UsageError } from "../../core/errors";
 import { getParsedInvocation } from "../../core/invocation";
-import { resolveProject, withProjectLine } from "../../core/projects";
+import { resolveProject } from "../../core/projects";
 import { isoDay } from "../../core/time";
 import { warn } from "../../core/warn";
 import { resolveUsageEventSource } from "../../indexer/usage/usage-events";
 import { curateAttributionProjection, getOutputMode } from "../../output/context";
 import { deliverRendered } from "../../output/stdout";
+import { withProjectLine } from "../../output/text/project-line";
 import type { FragmentContextMode, ShowDetailLevel } from "../../sources/types";
 import { type CuratePackResult, packCuratedHits } from "./curate";
 import { runCurate } from "./curate-request";
@@ -389,7 +390,7 @@ export const showCommand = defineJsonCommand({
       eventSource: resolveUsageEventSource(),
       project: stampedProject(resolveProject(loadConfig(), { project: getStringArg(args, "project") })),
     });
-    setResolvedUsageAssetType(result.type);
+    await setResolvedUsageAssetType(result.type);
     output("show", result);
   },
 });

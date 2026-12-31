@@ -9,9 +9,12 @@
  */
 
 import type { Database } from "../storage/database";
+import { appendEvent } from "../storage/events";
 import { deleteEntriesByIds, upsertEntry } from "../storage/repositories/index-entries-repository";
 import { deriveEntryProvenance } from "./installations";
-import { type IndexDocument, withFileSize } from "./passes/metadata";
+import type { IndexDocument } from "./passes/metadata";
+import { rekeyStateRefs } from "./ref-moves";
+import { withFileStat } from "./scan/file-stat";
 
 /**
  * Busy-timeout (ms) for write-path index upserts. A real write — unlike the
@@ -34,7 +37,7 @@ export interface IndexRow {
  * Record `rows` in the index: the one place a row is written outside a full scan (the write path and the facade's
  * refresh). The provenance is the full-index writer's, so a row is never a NULL-item_ref straggler. A row is keyed by
  * its ref; a file has one current row, so one under another ref is superseded (how an explicitly named bundle takes a
- * file over from an earlier path-derived identity). A row no file holds supersedes nothing. Returns the ids of the
+ * file over from an earlier path-derived identity) and its history moves to the new ref, as in a scan. A row no file holds supersedes nothing. Returns the ids of the
  * rows written. The caller holds the transaction.
  */
 export function upsertIndexRows(
@@ -48,15 +51,20 @@ export function upsertIndexRows(
     const provenance = deriveEntryProvenance(owner, entry.type, entry.name, conceptId);
     if (file !== "") {
       const superseded = db
-        .prepare("SELECT id FROM entries WHERE file_path = ? AND item_ref <> ?")
-        .all(file, provenance.itemRef) as Array<{ id: number }>;
+        .prepare("SELECT id, item_ref FROM entries WHERE file_path = ? AND item_ref <> ?")
+        .all(file, provenance.itemRef) as Array<{ id: number; item_ref: string }>;
       deleteEntriesByIds(
         db,
         superseded.map((row) => row.id),
+        { cleanupUsageEvents: false },
       );
+      rekeyStateRefs(superseded.map((row) => ({ oldItemRef: row.item_ref, newItemRef: provenance.itemRef })));
+      for (const { item_ref: from } of superseded) {
+        appendEvent({ eventType: "moved", ref: provenance.itemRef, metadata: { from } });
+      }
     }
     ids.push(
-      upsertEntry(db, file, file === "" ? entry : withFileSize(entry, file), provenance, contentHash, maxInputTokens),
+      upsertEntry(db, file, file === "" ? entry : withFileStat(entry, file), provenance, contentHash, maxInputTokens),
     );
   }
   return ids;

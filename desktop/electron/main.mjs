@@ -215,8 +215,13 @@ else
       });
       const origin = String(ready.origin);
       const appSession = session.fromPartition(`akm-desktop-${process.pid}-${Date.now()}`);
-      appSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-      appSession.setPermissionCheckHandler(() => false);
+      // The document editor's Copy buttons and its menu's Paste use the clipboard. No other permission is given.
+      const allowed = (/** @type {string} */ permission, /** @type {string} */ from) =>
+        ["clipboard-read", "clipboard-sanitized-write"].includes(permission) && from.startsWith(`${origin}/`);
+      appSession.setPermissionRequestHandler((_contents, permission, callback, details) =>
+        callback(allowed(permission, details.requestingUrl)),
+      );
+      appSession.setPermissionCheckHandler((_contents, permission, from) => allowed(permission, from));
       appSession.on("will-download", (event) => event.preventDefault());
       const removeAuthorization = addServerAuthorization(appSession, origin, secret);
       const win = new BrowserWindow({

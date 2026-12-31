@@ -33,6 +33,7 @@ import {
 import { readDesktopUse } from "../storage/repositories/desktop-usage-repository";
 import { readIndexUsageCounts } from "../storage/repositories/index-db";
 import { pkgVersion } from "../version";
+import { loadSubCommands, subCommandOf } from "./command-traits";
 import { flushDesktopUse } from "./desktop-usage";
 import type { UsageCommand } from "./usage";
 import {
@@ -125,7 +126,7 @@ function definedCommand(root: UsageCommand, path: readonly string[]) {
   const names = ["akm"];
   let node = root;
   for (const token of path) {
-    const next = Object.hasOwn(node.subCommands ?? {}, token) ? node.subCommands?.[token] : undefined;
+    const next = subCommandOf(node, token);
     if (!next) {
       names.push("[unknown]");
       break;
@@ -303,7 +304,8 @@ function systemProps(version: string) {
     engineName: process.versions.bun ? "bun" : "node",
     engineVersion: process.versions.bun ?? process.versions.node,
     appVersion: version,
-    sdkVersion: `akm@${version}`,
+    // The service takes at most 40 characters here, which a local build's version exceeds; `appVersion` carries it.
+    sdkVersion: "akm",
   };
 }
 
@@ -369,6 +371,7 @@ export async function reportUsageIfDue(
     const today = day(now);
     const claim = claimUsageReportDay(surface, today);
     if (!claim) return false;
+    if (commands) await loadSubCommands(commands);
     const counts =
       surface === "cli"
         ? cliCounts(commands, claim.through, claim.started, today)

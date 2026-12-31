@@ -37,6 +37,7 @@ import type {
 } from "../../../src/core/adapter/bundle-adapter";
 import type { FileContext } from "../../../src/core/adapter/directory/file-context";
 import type { AssetEdit, Bundle, Diagnostic, IndexDocument, ValidateContext } from "../../../src/core/adapter/types";
+import { readMarkdown } from "../../../src/core/asset/markdown-document";
 
 function makeFileContext(overrides: Partial<FileContext> = {}): FileContext {
   return {
@@ -52,6 +53,7 @@ function makeFileContext(overrides: Partial<FileContext> = {}): FileContext {
     content: () => "# Example",
     bytes: () => Buffer.from("# Example"),
     frontmatter: () => null,
+    markdown: () => readMarkdown(""),
     stat: () => ({}) as Stats,
     ...overrides,
   };

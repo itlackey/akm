@@ -21,6 +21,7 @@ import { recognizeMatch } from "../adapter/recognize-match";
 import { adapterForId } from "../adapter/registry";
 import type { IndexDocument } from "../adapter/types";
 import { parseFrontmatter } from "../asset/frontmatter";
+import { isFileGone } from "../path-access";
 import { toPosix } from "../recognition-util";
 import { presentationFor } from "../type-presentation";
 import { type Asset, bundleHolding } from "./asset";
@@ -34,19 +35,23 @@ function variantPrefixOf(asset: Asset): string {
   return bundleHolding(asset).variantPrefix;
 }
 
-/** The types of `assets`: their index rows', read through one connection; an asset with no row is indexed first. */
+/** The types of `assets`: their index rows', read in one query; an asset with no row is indexed first. */
 export function assetTypes(assets: readonly Asset[]): Map<Asset, string> {
   const types = new Map<Asset, string>();
   if (assets.length === 0) return types;
   const indexed = readUsableIndex(
     (db) => {
-      const find = db.prepare("SELECT type FROM entries WHERE item_ref = ?");
+      const rows = db
+        .prepare("SELECT item_ref, type FROM entries WHERE item_ref IN (SELECT value FROM json_each(?))")
+        .all(JSON.stringify(assets.map(({ ref }) => ref))) as Array<{ item_ref: string; type: string }>;
+      const typeByRef = new Map(rows.map((row) => [row.item_ref, row.type]));
+      const variants = new Map(
+        [...new Set(assets.map(({ bundle }) => bundle))].map((id) => [id, getMeta(db, bundleVariantKey(id))]),
+      );
       return assets.map((asset) => {
-        const row = find.get(asset.ref) as { type: string } | undefined;
-        if (!row) return undefined;
         // A row an older adapter version described is a miss: that one ref is described again.
-        const recorded = getMeta(db, bundleVariantKey(asset.bundle));
-        return recorded && !recorded.startsWith(variantPrefixOf(asset)) ? undefined : row.type;
+        const recorded = variants.get(asset.bundle);
+        return recorded && !recorded.startsWith(variantPrefixOf(asset)) ? undefined : typeByRef.get(asset.ref);
       });
     },
     assets.map(() => undefined),
@@ -128,10 +133,20 @@ export function typeOfContent(bundle: BundleAddress, key: string, content: strin
 /**
  * The type each of `assets` has by its bytes, when its adapter can say it, as the next `akm index` would give it, for a check that
  * holds the bytes it reads and must change nothing (`akm lint`): no index is read or written, and nothing is described
- * but the type, so the answer is {@link assetTypeFresh}'s whatever the index holds. An asset akm does not type has none.
+ * but the type, so the answer is {@link assetTypeFresh}'s whatever the index holds. An asset akm does not type has none,
+ * and neither has one whose file was deleted since it was listed.
  */
 export function assetTypesByContent(assets: readonly Asset[]): Map<Asset, string | undefined> {
-  return new Map(assets.map((asset) => [asset, bundleHolding(asset).contentType(asset.entry)]));
+  return new Map(assets.map((asset) => [asset, contentTypeOf(asset)]));
+}
+
+function contentTypeOf(asset: Asset): string | undefined {
+  try {
+    return bundleHolding(asset).contentType(asset.entry);
+  } catch (error) {
+    if (isFileGone(error, asset.entry.file)) return undefined;
+    throw error;
+  }
 }
 
 /**
@@ -167,8 +182,6 @@ export function presentationOf(
  */
 export function typeDeclaredByLocation(file: { adapterId: string; root: string; path: string }): string | undefined {
   const adapter = adapterForId(file.adapterId);
-  if (!adapter?.declaredType || !file.root) return undefined;
-  const rel = path.relative(file.root, file.path);
-  if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) return undefined;
-  return adapter.declaredType(toPosix(rel));
+  if (!adapter?.declaredType || !file.root || !file.path.startsWith(file.root + path.sep)) return undefined;
+  return adapter.declaredType(toPosix(file.path.slice(file.root.length + 1)));
 }

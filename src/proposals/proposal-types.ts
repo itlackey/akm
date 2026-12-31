@@ -318,7 +318,7 @@ export interface Proposal {
   gateDecision?: ProposalGateDecision;
   /** The negative feedback that supplied this proposal's exact fix (`akm feedback --replace`), for the reviewer. */
   feedback?: ProposalFeedbackFix;
-  /** The target's content before promotion (absent for new assets), for revert. Never shown. */
+  /** The target's content before promotion (absent for new assets), for revert and for the diff of what was accepted. */
   backupContent?: string;
   /** Exactly where the accepted content went (the bundle and the asset's ref), and its hash; prevents cross-target revert. */
   acceptedTarget?: { bundle: string; ref: string; contentHash: string };
@@ -400,13 +400,21 @@ const PROCEDURAL_GATE_REASONS: ReadonlySet<string> = new Set([
   ASSET_MISSING_GATE_REASON,
 ]);
 
+/** A change a person made themselves and that applied at once: the typed fix of `akm feedback`, or an archive by hand. */
+export function isOwnChange(proposal: Pick<Proposal, "gateDecision">): boolean {
+  return ["manual-fix", "manual-retire"].includes(proposal.gateDecision?.reason ?? "");
+}
+
 /**
  * A rejection nobody judged on its content (stale target, expiry, orphan
  * purge). The "previously rejected" prompt context and the accept-rate metric
  * leave these out. Expiries archived before the gate reason existed are known
  * by their review reason.
  */
-export function isProceduralRejection(proposal: Pick<Proposal, "gateDecision" | "review">): boolean {
+export function isProceduralRejection(proposal: {
+  gateDecision?: { outcome: string; reason: string };
+  review?: { reason?: string };
+}): boolean {
   if (proposal.gateDecision?.outcome === "auto-rejected" && PROCEDURAL_GATE_REASONS.has(proposal.gateDecision.reason)) {
     return true;
   }

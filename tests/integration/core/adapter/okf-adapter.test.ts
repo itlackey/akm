@@ -23,6 +23,7 @@ import { buildFileContext, type FileContext } from "../../../../src/core/adapter
 import type { FileChange } from "../../../../src/core/adapter/file-change";
 import type { Bundle } from "../../../../src/core/adapter/types";
 import type { FileDiagnostic, FileValidateContext } from "../../../../src/core/adapter/validate-context";
+import { readMarkdown } from "../../../../src/core/asset/markdown-document";
 import { presentationFor } from "../../../../src/core/type-presentation";
 import { checkChanges } from "../../../_helpers/adapter-hooks";
 
@@ -58,6 +59,7 @@ function synthetic(relPath: string, content: string): FileContext {
     content: () => content,
     bytes: () => Buffer.from(content),
     frontmatter: () => null,
+    markdown: () => readMarkdown(content),
     stat: () => ({}) as Stats,
   };
 }

@@ -10,7 +10,7 @@ import { parseDocument } from "yaml";
  * `a: b` in a plain scalar is a nested mapping YAML rejects.
  */
 export function checkUnquotedDescriptionColon(frontmatterText: string | null): string | null {
-  if (!frontmatterText || parseDocument(frontmatterText).errors.length === 0) return null;
+  if (!frontmatterText) return null;
 
   const lines = frontmatterText.split(/\r?\n/);
   const start = lines.findIndex((candidate) => candidate.startsWith("description:"));
@@ -19,6 +19,7 @@ export function checkUnquotedDescriptionColon(frontmatterText: string | null): s
   while (end < lines.length && /^[ \t]/.test(lines[end] as string)) end++;
   const region = lines.slice(start, end).join("\n");
   const value = lines[start]?.slice("description:".length).trim();
-  if (!region.includes(":") || parseDocument(region).errors.length === 0) return null;
+  // The description alone first: it parses in nearly every file, and then the rest need not be read.
+  if (parseDocument(region).errors.length === 0 || parseDocument(frontmatterText).errors.length === 0) return null;
   return `description value contains unquoted colon: ${value}`;
 }

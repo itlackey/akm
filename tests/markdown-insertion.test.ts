@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { fencedRegions } from "../src/core/asset/markdown-document";
 import {
   findEndOfTable,
-  findFenceRegions,
   findSafeInsertionPoint,
   findSafeInsertionPointInText,
   isInsideCodeFence,
@@ -87,32 +87,37 @@ describe("isInsideTable", () => {
   });
 });
 
-// ── findFenceRegions / isInsideCodeFence ─────────────────────────────────────
+// ── fencedRegions / isInsideCodeFence ─────────────────────────────────────
 
-describe("findFenceRegions", () => {
+describe("fencedRegions", () => {
+  test("reads a link definition whatever its scheme, so the blocks after it are the document's", () => {
+    const definition = (url: string) => `[log]: ${url}\n- \n<b>\n\`\`\`\ntext\n\`\`\`\n`;
+    expect(fencedRegions(definition("file:///tmp/x"))).toEqual(fencedRegions(definition("https://example.com/x")));
+  });
+
   test("detects a single backtick fence", () => {
-    const ls = lines(["before", "```", "code", "```", "after"].join("\n"));
-    expect(findFenceRegions(ls)).toEqual([{ start: 1, end: 3 }]);
+    const ls = ["before", "```", "code", "```", "after"].join("\n");
+    expect(fencedRegions(ls)).toEqual([{ start: 1, end: 3 }]);
   });
 
   test("detects tilde fences", () => {
-    const ls = lines(["~~~", "code", "~~~"].join("\n"));
-    expect(findFenceRegions(ls)).toEqual([{ start: 0, end: 2 }]);
+    const ls = ["~~~", "code", "~~~"].join("\n");
+    expect(fencedRegions(ls)).toEqual([{ start: 0, end: 2 }]);
   });
 
   test("ignores tilde closer for backtick opener", () => {
-    const ls = lines(["```", "still code", "~~~", "```"].join("\n"));
-    expect(findFenceRegions(ls)).toEqual([{ start: 0, end: 3 }]);
+    const ls = ["```", "still code", "~~~", "```"].join("\n");
+    expect(fencedRegions(ls)).toEqual([{ start: 0, end: 3 }]);
   });
 
   test("treats unterminated fence as extending to EOF", () => {
-    const ls = lines(["```", "code", "more code"].join("\n"));
-    expect(findFenceRegions(ls)).toEqual([{ start: 0, end: 2 }]);
+    const ls = ["```", "code", "more code"].join("\n");
+    expect(fencedRegions(ls)).toEqual([{ start: 0, end: 2 }]);
   });
 
   test("handles multiple fences", () => {
-    const ls = lines(["```", "a", "```", "prose", "```", "b", "```"].join("\n"));
-    expect(findFenceRegions(ls)).toEqual([
+    const ls = ["```", "a", "```", "prose", "```", "b", "```"].join("\n");
+    expect(fencedRegions(ls)).toEqual([
       { start: 0, end: 2 },
       { start: 4, end: 6 },
     ]);

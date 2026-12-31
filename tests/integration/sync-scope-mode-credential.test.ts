@@ -278,7 +278,10 @@ describe("akm sync file mode (#1500)", () => {
 });
 
 describe("akm sync credential (#1501)", () => {
-  /** A `git` shim that records the credential header and argv of each fetch/push, then runs real git. */
+  /**
+   * A `git` shim that records the header git would send and the argv of each fetch/push, then runs real git. Git itself
+   * is asked for the header: the caller's shell may set config through `GIT_CONFIG_*` too, which akm's comes after.
+   */
   function gitShim(): { dir: string; log: string } {
     const dir = tmp("akm-sync-shim-");
     const log = path.join(dir, "calls.log");
@@ -286,7 +289,7 @@ describe("akm sync credential (#1501)", () => {
     fs.writeFileSync(
       path.join(dir, "git"),
       `#!/bin/sh
-for a in "$@"; do case "$a" in fetch|push) echo "$a|$GIT_CONFIG_KEY_0|$GIT_CONFIG_VALUE_0|$*" >> "${log}"; break;; esac; done
+for a in "$@"; do case "$a" in fetch|push) echo "$a|$("${real}" config --get http.extraHeader)|$*" >> "${log}"; break;; esac; done
 exec "${real}" "$@"
 `,
       { mode: 0o755 },
@@ -346,9 +349,8 @@ exec "${real}" "$@"
     expect(result.code).toBe(0);
     expect(recorded.map((c) => c[0])).toEqual(["fetch", "push"]);
     for (const call of recorded) {
-      expect(call[1]).toBe("http.extraHeader");
-      expect(call[2]).toBe(header);
-      expect(call[3]).not.toContain(TOKEN);
+      expect(call[1]).toBe(header);
+      expect(call[2]).not.toContain(TOKEN);
     }
     expect(result.stdout + result.stderr).not.toContain(TOKEN);
     expect(fs.readFileSync(path.join(repo, ".git", "config"), "utf8")).not.toContain(TOKEN);
@@ -360,7 +362,7 @@ exec "${real}" "$@"
       commitAll(r, "local only");
     });
     expect(recorded.map((c) => c[0])).toEqual(["fetch", "push"]);
-    expect(recorded.every((c) => c[2] === header)).toBe(true);
+    expect(recorded.every((c) => c[1] === header)).toBe(true);
     expect(git(remote, "rev-parse", "main")).toBe(git(repo, "rev-parse", "HEAD"));
   });
 
@@ -378,14 +380,14 @@ exec "${real}" "$@"
     );
     expect(result.stderr + result.stdout).toContain("committed");
     expect(recorded.map((c) => c[0])).toEqual(["fetch", "push"]);
-    expect(recorded.every((c) => c[2] === header)).toBe(true);
+    expect(recorded.every((c) => c[1] === header)).toBe(true);
     expect(git(remote, "rev-parse", "main")).toBe(git(repo, "rev-parse", "HEAD"));
   });
 
   test("no configured credential leaves fetch and push untouched", async () => {
     const { recorded } = await syncWith(undefined, [], (r) => write(r, "knowledge/b.md", "b\n"));
     expect(recorded.map((c) => c[0])).toEqual(["fetch", "push"]);
-    expect(recorded.every((c) => !c[2])).toBe(true);
+    expect(recorded.every((c) => !c[1])).toBe(true);
   });
 
   test("--no-push and a read-only bundle never touch the network", async () => {
@@ -402,7 +404,7 @@ exec "${real}" "$@"
       decoy: { git: "https://github.com/acme/decoy", credential: "$AKM_TEST_GIT_TOKEN" },
     });
     expect(recorded.length).toBe(2);
-    expect(recorded.every((c) => !c[2])).toBe(true);
+    expect(recorded.every((c) => !c[1])).toBe(true);
   });
 
   test("a rejected push keeps the local commit and does not leak the credential", async () => {
@@ -482,7 +484,7 @@ exec "${real}" "$@"
     });
     expect(result).toMatchObject({ committed: true, pushed: true });
     expect(recorded.map((c) => c[0])).toEqual(["fetch", "push"]);
-    expect(recorded.every((c) => c[2] === header)).toBe(true);
+    expect(recorded.every((c) => c[1] === header)).toBe(true);
     expect(git(remote, "rev-parse", "main")).toBe(git(repo, "rev-parse", "HEAD"));
   });
 

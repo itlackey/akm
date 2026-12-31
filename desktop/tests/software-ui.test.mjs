@@ -53,38 +53,35 @@ else {process.exitCode=1}
   await page.goto(server.url);
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   await page.getByRole("link", { name: "Software", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Software", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Programs", exact: true })).toBeVisible();
   // The state is words: no middle dot standing in for "is".
-  await expect(page.getByText("Update installs 0.10.261105", { exact: true })).toBeVisible();
-  await expect(page.getByText("To update, download a newer AKM Desktop.", { exact: true })).toBeVisible();
-  // The fixture's host CLI (0.10.261104) is older than the built-in engine: said once, with its remedy.
-  await expect(
-    page.getByText(new RegExp(`Host akm 0\\.10\\.261104 is older than this app's engine \\(${escaped}\\)`)),
-  ).toBeVisible();
-  await expect(page.getByText(`Built-in AKM engine ${engine}.`, { exact: true })).toBeVisible();
+  await expect(page.getByText("Version 0.10.261105 is available", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Check the releases page" })).toHaveAttribute(
+    "href",
+    "https://github.com/itlackey/akm/releases",
+  );
+  // Paths, installers and commands are listed, with the akm that Desktop itself runs.
+  const engineLine = page.getByRole("definition").filter({ hasText: new RegExp(`^\\s*${escaped}\\s*$`) });
+  await expect(engineLine).toBeVisible();
   await expect(page.getByRole("button", { name: "Add to application menu", exact: true })).toHaveCount(0);
   assert.equal((await server.call("/api/desktop/software", { action: "desktop-menu-install" })).status, 400);
 
-  // Keyboard and screen readers. Each select's hint is its description, not loose text beside it.
-  const updates = page.getByLabel("Desktop updates");
-  const pluginChannel = page.getByLabel("Release channel for the CLI and plugins");
-  await expect(updates).toHaveAccessibleDescription(/release line applies when the AKM Desktop app checks/);
-  await expect(pluginChannel).toHaveAccessibleDescription(/The CLI and every installed plugin follow this channel/);
+  // Keyboard and screen readers.
+  const channels = page.getByRole("region", { name: "Release channel" });
+  const updates = channels.getByLabel("AKM Desktop", { exact: true });
+  const pluginChannel = channels.getByLabel("akm and its plugins", { exact: true });
   // A change is saved and said in a live region, focus stays on the control, and a reload shows the saved value.
   await pluginChannel.focus();
   await pluginChannel.selectOption("next");
-  await expect(
-    page.getByRole("status").filter({ hasText: "Saved. Update brings the CLI and plugins to the prerelease channel." }),
-  ).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Release channel saved" }).first()).toBeVisible();
   // The plan for the new choice is asked for at once, and focus stays on the control.
   await expect(page.locator('section[aria-labelledby="host-cli"]')).toHaveAttribute("aria-busy", "false");
   await expect(page.locator("dd", { hasText: "akm upgrade --check --channel next --format json" })).toHaveCount(1);
   await expect(pluginChannel).toBeFocused();
   await updates.focus();
+  const savedChannel = page.waitForResponse("**/api/desktop/preferences");
   await updates.selectOption("prerelease");
-  await expect(
-    page.getByRole("status").filter({ hasText: "Saved. AKM Desktop follows stable and prerelease releases." }),
-  ).toBeVisible();
+  assert.equal((await savedChannel).status(), 200);
   await expect(updates).toBeFocused();
   await page.reload();
   await expect(updates).toHaveValue("prerelease");
@@ -96,7 +93,7 @@ else {process.exitCode=1}
   await page.reload();
   const unreadable = page.getByRole("alert").filter({ hasText: "The saved channel could not be read" });
   await expect(unreadable).toBeVisible();
-  await page.getByRole("button", { name: "Check CLI & plugins" }).click();
+  await page.getByRole("button", { name: "Check for updates" }).click();
   await expect(
     page
       .getByRole("alert")
@@ -109,8 +106,10 @@ else {process.exitCode=1}
   await expect(pluginChannel).toHaveValue("next");
 
   // The harness rows are a list; each item starts with the harness and says its state in words.
-  const rows = page.getByRole("list", { name: "Harness plugins" }).getByRole("listitem");
-  await expect(rows.filter({ hasText: "Codex" })).toHaveText(/^Codex\s*0\.10\.261104\s*AKM plugin not installed/);
+  const rows = page.getByRole("list", { name: "Agent plugins" }).getByRole("listitem");
+  await expect(rows.filter({ hasText: "Codex" })).toHaveText(/^\s*Codex\s*akm plugin not installed/);
+  // An agent that is not on this computer has nothing to install: named once, below the list.
+  await expect(page.getByText(/^Not on this computer: .*Claude Code/)).toBeVisible();
   assert.ok(!(await page.locator(".plugin-list").innerText()).includes("·"), "no middle dot between state and channel");
   // Every button says what it acts on, so no two share a name.
   const names = await page
@@ -120,47 +119,43 @@ else {process.exitCode=1}
 
   // A check started from the keyboard exposes its busy state, says what it is doing, and keeps focus on its button.
   const hostCli = page.locator('section[aria-labelledby="host-cli"]');
-  const check = page.getByRole("button", { name: "Check CLI & plugins" });
+  const check = page.getByRole("button", { name: "Check for updates" });
   await check.focus();
   await page.keyboard.press("Enter");
   await expect(hostCli).toHaveAttribute("aria-busy", "true");
-  await expect(page.getByRole("status").filter({ hasText: "Checking the CLI and plugins…" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Checking akm and the plugins…" })).toBeVisible();
   await expect(hostCli).toHaveAttribute("aria-busy", "false");
   await expect(check).toBeFocused();
 
   // An install started from the keyboard: the result is announced, and when its button goes away focus moves to the
   // row it belonged to instead of dropping to the page.
-  const install = page.getByRole("button", { name: "Install AKM plugin for Codex", exact: true });
+  const install = page.getByRole("button", { name: "Install plugin for Codex", exact: true });
   await install.focus();
   await page.keyboard.press("Enter");
   // The fixture already lists the akm-plugins marketplace and the prerelease channel is chosen: the install stops to say
   // the marketplace keeps its own channel, and goes on only when the person agrees.
   await expect(
-    page.getByRole("alert").filter({ hasText: "already set up and keeps the channel it follows" }),
+    page.getByRole("alert").filter({ hasText: "already set up and keeps its own release channel" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Install from the existing marketplace", exact: true }).click();
+  await page.getByRole("button", { name: "Install from the marketplace you have", exact: true }).click();
   await expect(
     page
       .getByRole("status")
-      .filter({ hasText: "AKM installed for Codex. Review its hooks in Codex /hooks to enable automatic recall." }),
+      .filter({ hasText: "The akm plugin is installed. Run /hooks in Codex and trust the akm hooks." }),
   ).toBeVisible();
   await expect(install).toHaveCount(0);
   await expect(page.getByRole("heading", { name: /^Codex/ })).toBeFocused();
-  await expect(rows.filter({ hasText: "Codex" })).toHaveText(/AKM plugin 0\.10\.261105 installed/);
+  await expect(rows.filter({ hasText: "Codex" })).toHaveText(/akm plugin 0\.10\.261105/);
   // akm's plan for the installed plugin shows under it once the CLI has been checked for the chosen channel.
   await check.focus();
   await page.keyboard.press("Enter");
-  await expect(rows.filter({ hasText: "Codex" })).toHaveText(
-    /on the stable channel[\s\S]*Update installs 0\.10\.261105/,
-  );
+  await expect(rows.filter({ hasText: "Codex" })).toHaveText(/on stable releases[\s\S]*Update installs 0\.10\.261105/);
   await expect(hostCli).toHaveAttribute("aria-busy", "false");
 
-  const upgrade = page.getByRole("button", { name: "Update CLI & plugins", exact: true });
+  const upgrade = page.getByRole("button", { name: "Update akm and plugins", exact: true });
   await upgrade.focus();
   await page.keyboard.press("Enter");
-  await expect(
-    page.getByText("Native AKM upgrade completed. The bundled desktop engine is unchanged.", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("akm and its plugins are updated.", { exact: true })).toBeVisible();
   await expect(upgrade).toBeFocused();
   // A button's label colour changes together with its fill, so coming back from busy it has no frame of an enabled
   // label on the disabled fill.
@@ -238,56 +233,82 @@ else {process.exitCode=1}
     await route.fulfill({ response, json: body });
   });
   const status = page.locator("#desktop-update-status");
-  await page.clock.fastForward(2000);
+  /** The page reads the state again each second while something runs, and after each thing done on it. */
+  const busy = () => ["checking", "downloading"].includes(update.state);
+  const readAgain = async (following) => {
+    if (following) return page.clock.fastForward(1000);
+    await updates.selectOption((await updates.inputValue()) === "stable" ? "prerelease" : "stable");
+  };
+  await readAgain(false);
   await expect(status).toHaveAttribute("role", "status");
   await expect(status).toHaveText("Checking for updates…");
   await status.evaluate((element) => {
     element.dataset.sameNode = "yes";
   });
   const version = "0.10.261106";
+  // Why this copy does not check is a detail, and it is there.
+  const why = {
+    off: "Turned off by AKM_DESKTOP_UPDATES=off",
+    "not-appimage": "On Linux, only the AppImage checks for updates",
+    development: "A development run does not check for updates",
+  };
   // Strings, so the comparison ignores how the template wraps its lines.
   for (const [next, text] of [
     [{ state: "downloading", version }, "Downloading version 0.10.261106. It installs when you quit AKM Desktop."],
     [{ state: "downloaded", version }, "Version 0.10.261106 is ready. It installs when you quit AKM Desktop."],
     [{ state: "error", during: "download", version, error: "disk full" }, "Could not download version 0.10.261106."],
     [{ state: "error", during: "check", error: "offline" }, "Could not check for updates."],
-    [{ state: "unsupported", reason: "off" }, "Update checks are turned off (AKM_DESKTOP_UPDATES=off)."],
-    [{ state: "unsupported", reason: "not-appimage" }, "This Linux build is not an AppImage"],
-    [{ state: "unsupported", reason: "development" }, "A development run does not check for updates."],
-    [{ state: "current" }, "AKM Desktop is up to date."],
+    [{ state: "unsupported", reason: "off" }, "Update checks are turned off."],
+    [{ state: "unsupported", reason: "not-appimage" }, "It does not update by itself."],
+    [{ state: "unsupported", reason: "development" }, "It does not update by itself."],
+    [{ state: "current" }, "Up to date"],
     [{ state: "available", version }, "Version 0.10.261106 is available."],
   ]) {
+    const following = busy();
     update = { ...next, channel: "stable" };
-    await page.clock.fastForward(2000);
+    await readAgain(following);
     await expect(status).toContainText(text);
+    if (why[next.reason])
+      await expect(page.getByRole("definition").filter({ hasText: why[next.reason] }), next.reason).toBeVisible();
     assert.equal(await status.getAttribute("data-same-node"), "yes", `${next.state}: the same live region`);
   }
-  await expect(
-    page.getByRole("link", { name: "Download version 0.10.261106 from its GitHub release page" }),
-  ).toHaveAttribute("href", "https://github.com/itlackey/akm/releases/tag/v0.10.261106");
+  await expect(page.getByRole("link", { name: "Download version 0.10.261106", exact: true })).toHaveAttribute(
+    "href",
+    "https://github.com/itlackey/akm/releases/tag/v0.10.261106",
+  );
+  // Nothing runs, so nothing is asked.
+  let asked = 0;
+  const count = (request) => (asked += Number(request.url().endsWith("/api/desktop/software")));
+  page.on("request", count);
+  await page.clock.fastForward(30_000);
+  await page.waitForLoadState("networkidle");
+  page.off("request", count);
+  assert.equal(asked, 0);
   // A prerelease build that follows stable releases: the note that it is never downgraded is the select's description.
   prereleaseBuild = true;
-  await page.clock.fastForward(2000);
+  await updates.selectOption("prerelease");
+  await updates.selectOption("stable");
   await expect(updates).toHaveAccessibleDescription(/never replaced by an older one/);
   unverifiedTarget = true;
-  await page.clock.fastForward(2000);
-  const installUpdate = page.getByRole("button", { name: "Update CLI & plugins", exact: true });
+  await readAgain(false);
+  const installUpdate = page.getByRole("button", { name: "Update akm and plugins", exact: true });
   await expect(installUpdate).toBeDisabled();
-  await expect(installUpdate).toHaveAccessibleDescription(/release the update would install could not be verified/);
+  await expect(installUpdate).toHaveAccessibleDescription(/could not/);
   unverifiedTarget = false;
-  await page.clock.fastForward(2000);
+  await readAgain(false);
   await expect(installUpdate).toBeEnabled();
   // An install the host will refuse is not a dead button (it used to be disabled with no reason given when the host
   // CLI could not run): it is operable, the reason arrives as an alert, and focus stays on the button.
   refused = true;
-  const again = page.getByRole("button", { name: "Install AKM plugin for Codex", exact: true });
+  await readAgain(false);
+  const again = page.getByRole("button", { name: "Install plugin for Codex", exact: true });
   await again.focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("alert").filter({ hasText: "No change was made." })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Nothing was changed." })).toBeVisible();
   await expect(again).toBeFocused();
   // The longest install button fits the narrowest supported width: its name wraps instead of widening the page.
   await page.setViewportSize({ width: 320, height: 740 });
-  await expect(page.getByRole("button", { name: "Install AKM plugin for Claude Code", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Install plugin for Claude Code", exact: true })).toBeVisible();
   assert.equal(
     await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
     false,

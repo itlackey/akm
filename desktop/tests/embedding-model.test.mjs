@@ -47,14 +47,17 @@ test("the answer is what setup takes: a $VAR is a variable name, other text a pa
 });
 
 test("what stops a draft", () => {
-  const ok = { hasConnection: true };
+  const ok = { hasConnection: true, localEmbeddings: true };
   assert.deepEqual(embeddingErrors(embeddingDraft(undefined), ok), {});
+  assert.deepEqual(Object.keys(embeddingErrors(embeddingDraft(undefined), { ...ok, localEmbeddings: false })), [
+    "source",
+  ]);
   assert.deepEqual(Object.keys(embeddingErrors({ ...embeddingDraft(remote), model: "", endpoint: "nope" }, ok)), [
     "model",
     "endpoint",
   ]);
   assert.match(
-    embeddingErrors({ ...embeddingDraft({ model: "m" }), source: "connection" }, { hasConnection: false }).model,
+    embeddingErrors({ ...embeddingDraft({ model: "m" }), source: "connection" }, { ...ok, hasConnection: false }).model,
     /No default connection/,
   );
   assert.deepEqual(embeddingErrors({ ...embeddingDraft(remote), source: "connection" }, ok), {});

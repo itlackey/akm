@@ -5,95 +5,127 @@
 -->
 
 <script lang="ts">
-  import { onMount, onDestroy } from "svelte";
-  import { apiPost, appHref } from "./client";
-  import { libraryRead } from "./library-model";
+  import { page } from "$app/state";
+  import { appHref, appPath, type PostResult, type StateResult } from "./client";
+  import { explain } from "./messages";
+  import { type DocumentAnswer, whyLost } from "./library-load";
+  import { headerFacts } from "./library-model";
+  import LibraryEditor from "./LibraryEditor.svelte";
   import Markdown from "./Markdown.svelte";
+  import AssetHeader from "./ui/AssetHeader.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Notice from "./ui/Notice.svelte";
   import Properties from "./Properties.svelte";
-  import type { FrontmatterRead, Source, TextCheck } from "./types";
+  import { navigate } from "./navigation";
   let {
+    answer,
+    read,
     bundle,
     file,
-    returnTo,
-    folderHref = "",
-  }: { bundle: string; file: string; returnTo: string; folderHref?: string } = $props();
-  let source = $state<Source | null>(null),
-    error = $state(""),
-    properties = $state<FrontmatterRead | null>(null),
-    propertiesFailure = $state(""),
-    unreadable = $state<TextCheck["unreadable"]>();
-  const controller = new AbortController();
-  onMount(() => {
-    libraryRead("/desktop/file", { bundle, file }, controller.signal)
-      .then(async (value) => {
-        source = value;
-        // Why akm does not index this file, when it is an asset it could not read: akm's own reason.
-        void apiPost("/documents/check", { bundle, path: file, content: value.content })
-          .then((checked) => (unreadable = checked.unreadable))
-          .catch(() => undefined);
-        try {
-          properties = await apiPost("/documents/frontmatter", { bundle, path: file, content: value.content });
-        } catch (cause) {
-          if (!controller.signal.aborted) propertiesFailure = (cause as Error).message;
-        }
-      })
-      .catch((cause) => {
-        if (!controller.signal.aborted) error = cause.message;
-      });
-  });
-  onDestroy(() => controller.abort());
+    onSaved,
+  }: {
+    /** The file as it is on disk, and akm's reading of it. */
+    answer: DocumentAnswer;
+    /** What of it is shown: while it is written in, that outlasts the file. */
+    read: StateResult<"/desktop/document">;
+    bundle: string;
+    file: string;
+    /** The file was saved. `became` is there when akm now reads an asset from it. */
+    onSaved: (at: { bundle: string; file: string }, unchanged: boolean, became?: { ref: string | null }) => void;
+  } = $props();
+  const source = $derived(read.file);
+  /** Why there is no file to show. */
+  const refusal = $derived(read.file ? "" : read.fileError?.message);
+  const properties = $derived(read.properties);
+  const propertiesFailure = $derived(("propertiesError" in read && read.propertiesError) || "");
+  const name = $derived(file.split("/").at(-1) ?? file);
+  /** The file is written in where it is read. */
+  const editing = $derived(page.url.searchParams.get("view") === "edit" && !!source?.actions.edit.allowed);
+  const facts = $derived(headerFacts(properties));
+  const known = $derived(facts.rest.filter((entry) => !entry.automatic));
+  const hasRail = $derived(!!source && known.length > 0 && !properties?.error);
+  /** Why search does not find this file. */
+  const refused = $derived("unreadable" in read ? read.unreadable : undefined);
+  /** This file's address, to read or to edit. */
+  function viewHref(edit: boolean) {
+    const query = new URLSearchParams(page.url.search);
+    if (edit) query.set("view", "edit");
+    else query.delete("view");
+    return `${appPath(page.url.pathname)}?${query}`;
+  }
+  async function saved(result: PostResult<"/desktop/file/save">) {
+    const [found] = result.refs;
+    if (!found) await answer.refresh();
+    if (result.warnings?.length) return;
+    if (!found) await navigate(viewHref(false), true);
+    onSaved({ bundle, file }, result.unchanged, found ? { ref: found } : undefined);
+  }
 </script>
 
-<header>
-  <h1>{file.split("/").at(-1)}</h1>
-  <div class="actions">
-    {#if folderHref}<a href={appHref(folderHref)}>Back to folder</a>{/if}{#if source?.actions.edit.allowed}<a
-        class="btn btn-secondary"
-        href={appHref("/library/edit?" + new URLSearchParams({ bundle, file, returnTo }))}>Edit file</a
-      >{:else if source}<button class="btn btn-secondary" aria-disabled="true" aria-describedby="edit-reason"
-        >Edit file</button
-      >{/if}
-  </div>
-</header>
-{#if error}<p role="alert">{error}</p>
-{:else if source}
-  <p class="muted small">
-    A file in {bundle}{source.ref ? "" : ", not an indexed asset"}.
-  </p>
-  {#if !source.actions.edit.allowed}<p class="muted small" id="edit-reason">{source.actions.edit.reason}</p>{/if}
-  {#if unreadable && !source.ref}<p class="notice notice-warn reason" role="status">
-      Not indexed: akm could not read this as an asset. {unreadable.reason}{unreadable.line
-        ? ` (line ${unreadable.line})`
-        : ""}
-    </p>{/if}
-  <Properties {properties} failure={propertiesFailure} />
-  {#if properties?.markdown}<Markdown
-      content={source.content}
-      bodyStart={properties.bodyStart}
-      ref={source.ref ?? ""}
-    />{:else if properties || propertiesFailure}<pre class="code">{source.content}</pre>{/if}
-{:else}<p role="status">Opening file…</p>{/if}
+{#snippet header()}
+  <AssetHeader
+    level={2}
+    title={name}
+    compact={editing}
+    description={editing ? undefined : facts.description}
+    edit={source && !editing
+      ? {
+          href: appHref(viewHref(true)),
+          allowed: source.actions.edit.allowed,
+          reason: source.actions.edit.allowed ? "" : explain(source.actions.edit.reason).message,
+        }
+      : undefined}
+  >
+    {#if source && !source.ref}<span>Not in the search index</span>{/if}
+    {#if facts.updated && !editing}<span>Updated {facts.updated}</span>{/if}
+    {#if facts.tags && !editing}<span>Tags: {facts.tags}</span>{/if}
+  </AssetHeader>
+{/snippet}
+
+{#if editing && source}<LibraryEditor
+    opened={source}
+    front={properties}
+    lost={whyLost(answer)}
+    href={appHref(viewHref(false))}
+    {header}
+    onSaved={saved}
+  />
+{:else}<div class="document-page">
+    <div class={["document-columns", { "with-rail": hasRail }]}>
+      <div class="document-head">
+        {@render header()}
+      </div>
+      {#if hasRail}<aside class="rail" aria-label="Properties">
+          <dl class="kv"><Properties entries={known} /></dl>
+        </aside>{/if}
+      <div class="document-text">
+        {#if refusal || (source && answer.error)}<ErrorBlock
+            title="The file could not load"
+            error={refusal || answer.error}
+            retry={() => answer.refresh()}
+          />{/if}
+        {#if source}
+          {#if refused}<div role="status">
+              <Notice tone="warn">
+                <p>akm could not read this file as an asset, so search does not find it.</p>
+                <p class="reason">{refused.reason}{refused.line ? ` (line ${refused.line})` : ""}</p>
+              </Notice>
+            </div>{/if}
+          {#if propertiesFailure}<Notice><p>Properties are not shown. {propertiesFailure}</p></Notice>
+          {:else if properties?.error && !refused}<Notice tone="warn" title="The properties cannot be read">
+              <p>{properties.error.reason}{properties.error.line ? ` (line ${properties.error.line})` : ""}</p>
+            </Notice>{/if}
+          {#if properties?.markdown}<Markdown
+              content={source.content}
+              bodyStart={properties.bodyStart}
+              ref={source.ref ?? ""}
+            />{:else}<pre class="code">{source.content}</pre>{/if}
+        {/if}
+      </div>
+    </div>
+  </div>{/if}
 
 <style>
-  header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-5);
-  }
-  .actions {
-    display: flex;
-    align-items: center;
-    gap: var(--space-4);
-  }
-  /* The page's heading, at the size it had as a second-level heading. */
-  h1 {
-    margin: 0;
-    font-size: var(--text-l);
-    line-height: inherit;
-    letter-spacing: var(--tracking-snug);
-    overflow-wrap: anywhere;
-  }
   .reason {
     white-space: pre-line;
   }

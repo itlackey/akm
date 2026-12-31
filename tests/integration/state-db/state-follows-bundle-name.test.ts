@@ -9,17 +9,19 @@
  * `akm bundle rename` carries them (tests/integration/bundle-rename.test.ts).
  */
 
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { createProposal, listProposals } from "../../../src/commands/proposal/repository";
 import { stateBundleId } from "../../../src/core/bundle-at-dir";
 import { resetConfigCache } from "../../../src/core/config/config";
+import { openDatabase } from "../../../src/storage/database";
 import {
   listImproveLedgerRows,
   recordImproveLedger,
 } from "../../../src/storage/repositories/improve-ledger-repository";
-import { openStateDatabase } from "../../../src/storage/state-db";
+import { getStateDbPath, openStateDatabase } from "../../../src/storage/state-db";
+import * as proposals from "../../../src/workspace/proposals";
 import { runCliCapture } from "../../_helpers/cli";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 
@@ -83,6 +85,17 @@ const ledgerRefs = (dir: string): string[] => {
   }
 };
 
+/** The bundle ids of the stored proposals and ledger rows, as the file holds them: no akm open, which may re-file them. */
+function filedUnder(): string[] {
+  const db = openDatabase(getStateDbPath(), { readonly: true });
+  try {
+    const rows = db.prepare("SELECT bundle_id AS id FROM proposals UNION SELECT bundle_id FROM improve_ledger").all();
+    return (rows as Array<{ id: string }>).map((row) => row.id);
+  } finally {
+    db.close();
+  }
+}
+
 describe("state rows follow the bundle's name", () => {
   test("a bundle whose directory moved keeps its proposals and ledger", () => {
     const id = seedState(home, "work");
@@ -131,6 +144,32 @@ describe("state rows follow the bundle's name", () => {
       advisories: Array<{ name: string }>;
     };
     expect(report.advisories.some((entry) => entry.name === "state-unknown-bundle")).toBe(false);
+  }, 60_000);
+
+  test("rows filed under a directory are the bundle's once one is configured at it: doctor owns up to them, the first read re-files them for good", async () => {
+    delete process.env.AKM_BUNDLE_DIR;
+    // No bundle is at the directory yet, so its rows are filed under its path; then one is added by hand in config.
+    configure({ elsewhere: path.join(storage.root, "elsewhere") });
+    const id = seedState(home, "work");
+    expect(filedUnder()).toEqual([home]);
+    configure({ work: home });
+
+    const doctor = JSON.parse(
+      (await runCliCapture(["doctor", "--read-only", "--report", "--no-probe", "--format", "json"])).stdout,
+    ) as { advisories: Array<{ name: string }>; report: { pendingProposals: Array<{ ref: string }> } };
+    expect(doctor.advisories.some((entry) => entry.name === "state-unknown-bundle")).toBe(false);
+    expect(doctor.report.pendingProposals).toHaveLength(1);
+    expect(filedUnder()).toEqual([home]);
+
+    const copies = spyOn(fs, "mkdtempSync");
+    try {
+      const read = await proposals.list({});
+      expect(read).toMatchObject({ totalCount: 1, proposals: [{ id }] });
+      expect(filedUnder()).toEqual(["work"]);
+      expect(copies).not.toHaveBeenCalled();
+    } finally {
+      copies.mockRestore();
+    }
   }, 60_000);
 
   test("two bundles keep separate queues", () => {

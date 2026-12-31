@@ -25,7 +25,8 @@ import {
   resolveExecution,
 } from "../../../src/integrations/agent/execution";
 import { type RunExecutionOptions, runExecution } from "../../../src/integrations/agent/runner-dispatch";
-import { getHarness, HARNESS_CONFIG_PLATFORMS } from "../../../src/integrations/harnesses";
+import { getHarness } from "../../../src/integrations/harnesses";
+import { VALID_HARNESS_IDS } from "../../../src/integrations/harnesses/ids";
 import type { ChatCompletionConfig } from "../../../src/llm/client";
 import { harnessCalls, writeFakeHarness } from "../../_helpers/engine-stubs";
 import { fakeOpencodeMajor } from "../../_helpers/opencode-version";
@@ -541,7 +542,7 @@ describe("the model-work tool policy", () => {
   });
 
   test("every harness a config can name builds model work, confined only where it can be", () => {
-    for (const platform of HARNESS_CONFIG_PLATFORMS) {
+    for (const platform of VALID_HARNESS_IDS) {
       const resolved = resolveExecution({
         content: "x",
         config: config({ harnesses: { [platform]: {} } }),

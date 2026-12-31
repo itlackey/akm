@@ -29,7 +29,7 @@ import { makeBundleRef } from "../../core/asset/asset-ref";
 import { assembleAssetFromString, serializeFrontmatter } from "../../core/asset/asset-serialize";
 import { parseFrontmatter } from "../../core/asset/frontmatter";
 import { conceptIdFromTypeName, displayRef, parsePlacementRef } from "../../core/asset/resolve-ref";
-import { listAssets, requireAsset } from "../../core/assets/read";
+import { type AssetFinder, assetFinder, listAssets, requireAsset } from "../../core/assets/read";
 import { indexedPathOf } from "../../core/assets/type";
 import { bundleSourceAt } from "../../core/bundle-at-dir";
 import { isWithin } from "../../core/common";
@@ -63,7 +63,7 @@ import { sanitizeMergedContent } from "./consolidate/sanitize";
 import { contentHash, proposalBodyHash } from "./content-hash";
 import { resolveImproveStrategy, resolveProcessEnabled } from "./improve-strategies";
 import type { ConsolidateOpKind, ConsolidateResult } from "./improve-types";
-import { indexedAsset, indexedContent, indexedModifiedMs } from "./indexed-asset";
+import { type FindAsset, indexedAsset, indexedContent, indexedModifiedMs } from "./indexed-asset";
 import { isContentDrivenRow, isLedgerBlocked, ledgerKey, loadLedgerSnapshot, recordLedgerAttempt } from "./ledger";
 import { isInRetrievalScope, loadRetrievalScope } from "./retrieval-scope";
 import { callStage, mintProposal, stageRunner } from "./stage";
@@ -333,11 +333,11 @@ function loadRejectedPromotionBodyHashes(stashDir: string, proposalsCtx?: Propos
  * a just-written asset), so an accepted promotion is not proposed again. The knowledge assets are the ones
  * under `knowledge/`: the type is the folder's, so listing does not open the index (a dry run leaves it alone).
  */
-export function loadExistingKnowledgeBodyHashes(targetRoot: string): Set<string> {
+export function loadExistingKnowledgeBodyHashes(targetRoot: string, find?: AssetFinder): Set<string> {
   const hashes = new Set<string>();
   const bundle = resolveConsolidationSourceOwner({}, targetRoot)?.bundle;
   if (bundle === undefined) return hashes;
-  for (const asset of listAssets({ bundle })) {
+  for (const asset of find?.list(bundle) ?? listAssets({ bundle, folder: "knowledge" })) {
     if (!asset.conceptId.startsWith("knowledge/")) continue;
     try {
       hashes.add(contentHash(asset.entry.content(), "body"));
@@ -523,7 +523,11 @@ function requireMemoryContent(memory: MemoryEntry): string {
   return requireAsset(makeBundleRef(memory.bundleId, memory.ref)).entry.content();
 }
 
-const mtimeMsOf = (memory: MemoryEntry): number => indexedModifiedMs(memory.bundleId, memory.ref) ?? 0;
+/** The memories, oldest modified first; those modified at the same moment keep their order. */
+function oldestFirst(memories: MemoryEntry[], find: FindAsset): MemoryEntry[] {
+  const modified = new Map(memories.map((m) => [m, indexedModifiedMs(m.bundleId, m.ref, find) ?? 0]));
+  return [...memories].sort((a, b) => (modified.get(a) as number) - (modified.get(b) as number));
+}
 
 /**
  * The exact pool the live pass consumes, with no embedding, model call or
@@ -536,17 +540,22 @@ export function inspectConsolidationPool(
   stashDir: string,
   warnings: string[],
   existingKnowledgeBodyHashes: Set<string> = new Set(),
-  access?: { readOnly?: boolean },
+  access: { readOnly?: boolean; find?: FindAsset } = {},
 ): ConsolidationPoolSnapshot {
-  const readOnly = access?.readOnly === true;
-  let memories = loadMemoriesForSource(resolveConsolidationSourceOwner(opts, stashDir), warnings, readOnly);
-  const staleCount = memories.filter((memory) => !indexedAsset(memory.bundleId, memory.ref)).length;
+  const { readOnly = false, find = assetFinder() } = access;
+  /** The hash of the memory's body; undefined when it cannot be read any more. */
+  const bodyHashOf = (memory: MemoryEntry): string | undefined => {
+    const raw = indexedContent(memory.bundleId, memory.ref, find);
+    return raw === undefined ? undefined : contentHash(raw, "body");
+  };
+  const indexed = loadMemoriesForSource(resolveConsolidationSourceOwner(opts, stashDir), warnings, readOnly, find);
+  let memories = indexed.filter((memory) => indexedAsset(memory.bundleId, memory.ref, find));
+  const staleCount = indexed.length - memories.length;
   if (staleCount > 0) {
     warnings.push(
       `Pre-flight: filtered ${staleCount} stale DB entr${staleCount === 1 ? "y" : "ies"} (file absent on disk) from memory pool before chunking.`,
     );
   }
-  memories = memories.filter((memory) => indexedAsset(memory.bundleId, memory.ref));
   const poolSize = memories.length;
   // A memory judged within its revisit window comes back once it is edited. A
   // promotion that was accepted or rejected holds its memory until the body
@@ -557,16 +566,8 @@ export function inspectConsolidationPool(
     memories = memories.filter((memory) => {
       const row = ledger.get(ledgerKey("consolidate", memory.ref));
       if (!row) return true;
-      if (isContentDrivenRow(row)) {
-        let bodyHash: string | undefined;
-        try {
-          bodyHash = contentHash(requireMemoryContent(memory), "body");
-        } catch {
-          bodyHash = undefined;
-        }
-        return row.contentHash !== bodyHash;
-      }
-      const changedMs = indexedModifiedMs(memory.bundleId, memory.ref);
+      if (isContentDrivenRow(row)) return row.contentHash !== bodyHashOf(memory);
+      const changedMs = indexedModifiedMs(memory.bundleId, memory.ref, find);
       const changedAt = changedMs === undefined ? undefined : new Date(changedMs).toISOString();
       return !isLedgerBlocked(row, nowIso, changedAt);
     });
@@ -575,11 +576,8 @@ export function inspectConsolidationPool(
   const rejectedBodies = loadRejectedPromotionBodyHashes(stashDir, opts.proposalsCtx);
   if (rejectedBodies.size > 0) {
     memories = memories.filter((memory) => {
-      try {
-        return !rejectedBodies.has(contentHash(requireMemoryContent(memory), "body"));
-      } catch {
-        return true;
-      }
+      const bodyHash = bodyHashOf(memory);
+      return bodyHash === undefined || !rejectedBodies.has(bodyHash);
     });
   }
   const judgedUnchanged = poolSize - memories.length;
@@ -598,20 +596,17 @@ export function inspectConsolidationPool(
   let prefilteredAlreadyPromoted = 0;
   if (existingKnowledgeBodyHashes.size > 0) {
     memories = memories.filter((memory) => {
-      const raw = indexedContent(memory.bundleId, memory.ref);
-      if (raw === undefined) return true;
-      const duplicate = existingKnowledgeBodyHashes.has(contentHash(raw, "body"));
+      const bodyHash = bodyHashOf(memory);
+      const duplicate = bodyHash !== undefined && existingKnowledgeBodyHashes.has(bodyHash);
       if (duplicate) prefilteredAlreadyPromoted++;
       return !duplicate;
     });
   }
   if (opts.limit !== undefined && memories.length > opts.limit) {
-    const mtimes = new Map(memories.map((memory) => [memory.filePath, mtimeMsOf(memory)]));
-    memories = [...memories].sort((a, b) => (mtimes.get(a.filePath) ?? 0) - (mtimes.get(b.filePath) ?? 0));
     warnings.push(
       `Consolidation: pool capped at ${opts.limit} of ${memories.length} memories (limit option, oldest-modified first).`,
     );
-    memories = memories.slice(0, opts.limit);
+    memories = oldestFirst(memories, find).slice(0, opts.limit);
   }
   return {
     poolSize,
@@ -654,6 +649,8 @@ async function judgeConsolidationChunks(args: {
     for (let i = from; i < chunks.length; i++) acc.failedChunkMemories += (chunks[i] as MemoryEntry[]).length;
   };
   const planned: ConsolidatePromoteOp[][] = [];
+  // Nothing is written while the chunks are judged, and a memory is in one chunk, so its text is read when that is built.
+  const find = assetFinder();
   let processed = 0;
   for (let chunkIdx = 0; chunkIdx < chunks.length; chunkIdx++) {
     const label = `chunk ${chunkIdx + 1}`;
@@ -692,6 +689,7 @@ async function judgeConsolidationChunks(args: {
         chunks.length,
         args.bodyTruncation,
         args.pendingProposalBodyHashes,
+        find,
       ),
       request: {
         responseSchema: CONSOLIDATE_PLAN_JSON_SCHEMA,
@@ -767,9 +765,8 @@ async function planConsolidation(
   if (opts.signal && budgetMs !== undefined) {
     const safeChunks = Math.max(0, Math.floor((Math.max(0, budgetMs) / 1000 / CHUNK_SECONDS_ESTIMATE) * 0.6));
     if (safeChunks * chunkSize < memories.length) {
-      budgeted = [...memories]
-        .sort((a, b) => mtimeMsOf(a) - mtimeMsOf(b) || a.name.localeCompare(b.name))
-        .slice(0, safeChunks * chunkSize);
+      const byName = [...memories].sort((a, b) => a.name.localeCompare(b.name));
+      budgeted = oldestFirst(byName, assetFinder()).slice(0, safeChunks * chunkSize);
       const msg = `[consolidate] cold-start budget: reducing pool from ${memories.length} to ${budgeted.length} memories (${safeChunks} safe chunks; remainder deferred).`;
       warn(msg);
       warnings.push(msg);
@@ -1151,15 +1148,16 @@ function loadMemoriesForSource(
   source: ConsolidationSourceOwner | undefined,
   warnings: string[],
   readOnly: boolean,
+  find: FindAsset,
 ): MemoryEntry[] {
   let memories: MemoryEntry[] = [];
   let db: ReturnType<typeof openExistingDatabase> | undefined;
   try {
-    db = readOnly ? openReadonlyExistingDatabase(undefined, { isolatedSnapshot: true }) : openExistingDatabase();
+    db = readOnly ? openReadonlyExistingDatabase() : openExistingDatabase();
     if (!db) throw new Error("index unavailable");
     memories = getAllEntries(db, "memory")
       .filter((e) => source !== undefined && e.bundleId === source.bundleId)
-      .filter((e) => isConsolidationEligibleMemoryName(e.entry.name) && indexedAsset(e.bundleId, e.conceptId))
+      .filter((e) => isConsolidationEligibleMemoryName(e.entry.name) && indexedAsset(e.bundleId, e.conceptId, find))
       .map((e) => ({
         name: e.entry.name,
         ref: e.conceptId,

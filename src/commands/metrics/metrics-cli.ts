@@ -5,6 +5,7 @@
 import { defineJsonCommand, output } from "../../cli/shared";
 import { getOutputMode, type OutputMode } from "../../output/context";
 import { akmMetrics, DEFAULT_SINCE } from "./metrics";
+import "./md-report";
 
 /** Whether the report carries the raw window rows: `--detail full` includes them. */
 export function metricsIncludeRows(mode: Pick<OutputMode, "detail">): boolean {

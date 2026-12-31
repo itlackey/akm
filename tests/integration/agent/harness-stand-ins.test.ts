@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { AkmConfig } from "../../../src/core/config/config";
 import { buildExecution, currentLayer, resolveExecution } from "../../../src/integrations/agent/execution";
 import { executeInteractiveAgentInvocation, runExecution } from "../../../src/integrations/agent/runner-dispatch";
-import { HARNESS_CONFIG_PLATFORMS } from "../../../src/integrations/harnesses";
+import { VALID_HARNESS_IDS } from "../../../src/integrations/harnesses/ids";
 import { harnessCalls, promptOf, writeFakeHarness } from "../../_helpers/engine-stubs";
 import { fakeOpencodeMajor } from "../../_helpers/opencode-version";
 import { makeSandboxDir, type SandboxedDir } from "../../_helpers/sandbox";
@@ -67,7 +67,7 @@ const everything = (call: ReturnType<typeof harnessCalls>[number] | undefined): 
   [...(call?.argv ?? []), call?.stdin ?? "", ...Object.values(call?.env ?? {})].join("\n");
 
 describe("the harnesses akm starts", () => {
-  describe.each([...HARNESS_CONFIG_PLATFORMS].map((platform) => [platform]))("%s", (platform) => {
+  describe.each([...VALID_HARNESS_IDS].map((platform) => [platform]))("%s", (platform) => {
     test("a short prompt reaches the program whole", async () => {
       const { call } = await dispatch(platform, "do the short work");
       expect(everything(call)).toContain("do the short work");

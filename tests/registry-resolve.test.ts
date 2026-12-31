@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import fs from "node:fs";
+import path from "node:path";
 import { ConfigError, NotFoundError, UsageError } from "../src/core/errors";
 import {
   gitCredentialEnvironment,
@@ -9,7 +11,7 @@ import {
 } from "../src/registry/resolve";
 import type { ParsedNpmRef } from "../src/registry/types";
 import { validateGitUrl } from "../src/sources/git-url";
-import { withEnvSync, withMockedFetch } from "./_helpers/sandbox";
+import { mockHomedir, withEnvSync, withMockedFetch } from "./_helpers/sandbox";
 
 // ── validateGitUrl ───────────────────────────────────────────────────────────
 
@@ -311,6 +313,19 @@ describe("parseRegistryRef — `owner/repo` GitHub shorthand (R-007)", () => {
     // shorthand; a deeper bare path is not, and must keep failing loudly
     // rather than silently falling through to (and failing) npm parsing.
     expect(() => parseRegistryRef("some/nested/path-does-not-exist")).toThrow(/Local path not found/);
+  });
+
+  test("~ is the home folder, for a ref no shell has read", () => {
+    const home = mockHomedir();
+    try {
+      fs.mkdirSync(path.join(home.dir, "notes"));
+      expect(parseRegistryRef("~/notes")).toMatchObject({ source: "local", sourcePath: path.join(home.dir, "notes") });
+      expect(() => parseRegistryRef("~/not-there")).toThrow(
+        `Local path not found: ${path.join(home.dir, "not-there")}`,
+      );
+    } finally {
+      home.cleanup();
+    }
   });
 });
 

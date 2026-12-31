@@ -168,7 +168,7 @@ export class CodexProvider extends AbstractSessionLogProvider implements Session
     return codexSessionsDir();
   }
 
-  listSessions(input: { sinceMs?: number; location?: string; isolatedSnapshot?: boolean } = {}): SessionSummary[] {
+  listSessions(input: { sinceMs?: number; location?: string } = {}): SessionSummary[] {
     return this.listSessionsFromFiles({
       sinceMs: input.sinceMs ?? 0,
       enumerate: () => this.walkFiles(input.location ?? codexSessionsDir(), (name) => /^rollout-.+\.jsonl$/.test(name)),

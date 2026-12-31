@@ -21,6 +21,7 @@ import { akmSearch } from "../../../src/commands/read/search";
 import { stateBundleId } from "../../../src/core/bundle-at-dir";
 import { loadConfig, resetConfigCache } from "../../../src/core/config/config";
 import { getDbPath } from "../../../src/core/paths";
+import { akmIndex } from "../../../src/indexer/indexer";
 import type { Proposal } from "../../../src/proposals/proposal-types";
 import { getCachePaths, parseGitRepoUrl } from "../../../src/sources/providers/git";
 import { recordImproveRun } from "../../../src/storage/repositories/improve-runs-repository";
@@ -195,7 +196,13 @@ describe("reads", () => {
     propose("lessons/two");
 
     const health = await out(activity.health());
-    expect(health).toMatchObject({ hardChecks: expect.any(Array), advisories: expect.any(Array) });
+    // What reads all of state.db runs too: the checks have a process of their own, so nothing waits for them.
+    expect(health.hardChecks.find((check: { name: string }) => check.name === "state-db-integrity")).toMatchObject({
+      status: "pass",
+    });
+    expect(health).toMatchObject({ schemaVersion: 3, hardChecks: expect.any(Array), advisories: expect.any(Array) });
+    // The scheduler report is for a person at a terminal; making it asks the operating system's scheduler.
+    expect(health).not.toHaveProperty("scheduler");
 
     const pulse = await out(activity.pulse());
     expect(pulse.tiles.foundNothing).toMatchObject({ n: expect.any(Number) });
@@ -217,6 +224,8 @@ describe("reads", () => {
 
     const improve = await out(assets.improvement({ ref: "stash//lessons/rg" }));
     expect(improve.proposals).toHaveLength(1);
+    // A short ref names the same asset.
+    expect(await out(assets.improvement({ ref: "lessons/rg" }))).toEqual(improve);
     expect(improve.usageByWeek.length).toBeGreaterThan(10);
     await expectUsage(() => assets.improvement({ ref: "" }));
     // A chart's drill-down: the proposals decided in a week, or of one class.
@@ -267,7 +276,8 @@ describe("reads", () => {
     expect(impact.reviewFlow.find((w: Json) => w.week === weekOf(acceptedAt))).toMatchObject({ decided: 1 });
     // The revert kept who accepted: a person, not "unknown".
     expect(impact.judgeAndYou).toEqual({ you: { accepted: 0, rejected: 0, reverted: 1 } });
-    expect(impact.harm.some((item: Json) => item.kind === "reverted" && item.proposalId === id)).toBe(true);
+    const harmed = impact.harm.find((item: Json) => item.kind === "reverted" && item.proposalId === id);
+    expect(harmed.title).toBe((await out(proposals.get({ id }))).proposal.title);
     // The summary counts the reverts the harm log lists.
     expect(impact.summary.reverted).toBe(1);
     // The list that drills into the week shows the accept time, the date that put it in that week.
@@ -320,6 +330,9 @@ describe("reads", () => {
     expect(year.usageComplete).toBe(false);
     expect(Date.parse(year.usageSince)).toBeGreaterThan(Date.now() - 91 * day);
     expect(year.changedAssets[0]).toMatchObject({ beforeComplete: false });
+    // Any window works: the change was accepted more than a week ago, so a week counts no decision.
+    const week = await out(activity.improveImpact({ since: "7d" }));
+    expect(week).toMatchObject({ since: "7d", usageComplete: true, summary: { kept: 0, checked: 0 } });
   });
 
   test("an unreadable proposals table degrades the impact page's proposal cards, not the page", async () => {
@@ -692,6 +705,8 @@ describe("reads", () => {
     expect(status).toMatchObject({ upstream: expect.stringContaining("origin/"), ahead: 1, behind: 0 });
     expect(status.lastCommit.subject).toBe("local only");
     expect(fs.existsSync(fetchHead)).toBe(before);
+    // Without git's part the card still says that the bundle is in a repository.
+    expect((await out(bundles.list({ git: false }))).bundles[0]).toMatchObject({ inGit: true, git: null });
   });
 
   test("config: effective config with provenance, connections, and no secret values", async () => {
@@ -872,6 +887,9 @@ describe("reads", () => {
     expect(changes.commits[0]).toMatchObject({ subject: expect.stringContaining("akm save"), author: "akm-test" });
     expect(changes.commits[0].paths).toEqual(["knowledge/more.md"]);
     expect((await out(proposals.recentChanges({ limit: 1 }))).commits).toHaveLength(1);
+    // A named bundle has its own history; one that is not configured is refused.
+    expect(await out(proposals.recentChanges({ bundle: "stash", limit: 1 }))).toMatchObject({ bundle: "stash" });
+    await expectUsage(() => proposals.recentChanges({ bundle: "nowhere" }));
   });
 
   test("search returns what akmSearch returns, with bundle and type filters", async () => {
@@ -899,6 +917,41 @@ describe("reads", () => {
     const named = await out(assets.search({ q: "deploy", bundle: "stash" }));
     expect(named.hits.length).toBeGreaterThan(0);
     await expectUsage(() => assets.search({ q: "deploy", bundle: "nope" }));
+  });
+
+  test("a hit carries the asset's own title, and total counts what the limit left out", async () => {
+    await seed();
+    const write = (name: string, text: string) =>
+      fs.writeFileSync(path.join(ctx.storage.stashDir, "knowledge", `${name}.md`), text);
+    write("titled", "---\ntitle: How we ship\n---\n# Another heading\n\nThe zebra step.\n");
+    write("headed", "# Zebra checklist\n\nThe zebra step.\n");
+    write("bare", "The zebra step and no heading.\n");
+    // Only knowledge has its headings in the index; a memory's first one is read from its indexed text.
+    fs.mkdirSync(path.join(ctx.storage.stashDir, "memories"), { recursive: true });
+    fs.writeFileSync(
+      path.join(ctx.storage.stashDir, "memories", "m1.md"),
+      "---\ndescription: d\n---\n\n```sh\n# not a heading\n```\n\n# zebra memory\n\nText.\n",
+    );
+    await akmIndex({ stashDir: ctx.storage.stashDir });
+
+    const found = await out(assets.search({ q: "zebra" }));
+    const titles = Object.fromEntries(found.hits.map((h: { name: string; title?: string }) => [h.name, h.title]));
+    expect(titles).toEqual({
+      titled: "How we ship",
+      headed: "Zebra checklist",
+      bare: undefined,
+      m1: "zebra memory",
+    });
+    expect(found.total).toBe(4);
+    // A query and a listing both count past the limit.
+    const cut = await out(assets.search({ q: "zebra", limit: 1 }));
+    expect([cut.hits.length, cut.total]).toEqual([1, 4]);
+    const all = await out(assets.search({ q: "", limit: 200 }));
+    const page = await out(assets.search({ q: "", limit: 2 }));
+    expect([page.hits.length, page.total]).toEqual([2, all.hits.length]);
+    // The command has no use for the count.
+    const cli = await runCliCapture(["search", "zebra", "--limit", "1", "--format", "json"]);
+    expect(JSON.parse(cli.stdout)).not.toHaveProperty("total");
   });
 
   test("show returns what akm show returns, plus feedback counts and history", async () => {
@@ -979,20 +1032,20 @@ describe("secrets and read-only guarantees", () => {
     expect(dbSnapshot(getDbPath())).toBe(before.index);
   });
 
-  test("with no state.db yet, the overview reports it and does not create it", async () => {
+  test("with no state.db yet, the overview has nothing to check, reports no failure and does not create it", async () => {
     const stash = ctx.storage.stashDir;
     writeSandboxConfig({ ...makeConfig(stash), semanticSearchMode: "off" });
     resetConfigCache();
     expect(fs.existsSync(getStateDbPath())).toBe(false);
 
     const overview = await out(activity.overview());
-    expect(overview.health.status).toBe("fail");
-    expect(overview.health.hardChecks[0].name).toBe("state-db-readable");
-    // The remedy is one the person can take from the app, not only a CLI command (F8).
-    expect(overview.health.hardChecks[0].message).toContain("Index the library");
+    for (const health of [overview.health, await out(activity.health())]) {
+      expect(health).toMatchObject({ ok: true, status: "pass" });
+      expect(health.hardChecks).toMatchObject([{ name: "state-db-readable", status: "unknown", reason: "idle" }]);
+    }
     expect(overview.improveRuns).toEqual([]);
-    expect(overview.errors.state).toContain("state database");
-    expect(await out(proposals.list())).toEqual({ available: false, reason: "absent" });
+    expect(overview.errors).toBeUndefined();
+    expect(await out(proposals.list())).toMatchObject({ available: true, totalCount: 0 });
     expect(fs.existsSync(getStateDbPath())).toBe(false);
   });
 });

@@ -4,8 +4,8 @@
 
 // Integration: real git repositories in isolated storage.
 /**
- * A bundle commit: `bundles.list` reports how many files `akm sync` would commit, and `bundles.commit` runs `akm sync`
- * for one bundle and says what it did (the commit, pushed or not, or why nothing was committed).
+ * A bundle commit: `bundles.list` reports how many files `akm sync` would commit, `bundles.status` also lists them, and
+ * `bundles.commit` runs `akm sync` for one bundle and says what it did (the commit, pushed or not, or why nothing was committed).
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
@@ -66,6 +66,71 @@ describe("the uncommitted count", () => {
 
   test("a bundle that is not a git repository has no count", async () => {
     expect((await card("plain"))?.git).toBeNull();
+  });
+});
+
+describe("the list of uncommitted files", () => {
+  test("names every file a commit would record, and what it would record", async () => {
+    put("knowledge/changed.md");
+    put("knowledge/gone.md");
+    put("knowledge/old-name.md");
+    await bundles.commit({ bundle: "stash", message: "Start" });
+    put("knowledge/changed.md", "other text\n");
+    fs.rmSync(path.join(storage.stashDir, "knowledge/gone.md"));
+    git(storage.stashDir, ["mv", "knowledge/old-name.md", "knowledge/new-name.md"]);
+    put("notes/deep/new.md");
+    put("ignored.log");
+    fs.writeFileSync(path.join(storage.stashDir, ".gitignore"), "*.log\n");
+
+    const status = await bundles.status({ bundle: "stash" });
+
+    expect(status.uncommitted).toBe(6);
+    expect(status.uncommittedFiles).toEqual([
+      { path: ".gitignore", change: "added" },
+      { path: "knowledge/changed.md", change: "modified" },
+      { path: "knowledge/gone.md", change: "deleted" },
+      // A moved file is the removal of one name and a new file under the other, however it was moved.
+      { path: "knowledge/new-name.md", change: "added" },
+      { path: "knowledge/old-name.md", change: "deleted" },
+      { path: "notes/deep/new.md", change: "added" },
+    ]);
+
+    await bundles.commit({ bundle: "stash" });
+    expect(await bundles.status({ bundle: "stash" })).toMatchObject({ uncommitted: 0, uncommittedFiles: [] });
+  });
+
+  test("puts env and secret files first, and marks them", async () => {
+    put("knowledge/a.md");
+    put("secrets/token", "synthetic\n");
+    put("env/production.env", "A=1\n");
+
+    expect((await bundles.status({ bundle: "stash" })).uncommittedFiles).toEqual([
+      { path: "env/production.env", change: "added", protected: true },
+      { path: "secrets/token", change: "added", protected: true },
+      { path: "knowledge/a.md", change: "added" },
+    ]);
+  });
+
+  test("stops at 500 files and still counts them all", async () => {
+    for (let index = 0; index < 501; index++) put(`knowledge/${String(index).padStart(3, "0")}.md`);
+
+    const status = await bundles.status({ bundle: "stash" });
+
+    expect(status.uncommitted).toBe(501);
+    expect(status.uncommittedFiles).toHaveLength(500);
+    expect(status.uncommittedFiles.at(-1)?.path).toBe("knowledge/499.md");
+  });
+
+  test("says whether a commit is also pushed: only a writable bundle with an origin", async () => {
+    expect((await bundles.status({ bundle: "stash" })).publishes).toBe(false);
+    git(storage.stashDir, ["remote", "add", "origin", path.join(storage.root, "origin.git")]);
+    expect((await bundles.status({ bundle: "stash" })).publishes).toBe(true);
+    writeSandboxConfig({
+      ...makeConfig(storage.stashDir),
+      bundles: { stash: { path: storage.stashDir, writable: false, adapter: "akm" } },
+    });
+    resetConfigCache();
+    expect((await bundles.status({ bundle: "stash" })).publishes).toBe(false);
   });
 });
 

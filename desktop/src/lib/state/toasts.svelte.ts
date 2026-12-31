@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import { untrack } from "svelte";
 import { addToast, removeToast, TOAST_RESUME_MS, type Toast, type ToastInput } from "../toast-model";
 
 /** Nonblocking feedback any view can raise: `showToast({ title: "Accepted restore laptop" })`. `Toasts.svelte` shows and announces them. */
@@ -22,10 +23,16 @@ function arm(toast: Toast) {
 
 export function showToast(input: ToastInput): number {
   const id = nextId++;
-  toasts.items = addToast(toasts.items, input, id);
-  for (const t of toasts.items) if (t.id === id) arm(t);
+  // An effect can say something too: what is said already is no reason to say it again.
+  const items = addToast(
+    untrack(() => toasts.items),
+    input,
+    id,
+  );
+  toasts.items = items;
+  for (const t of items) if (t.id === id) arm(t);
   // A replaced or dropped toast has no timer left to fire.
-  for (const key of [...timers.keys()]) if (!toasts.items.some((t) => t.id === key)) timers.delete(key);
+  for (const key of [...timers.keys()]) if (!items.some((t) => t.id === key)) timers.delete(key);
   return id;
 }
 

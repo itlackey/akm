@@ -105,16 +105,16 @@ export function iterateLinkedUsageEvents(db: Database): Iterable<{ entry_id: num
  * `feedback` proposal for the asset exists at or after it (the rule `akm
  * improve` uses for a fix already acted on); reverting that proposal makes it
  * count again. Refs with no user feedback are absent from the map. Read in one
- * query per chunk of refs.
+ * query per chunk of `refs`, or in one over the feedback events for every asset (`refs` absent).
  */
 export function countFeedbackSignalsByRef(
   db: Database,
-  refs: readonly string[],
+  refs?: readonly string[],
 ): Map<string, { pos: number; neg: number }> {
   const counts = new Map<string, { pos: number; neg: number }>();
   const cutoff = new Date(Date.now() - USAGE_EVENT_RETENTION_DAYS * 86_400_000).toISOString();
-  for (let i = 0; i < refs.length; i += SQLITE_CHUNK_SIZE) {
-    const chunk = refs.slice(i, i + SQLITE_CHUNK_SIZE);
+  const read = (among: string, chunk: readonly string[]) => {
+    // `+u.source` leaves SQLite the event type's index: feedback is few of the events, a person's own are most of them.
     const rows = db
       .prepare(
         `SELECT u.entry_ref,
@@ -126,13 +126,19 @@ export function countFeedbackSignalsByRef(
                  AND julianday(p.created_at) >= julianday(u.created_at))
            ) THEN 1 ELSE 0 END) AS neg
          FROM usage_events u
-         WHERE u.event_type = 'feedback' AND u.source = 'user' AND u.entry_ref IN (${chunk.map(() => "?").join(",")})
+         WHERE u.event_type = 'feedback' AND +u.source = 'user' AND ${among}
            AND datetime(u.created_at) >= datetime(?)
          GROUP BY u.entry_ref`,
       )
       .all(...chunk, cutoff) as Array<{ entry_ref: string; pos: number; neg: number }>;
     for (const row of rows) counts.set(row.entry_ref, { pos: row.pos, neg: row.neg });
-  }
+  };
+  if (refs === undefined) read("u.entry_ref IS NOT NULL", []);
+  else
+    for (let i = 0; i < refs.length; i += SQLITE_CHUNK_SIZE) {
+      const chunk = refs.slice(i, i + SQLITE_CHUNK_SIZE);
+      read(`u.entry_ref IN (${chunk.map(() => "?").join(",")})`, chunk);
+    }
   return counts;
 }
 
@@ -156,42 +162,33 @@ export function countShownByRef(db: Database, project?: string): Map<string, num
   return new Map(rows.map((row) => [row.entry_ref, row.shown]));
 }
 
-/** When {@link USAGE_EVENT_RETENTION_DAYS} reaches back to now, as an ISO timestamp. */
+/**
+ * When {@link USAGE_EVENT_RETENTION_DAYS} reaches back to now, as an ISO timestamp. It is the start of an hour, so that
+ * two reads of an unchanged library say the same.
+ */
 export function usageRetentionSince(): string {
-  return new Date(Date.now() - USAGE_EVENT_RETENTION_DAYS * 86_400_000).toISOString();
+  const hour = 3_600_000;
+  return new Date(Math.floor(Date.now() / hour) * hour - USAGE_EVENT_RETENTION_DAYS * 86_400_000).toISOString();
 }
 
 /**
- * How many times each asset was shown, how many searches returned it, and when it was last shown, by durable
- * `entry_ref`: user-attributed events at or after `sinceIso`, in one pass. The same definition of use as the utility aggregation in the indexer,
- * read live instead of as of the last index.
+ * How many times each asset was shown and when last, by durable `entry_ref`: user-attributed `show` events at or after
+ * `sinceIso`. The same definition of use as the utility aggregation in the indexer, read live instead of as of the last
+ * index.
  */
-export function countUseByRef(
-  db: Database,
-  sinceIso: string,
-): Map<string, { shows: number; searches: number; lastShownAt: string | null }> {
+export function countUseByRef(db: Database, sinceIso: string): Map<string, { shows: number; lastShownAt: string }> {
   const rows = db
     .prepare(
-      `SELECT entry_ref,
-              SUM(CASE WHEN event_type = 'show' THEN 1 ELSE 0 END) AS shows,
-              SUM(CASE WHEN event_type = 'search' THEN 1 ELSE 0 END) AS searches,
-              MAX(CASE WHEN event_type = 'show' THEN datetime(created_at) END) AS last_shown
+      `SELECT entry_ref, COUNT(*) AS shows, MAX(datetime(created_at)) AS last_shown
        FROM usage_events
-       WHERE event_type IN ('show', 'search') AND source = 'user' AND entry_ref IS NOT NULL
+       WHERE event_type = 'show' AND source = 'user' AND entry_ref IS NOT NULL
          AND datetime(created_at) >= datetime(?)
        GROUP BY entry_ref`,
     )
-    .all(sinceIso) as Array<{ entry_ref: string; shows: number; searches: number; last_shown: string | null }>;
+    .all(sinceIso) as Array<{ entry_ref: string; shows: number; last_shown: string }>;
+  // SQLite's datetime() is UTC without a zone: say so, so it parses as UTC everywhere.
   return new Map(
-    rows.map((row) => [
-      row.entry_ref,
-      {
-        shows: row.shows,
-        searches: row.searches,
-        // SQLite's datetime() is UTC without a zone: say so, so it parses as UTC everywhere.
-        lastShownAt: row.last_shown ? `${row.last_shown.replace(" ", "T")}Z` : null,
-      },
-    ]),
+    rows.map((row) => [row.entry_ref, { shows: row.shows, lastShownAt: `${row.last_shown.replace(" ", "T")}Z` }]),
   );
 }
 

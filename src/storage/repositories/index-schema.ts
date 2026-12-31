@@ -31,7 +31,6 @@ import type { Database } from "../database";
 import {
   CANONICAL_ENTRY_SCHEMA_SQL,
   CANONICAL_INDEX_DB_VERSION,
-  entriesFtsDdl,
   isContentlessFtsDdl,
   missingEntryColumns,
   readTableSql,
@@ -173,18 +172,21 @@ function replaceSearchTextWithHash(db: Database): void {
   })();
 }
 
+/** The layout from which akm writes `entries_fts` contentless, without a second copy of the text. */
+const CONTENTLESS_LAYOUT = 24;
+
 /**
- * Bring `entries_fts` to the contentless layout, rebuilding it from `entries`
- * when it is missing or still carries the content-bearing layout older
- * releases wrote (the one-time v23→v24 migration). One transaction: a crash
- * mid-rebuild leaves the old table in place and the next writable open
- * retries. A SQLite without `contentless_delete` keeps (or gets) the
- * content-bearing layout instead.
+ * Rebuild `entries_fts` from `entries` when it is missing, is one the linked SQLite cannot write to, or is from before
+ * akm wrote it contentless (the one-time v23→v24 migration). Either layout is otherwise left as it is: akms with
+ * different SQLites, or an older akm, share the index, and none of them should rebuild the table on every open only to
+ * have it the other way. `akm index` puts right what an older SQLite leaves wrong in a contentless one
+ * (`rebuildFtsIfTotalsStale`). One transaction: a crash mid-rebuild leaves the old table in place and the next writable
+ * open retries.
  */
-function ensureFtsLayout(db: Database): void {
-  const contentless = supportsContentlessDelete(db);
+function ensureFtsLayout(db: Database, storedVersion: number): void {
   const sql = readTableSql(db, "entries_fts");
-  if (sql !== null && isContentlessFtsDdl(sql) === contentless) return;
+  if (sql !== null && (isContentlessFtsDdl(sql) ? supportsContentlessDelete(db) : storedVersion >= CONTENTLESS_LAYOUT))
+    return;
   const entryCount = Number((db.prepare("SELECT COUNT(*) AS n FROM entries").get() as { n: number }).n);
   if (entryCount > 0) {
     warn(
@@ -192,11 +194,7 @@ function ensureFtsLayout(db: Database): void {
         "(embeddings, utility scores, and the LLM enrichment cache are kept).",
     );
   }
-  db.transaction(() => {
-    db.exec("DROP TABLE IF EXISTS entries_fts");
-    db.exec(entriesFtsDdl(contentless));
-    rebuildFts(db);
-  })();
+  rebuildFts(db);
 }
 
 /**
@@ -368,14 +366,16 @@ function applySchema(db: Database): void {
       reason            TEXT NOT NULL,
       updated_at        TEXT NOT NULL,
       row_count         INTEGER,
-      index_variant     TEXT
+      index_variant     TEXT,
+      file_stats        TEXT
     );
   `);
-  // #900 (`row_count`) and the adapter variant were added after the table's
+  // #900 (`row_count`), the adapter variant and the per-file stats were added after the table's
   // first release. Pre-existing rows keep NULL until their directory is next
   // drained.
   ensureColumn(db, "index_dir_state", "row_count", "INTEGER");
   ensureColumn(db, "index_dir_state", "index_variant", "TEXT");
+  ensureColumn(db, "index_dir_state", "file_stats", "TEXT");
 
   // LLM enrichment result cache, keyed by a stable asset_ref string (the
   // absolute file path of the memory-inference pass) plus the body hash the
@@ -419,7 +419,7 @@ function applySchema(db: Database): void {
 
   db.exec(REGISTRY_INDEX_CACHE_DDL);
 
-  ensureFtsLayout(db);
+  ensureFtsLayout(db, storedVersion);
 
   // An index that had no fragment source table (v22 and earlier) has no safe
   // Markdown for `akm show` to resolve fragment selectors from until each

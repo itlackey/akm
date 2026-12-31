@@ -13,10 +13,7 @@
 import { isSecretSidecar } from "../../asset/asset-placement";
 import { SCRIPT_EXTENSIONS } from "../../recognition-util";
 import { presentationFor } from "../../type-presentation";
-import type { FileContext, MatchResult } from "./file-context";
-
-/** What a matcher may use: the path fields of a file, never its content. */
-export type PathFileContext = Omit<FileContext, "content" | "bytes" | "frontmatter" | "stat">;
+import type { FileContext, MatchResult, PathFileContext } from "./file-context";
 
 // ---------------------------------------------------------------------------
 // Internal types
@@ -167,11 +164,24 @@ function isNestedSkillResource(ctx: PathFileContext): boolean {
   return ctx.ancestorDirs[0] === "skills" && ctx.ancestorDirs.length > 1 && ctx.fileName !== "SKILL.md";
 }
 
+/**
+ * Whether `secrets/` is the outermost type folder the file is in: it is a secret then, whatever the folders below and the
+ * file are called. A `skills` folder holds skills at any depth (one may be called `secrets`); `rules/` is a type folder
+ * at the top of the bundle only.
+ */
+function isInSecrets(ctx: PathFileContext): boolean {
+  const isTypeFolder = (dir: string, depth: number) =>
+    dir === "skills" || (DIR_TYPE_MAP.some((rule) => rule.dir === dir) && (dir !== "rules" || depth === 0));
+  return ctx.ancestorDirs.find(isTypeFolder) === "secrets";
+}
+
 // ---------------------------------------------------------------------------
 // Private helpers
 // ---------------------------------------------------------------------------
 
 function matchDirectoryHint(dirName: string, ctx: PathFileContext, specificity: number): MatchFact | null {
+  if (dirName !== "secrets" && isInSecrets(ctx)) return null;
+
   if (dirName === "skills" && ctx.fileName === "SKILL.md") {
     return { type: "skill", specificity };
   }
@@ -193,6 +203,8 @@ function matchDirectoryHint(dirName: string, ctx: PathFileContext, specificity: 
 }
 
 function classifyByExtension(ctx: PathFileContext): MatchFact | null {
+  if (isInSecrets(ctx)) return null;
+
   if (ctx.fileName === "SKILL.md") {
     return { type: "skill", specificity: 25 };
   }
@@ -214,13 +226,15 @@ function classifyByDirectory(ctx: PathFileContext): MatchFact | null {
 }
 
 function classifyByParentDirHint(ctx: PathFileContext): MatchFact | null {
-  const { ext, fileName } = ctx;
   // The folder holding the file inside the bundle; the bundle's own folder is none of its type folders.
   const parentDir = ctx.ancestorDirs.at(-1);
 
   if (parentDir === undefined || isNestedSkillResource(ctx)) return null;
 
-  if (parentDir === "skills" && (fileName === "SKILL.md" || ext === ".md")) {
+  // `skills/` is the bundle's top-level folder only: a skill's folder in it may have any name (`skills/knowledge/`), and
+  // a `.md` directly in it names no skill (`refForFile`). In a `skills` folder deeper down only `SKILL.md` is a skill;
+  // any other file is whatever the folders above it say.
+  if (ctx.ancestorDirs[0] === "skills" && ctx.ext === ".md") {
     return { type: "skill", specificity: 15 };
   }
 
@@ -235,10 +249,6 @@ function classifyByParentDirHint(ctx: PathFileContext): MatchFact | null {
  * when no directory rule claims the file. Path fields only; no bytes are read.
  */
 export function declaredTypeForPath(ctx: PathFileContext): string | undefined {
-  // In the skills tree, a package name is not a competing type declaration.
-  if (ctx.ancestorDirs[0] === "skills" && ctx.ancestorDirs.length > 1 && ctx.fileName === "SKILL.md") {
-    return "skill";
-  }
   return (classifyByParentDirHint(ctx) ?? classifyByDirectory(ctx))?.type;
 }
 

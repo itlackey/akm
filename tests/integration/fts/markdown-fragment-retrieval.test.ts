@@ -5,11 +5,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { readMarkdown } from "../../../src/core/asset/markdown-document";
 import { splitMarkdownFragments } from "../../../src/core/asset/markdown-fragments";
-import {
-  projectMarkdownFragmentContent,
-  setMarkdownFragmentContent,
-} from "../../../src/core/asset/markdown-projection";
+import { setMarkdownFragmentContent } from "../../../src/core/asset/markdown-projection";
 import { deriveEntryProvenance } from "../../../src/indexer/installations";
 import type { IndexDocument } from "../../../src/indexer/passes/metadata";
 import type { Database } from "../../../src/storage/database";
@@ -30,7 +28,7 @@ function open(): Database {
 
 function put(db: Database, name: string, body: string, description = "ordinary metadata"): void {
   const entry: IndexDocument = { name, type: "knowledge", description, content: body.replace(/[#\n]/g, " ") };
-  setMarkdownFragmentContent(entry, projectMarkdownFragmentContent(body));
+  setMarkdownFragmentContent(entry, readMarkdown(body).lines);
   upsertEntry(
     db,
     `/fixture/knowledge/${name}.md`,
@@ -122,7 +120,7 @@ describe("Markdown fragment publication (#937)", () => {
       };
       const provenance = deriveEntryProvenance({ bundleId: "fixture", adapterId: "akm" }, "knowledge", "structured");
       for (let run = 0; run < 2; run++) {
-        setMarkdownFragmentContent(entry, projectMarkdownFragmentContent(body));
+        setMarkdownFragmentContent(entry, readMarkdown(body).lines);
         upsertEntry(db, "/fixture/knowledge/structured.md", entry, provenance);
         expect(searchFts(db, "deterministicmarker", 5).map((hit) => hit.itemRef)).toEqual([
           "fixture//knowledge/structured",
@@ -162,7 +160,7 @@ describe("Markdown fragment substrate", () => {
       "```",
       "[private]: https://secret.invalid/token",
     ].join("\n");
-    const safe = projectMarkdownFragmentContent(raw)!;
+    const safe = readMarkdown(raw).lines;
     const fragments = splitMarkdownFragments(safe);
     expect(fragments.map((fragment) => fragment.startLine)).toContain(4);
     expect(fragments.find((fragment) => fragment.text.includes("first heading"))?.headingSlug).toBe("same");
@@ -175,7 +173,7 @@ describe("Markdown fragment substrate", () => {
     const raw = Array.from({ length: 300 }, (_, index) => `Transcript ${index} carries ordinary evidence.`).join(
       "\n\n",
     );
-    const fragments = splitMarkdownFragments(projectMarkdownFragmentContent(raw)!);
+    const fragments = splitMarkdownFragments(readMarkdown(raw).lines);
     expect(fragments.length).toBeGreaterThan(2);
     expect(fragments.every((fragment) => fragment.fragmentId.startsWith("akm-fragment-"))).toBe(true);
     expect(fragments.some((fragment) => fragment.text.includes("Transcript 150"))).toBe(true);

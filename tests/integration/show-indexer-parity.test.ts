@@ -19,8 +19,8 @@ import path from "node:path";
 import { akmSearch } from "../../src/commands/read/search";
 import { akmShowUnified, showLocal } from "../../src/commands/read/show";
 import { parseBundleRef } from "../../src/core/asset/asset-ref";
+import { readMarkdown } from "../../src/core/asset/markdown-document";
 import { splitMarkdownFragments } from "../../src/core/asset/markdown-fragments";
-import { projectMarkdownFragmentContent } from "../../src/core/asset/markdown-projection";
 import { resetConfigCache, saveConfig } from "../../src/core/config/config";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../src/core/warn";
 import { akmIndex, lookupBundleRef } from "../../src/indexer/indexer";
@@ -489,7 +489,7 @@ Run the tests.
       (candidate): candidate is SourceSearchHit => "path" in candidate,
     );
     expect(hit?.ref).toBe("knowledge/memory");
-    const fragments = splitMarkdownFragments(projectMarkdownFragmentContent(original) ?? "");
+    const fragments = splitMarkdownFragments(readMarkdown(original).lines);
     const fragment = fragments.find((candidate) => candidate.text.includes("latefragmentneedle"));
     if (!fragment) throw new Error("expected the needle fragment");
     expect(fragment.fragmentId).toMatch(/^akm-fragment-/);

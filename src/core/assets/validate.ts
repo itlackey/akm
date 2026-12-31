@@ -18,18 +18,27 @@ import { assetBundleOf, type BundleSource, sourceBundle } from "./bundle";
 
 /**
  * What the bundle's adapter reports for the assets it lists, each checked as an `update` in the adapter's listing
- * order; `keep` narrows them by their entries. This is `akm lint`'s scan of a bundle as it stands.
+ * order. This is `akm lint`'s scan of a bundle as it stands. `assets`: those of them a caller already read, checked with
+ * the content it read instead of listing and reading them again.
  */
 export function validateBundleAssets(
   bundle: BundleSource,
-  options: { keep?: (entry: AssetEntry) => boolean; ctx?: ValidateContext } = {},
+  options: { assets?: readonly Asset[]; ctx?: ValidateContext } = {},
 ): Promise<Diagnostic[]> {
   const held = assetBundleOf(bundle);
-  const edits: AssetEdit[] = held
-    .list()
-    .assets.filter(({ entry }) => options.keep === undefined || options.keep(entry))
-    .map(({ conceptId }) => ({ conceptId, op: "update" }));
+  const edits: AssetEdit[] = options.assets
+    ? options.assets.map(({ conceptId, entry }) => ({ conceptId, op: "update", content: readContent(entry) }))
+    : held.list().assets.map(({ conceptId }) => ({ conceptId, op: "update" }));
   return held.validate(edits, options.ctx ?? {});
+}
+
+/** An entry's text; undefined when it cannot be read, which the adapter's own read then meets. */
+function readContent(entry: AssetEntry): string | undefined {
+  try {
+    return entry.content();
+  } catch {
+    return undefined;
+  }
 }
 
 /**

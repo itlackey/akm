@@ -15,28 +15,13 @@
  *
  * The schema values are referenced via inline `typeof import("./config-schema")`
  * type queries rather than an `import type {...}`: this is unambiguously
- * type-only under any tsconfig/toolchain and creates no runtime import cycle
- * (config-schema imports VALID_HARNESS_IDS from here at runtime).
+ * type-only under any tsconfig/toolchain and creates no runtime import cycle.
  *
  * The only hand-written shapes below are `SourceConfigEntry` / `ConfiguredSource`,
  * which are RUNTIME-derived at config load and never appear on disk, so they
  * have no schema counterpart.
  */
 import type { z } from "zod";
-// Harness ids derive from the harness registry; nothing the registry imports
-// reaches `core/config` at runtime, so there is no cycle.
-import { VALID_HARNESS_IDS } from "../../integrations/harnesses";
-
-/**
- * Canonical list of valid agent harness / platform ids, derived from the harness
- * registry so the harness `platform` check and setup's `DetectedHarness` union
- * cannot drift.
- */
-export { VALID_HARNESS_IDS };
-
-/** Union of valid harness ids, derived from {@link VALID_HARNESS_IDS}. */
-export type HarnessId = (typeof VALID_HARNESS_IDS)[number];
-
 /**
  * OpenAI-compatible embedding connection config. `credentialName` is never
  * configured: it is set on an embedding that runs on the default connection

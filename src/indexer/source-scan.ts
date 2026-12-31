@@ -2,7 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import fs from "node:fs";
 import path from "node:path";
 import type { AssetEntry, BundleListing } from "../core/adapter/bundle-adapter";
 import type { Bundle, FileContext } from "../core/adapter/types";
@@ -19,15 +18,17 @@ import {
   getIndexedDirPathsByBundleId,
 } from "../storage/repositories/index-entries-repository";
 import type { EntryProvenance } from "../storage/repositories/index-entry-types";
-import { setStoreFindings } from "../storage/repositories/index-meta-repository";
+import { getIndexDirState, setStoreFindings } from "../storage/repositories/index-meta-repository";
 import type { IncompleteIndexSource } from "./index-context";
 import type { IndexProgressEvent } from "./indexer";
 import {
   computeDirFingerprint,
   type DirFingerprint,
   type DirStaleReason,
+  dirChange,
+  directoryVariant,
   getCachedDirState,
-  getDirIndexState,
+  unchangedFileRefs,
 } from "./passes/dir-staleness";
 import type { IndexDocument, StashFile } from "./passes/metadata";
 import { drainDirDocuments, indexRowEntry } from "./scan/drain-dir";
@@ -40,12 +41,12 @@ type DirScanReason =
 type DirectoryRecord = {
   bundleId: string;
   dirPath: string;
-  files: string[];
   stash: StashFile | null;
   skip: boolean;
   reason?: DirScanReason;
-  persistedRowCount?: number;
-  /** Walked-set fingerprint taken at scan time (#900); persisted as-is for scanned and unchanged dirs. */
+  /** Whether the last scan was under the same adapter variant, so a file whose content is as stored needs no write. */
+  sameVariant?: boolean;
+  /** Walked-set fingerprint taken at scan time (#900), of a scanned directory. */
   fingerprint?: DirFingerprint;
   /**
    * `doc.hash` keyed by recognized-file absolute path, produced by
@@ -59,7 +60,9 @@ type DirectoryRecord = {
    * `stashDirFor` re-derivation (D-R3 identity fidelity for non-akm adapters).
    */
   conceptIdByFile?: Map<string, string>;
-  /** Adapter id/version folded into incremental directory freshness. */
+  /** The refs of the files left unread because they are as the last drain found them: their rows stay as they are. */
+  unchangedRefs?: readonly string[];
+  /** What filed the directory's rows (`directoryVariant`); the row keeps it as `index_variant`. */
   indexVariant?: string;
   /** Persisted directory omitted by the current successful adapter walk. */
   remove?: boolean;
@@ -203,7 +206,6 @@ function buildSourceScanPlans(
     plan.removals.push({
       dirPath,
       bundleId,
-      files: [],
       stash: null,
       skip: false,
       remove: true,
@@ -272,7 +274,6 @@ export async function scanSourceDirs(
   db: Database,
   allSourceEntries: SearchSource[],
   isIncremental: boolean,
-  builtAtMs: number,
   onProgress?: (event: IndexProgressEvent) => void,
   reconcileMissingDirs = true,
 ): Promise<SourceScanResult> {
@@ -309,11 +310,11 @@ export async function scanSourceDirs(
   };
 
   // Only the first source that exposes a physical directory may index it.
-  const markSeenOrSkipDuplicate = (dirPath: string, source: SearchSource, files: string[]): boolean => {
+  const markSeenOrSkipDuplicate = (dirPath: string, source: SearchSource): boolean => {
     const resolved = path.resolve(dirPath);
     if (seenPaths.has(resolved)) {
       const reason = { kind: "duplicate-dir" } satisfies DirScanReason;
-      dirRecords.push({ dirPath, bundleId: source.bundleId, files, stash: null, skip: true, reason });
+      dirRecords.push({ dirPath, bundleId: source.bundleId, stash: null, skip: true, reason });
       reportDirDecision("skip", dirPath, source, reason);
       return true;
     }
@@ -342,10 +343,10 @@ export async function scanSourceDirs(
     }
 
     // Dispatch each bundle's DETECTED adapter.
-    // The content projection's version is part of the variant: a change to what Markdown bodies index re-projects
-    // every directory once instead of keeping the old text for unchanged files.
-    const indexVariant = `${scan.variantPrefix}content${CONTENT_PROJECTION_VERSION}`;
-    variants.set(bundle.id, indexVariant);
+    // The adapter and its version: what a store's rows are checked against, and part of the hash of each of a bundle's
+    // directories as akm 0.10.261134 and later compute it. What filed a directory's rows is `directoryVariant`.
+    const bundleVariant = `${scan.variantPrefix}content${CONTENT_PROJECTION_VERSION}`;
+    variants.set(bundle.id, bundleVariant);
     bundleOwners.set(bundle.id, { bundleId: bundle.id, adapterId: scan.adapterId });
 
     for (const removal of removals) {
@@ -386,7 +387,7 @@ export async function scanSourceDirs(
         skip: false,
         reason,
         rows,
-        indexVariant,
+        indexVariant: bundleVariant,
       });
       continue;
     }
@@ -396,96 +397,66 @@ export async function scanSourceDirs(
       // abstains on its own bundle's walked files. The core walk keeps only the
       // universal hygiene `walkStashFlat` already applies (.git/dot-dirs/etc.).
       const indexableFiles = ctxs.map((ctx) => ctx.absPath);
-      const forceScan = handoffDirs.has(path.resolve(dirPath)) || requiresWorkflowSourcePreflight(ctxs);
 
-      if (markSeenOrSkipDuplicate(dirPath, source, indexableFiles)) continue;
+      if (markSeenOrSkipDuplicate(dirPath, source)) continue;
 
       if (indexableFiles.length === 0) {
         skippedDirs++;
         const reason = { kind: "no-indexable-files" } satisfies DirScanReason;
-        dirRecords.push({ dirPath, bundleId: bundle.id, files: indexableFiles, stash: null, skip: true, reason });
+        dirRecords.push({ dirPath, bundleId: bundle.id, stash: null, skip: true, reason });
         reportDirDecision("skip", dirPath, source, reason);
         continue;
       }
 
       // #900: decide from stat data alone whether the directory can be skipped,
       // before drainDirDocuments reads, hashes, and parses every file.
-      const fingerprint = computeDirFingerprint(dirPath, indexableFiles, indexVariant);
-      const cachedState =
-        isIncremental &&
-        !forceScan &&
-        getCachedDirState(db, dirPath, indexableFiles, builtAtMs, indexVariant, fingerprint);
-      if (cachedState) {
+      const indexVariant = directoryVariant(bundleVariant, dirPath, scan.describesDirectory);
+      const fingerprint = computeDirFingerprint(dirPath, indexableFiles, bundleVariant);
+      const last = getIndexDirState(db, dirPath);
+      // A symbolic link is looked at every time: the scan may have a warning to give about where it leads.
+      const reuse = isIncremental && !handoffDirs.has(path.resolve(dirPath)) && !fingerprint.symlinked;
+      const cached = reuse ? getCachedDirState(last, fingerprint, indexVariant) : undefined;
+      if (cached) {
         skippedDirs++;
-        dirRecords.push({
-          dirPath,
-          bundleId: bundle.id,
-          files: indexableFiles,
-          stash: null,
-          skip: true,
-          reason: cachedState.reason,
-          indexVariant,
-        });
-        reportDirDecision("skip", dirPath, source, cachedState.reason, cachedState.persistedRowCount);
+        dirRecords.push({ dirPath, bundleId: bundle.id, stash: null, skip: true, reason: cached });
+        reportDirDecision("skip", dirPath, source, cached, last?.rowCount);
         continue;
       }
 
       // Drain the dir's `IndexDocument` stream via the
       // bundle's dispatched `adapter.recognize` (broken workflows dropped-with-
       // warning at the drain layer) and reconstruct the durable `IndexDocument`s.
-      drainObserverForTests?.(dirPath, ctxs.length);
+      const unchanged = reuse
+        ? unchangedFileRefs(db, dirPath, bundle.id, last, fingerprint, indexVariant)
+        : new Map<string, string>();
+      const toDrain = ctxs.filter((ctx) => !unchanged.has(ctx.absPath));
+      drainObserverForTests?.(dirPath, toDrain.length);
       const drained = drainDirDocuments(
         { id: scan.adapterId, recognize: (_bundle, entry) => scan.recognize(entry) },
         bundle,
-        ctxs,
+        toDrain,
       );
       if (drained.warnings.length) warnings.push(...drained.warnings);
-      generatedCount += drained.entries.length;
+      generatedCount += drained.entries.length + unchanged.size;
       const stash = drained.entries.length > 0 ? { entries: drained.entries } : null;
-      // Freshness is judged over the files the entries came from (every walked
-      // file when none was recognized).
-      const entryFiles = new Set(
-        drained.entries.flatMap((entry) => (entry.filename ? [path.join(dirPath, entry.filename)] : [])),
-      );
-      const staleFiles = entryFiles.size > 0 ? [...entryFiles] : indexableFiles;
-
-      // Incremental freshness gate: consult the persisted dir state and record
-      // either a skip (unchanged + eligible) or a scan carrying the drained stash.
-      const previousState = getDirIndexState(db, dirPath, staleFiles, builtAtMs, indexVariant, fingerprint);
-      const { persistedRowCount } = previousState;
-      if (isIncremental && !forceScan && !previousState.stale) {
-        skippedDirs++;
-        const reason = previousState.reason;
-        dirRecords.push({
-          dirPath,
-          bundleId: bundle.id,
-          files: staleFiles,
-          fingerprint,
-          stash: null,
-          skip: true,
-          reason,
-          persistedRowCount,
-          indexVariant,
-        });
-        reportDirDecision("skip", dirPath, source, reason, persistedRowCount);
-        continue;
-      }
       scannedDirs++;
-      const reason = isIncremental ? previousState.reason : ({ kind: "full-rebuild" } satisfies DirScanReason);
+      const reason: DirScanReason = isIncremental
+        ? dirChange(last, fingerprint, indexVariant)
+        : { kind: "full-rebuild" };
       dirRecords.push({
         dirPath,
         bundleId: bundle.id,
-        files: staleFiles,
         fingerprint,
         stash,
         skip: false,
         reason,
-        persistedRowCount,
+        sameVariant: isIncremental && last?.indexVariant === indexVariant,
         hashByFile: drained.hashByFile,
         conceptIdByFile: drained.conceptIdByFile,
+        unchangedRefs: [...unchanged.values()],
         indexVariant,
       });
-      reportDirDecision("scan", dirPath, source, reason, persistedRowCount);
+      reportDirDecision("scan", dirPath, source, reason, last?.rowCount ?? 0);
     }
   }
 
@@ -503,23 +474,12 @@ export async function scanSourceDirs(
   };
 }
 
-function requiresWorkflowSourcePreflight(ctxs: readonly FileContext[]): boolean {
-  return ctxs.some((ctx) => {
-    try {
-      // asset-io: deprecated a symlinked workflow source is warned about by the workflow code
-      return fs.lstatSync(ctx.absPath).isSymbolicLink();
-    } catch {
-      return true;
-    }
-  });
-}
-
 let drainObserverForTests: ((dirPath: string, fileCount: number) => void) | undefined;
 
 /**
  * TEST-ONLY. Observe every directory that actually reaches
  * `drainDirDocuments` — the per-file read/sha256-hash/frontmatter-parse step
- * (#900) — with the directory path and its walked file count. `undefined`
+ * (#900) — with the directory path and how many of its files are read. `undefined`
  * restores. A directory the pre-drain gate (`getCachedDirState`) skips never
  * fires this observer, so it is the
  * seam #900's own tests use to assert an unchanged directory's files are

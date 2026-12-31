@@ -5,18 +5,22 @@
 -->
 
 <script lang="ts">
+  import { MediaQuery } from "svelte/reactivity";
+  import { plural } from "./format";
   import { diffSection } from "./ui/diff-view.js";
   import { mount } from "./ui/lib.js";
-  // Preserve AKM's reviewed diff algorithm, escaped markup and keyboard-operable controls.
+  import Segmented from "./ui/Segmented.svelte";
+
   let {
     before = "",
     after = "",
     beforeLabel = "Current",
-    afterLabel = "Proposed",
+    afterLabel = "Suggested",
     unified = "",
     truncated = false,
     redacted = false,
-    comparing = false,
+    prose = false,
+    layout = $bindable("inline"),
   }: {
     before?: string | null;
     after?: string | null;
@@ -25,27 +29,55 @@
     unified?: string;
     truncated?: boolean;
     redacted?: boolean;
-    comparing?: boolean;
+    /** Text for reading, not code. */
+    prose?: boolean;
+    layout?: "inline" | "side";
   } = $props();
 
-  function render(
-    node: HTMLElement,
-    value: { before: string | null; after: string | null; unified: string; truncated: boolean; redacted: boolean },
-  ) {
-    function draw(next: typeof value) {
-      const section = diffSection(next, comparing ? { before: beforeLabel, after: afterLabel } : undefined);
-      mount(node, section.markup);
-      section.wire?.(node);
-    }
-    draw(value);
-    return { update: draw };
+  // Two columns of text need the width; on a phone a diff is always inline.
+  const narrow = new MediaQuery("width < 48rem");
+  // The unchanged runs opened in this diff stay open when its layout changes.
+  const versions = $derived({ before, after });
+  const expanded = $derived(versions && new Set<number>());
+  const section = $derived(
+    diffSection(
+      { ...versions, unified, truncated, redacted },
+      { before: beforeLabel, after: afterLabel },
+      narrow.current ? "inline" : layout,
+      expanded,
+      prose,
+    ),
+  );
+  // Red and green say what was and what will be; two versions with names of their own need them.
+  const usual: Record<string, string> = { Current: "Suggested", Before: "After" };
+  const names = $derived(usual[beforeLabel] === afterLabel ? "" : `, from ${beforeLabel} to ${afterLabel}`);
+  const counts = $derived(
+    [
+      section.added ? `${plural(section.added, "line")} added` : "",
+      section.removed ? `${section.added ? section.removed : plural(section.removed, "line")} removed` : "",
+    ]
+      .filter(Boolean)
+      .join(", "),
+  );
+
+  function render(node: HTMLElement) {
+    mount(node, section.markup);
+    section.wire?.(node);
   }
 </script>
 
-<section class="change-preview" aria-label={`${beforeLabel} compared with ${afterLabel}`}>
-  {#if beforeLabel !== "Current" || afterLabel !== "Proposed"}<p class="muted small">
-      {comparing ? "First asset" : "Current"}: {beforeLabel} · {comparing ? "Second asset" : "Proposed"}: {afterLabel}
-    </p>{/if}
-  {#if redacted}<p class="notice notice-warn">Sensitive values are hidden. No source text is displayed.</p>{/if}
-  <div use:render={{ before, after, unified, truncated, redacted }}></div>
+<section class={["change-preview", { prose }]} aria-label={`${beforeLabel} compared with ${afterLabel}`}>
+  {#if redacted}<p class="notice notice-warn">Sensitive values are hidden.</p>{/if}
+  {#if counts}<div class="diff-bar">
+      <span class="muted">{counts}{section.compared ? names : ""}</span
+      >{#if section.compared && !narrow.current}<Segmented
+          label="Diff layout"
+          options={[
+            { value: "inline", label: "Inline" },
+            { value: "side", label: "Side by side" },
+          ]}
+          bind:value={layout}
+        />{/if}
+    </div>{/if}
+  <div {@attach render}></div>
 </section>

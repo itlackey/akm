@@ -12,18 +12,23 @@
  * `entries_fts` is contentless (`content=''`, see index-entry-schema.ts): the
  * text lives once in `entries`, and an FTS row is addressed only by its rowid
  * (`entries.id`). The `COALESCE(f.entry_id, f.rowid)` join below also reads
- * the content-bearing table older releases wrote (where the UNINDEXED column
- * is populated), so a read-only open of a not-yet-migrated index still
- * answers correctly.
+ * the content-bearing table older releases and older SQLites write (where the
+ * UNINDEXED column is populated).
  */
 
-import type { IndexDocument } from "../../core/asset/index-document";
+import { entryTitle, type IndexDocument } from "../../core/asset/index-document";
 import { splitMarkdownFragments } from "../../core/asset/markdown-fragments";
 import { warn } from "../../core/warn";
 import { ftsOrMatch, ftsQueryTokens } from "../../indexer/search/fts-query";
 import { buildSearchFields } from "../../indexer/search/search-fields";
 import type { Database, RunResult, SqlValue } from "../database";
-import { isContentlessFtsDdl, readTableSql } from "./index-entry-schema";
+import {
+  entriesFtsDdl,
+  isContentlessFtsDdl,
+  keepsContentlessTotals,
+  readTableSql,
+  tableExists,
+} from "./index-entry-schema";
 import type { CandidateFilter } from "./index-entry-types";
 import { deleteMeta, getMeta } from "./index-meta-repository";
 import { SQLITE_CHUNK_SIZE } from "./index-sql";
@@ -33,26 +38,17 @@ const INSERT_FTS_SQL =
   "INSERT INTO entries_fts (rowid, entry_id, name, description, tags, hints, content) VALUES (?, ?, ?, ?, ?, ?, ?)";
 
 /**
- * `index_meta` key stamped when a delete took a row out of `entries_fts`.
- *
- * FTS5 cannot take a deleted row out of a contentless table's BM25 totals (its
- * row count, and the token counts the average document length comes from), so
- * every removal or replacement leaves them one row too high and an updated
- * index scores differently from a fresh one (#1048). SQLite has no command that
- * recomputes them (`delete` and `rebuild` are refused on a contentless table),
- * so the next `akm index` rebuilds the table from `entries`
- * ({@link rebuildFtsIfTotalsStale}).
+ * `index_meta` key set when a SQLite before 3.54 took a row out of a contentless `entries_fts`, whose BM25 totals then
+ * still count it. Such a table comes from an akm with a newer SQLite, or from an akm that wrote no other. No command
+ * recomputes the totals, so the next `akm index`, under any SQLite, writes the table anew
+ * ({@link rebuildFtsIfTotalsStale}): with the older SQLite as the layout that needs none of this, so once.
  */
 const FTS_TOTALS_STALE_META = "ftsTotalsStale";
 
-/** The content-bearing table older SQLite gets subtracts a deleted row itself. */
-function isContentlessFts(db: Database): boolean {
-  return isContentlessFtsDdl(readTableSql(db, "entries_fts"));
-}
-
 interface FtsMutationStatements {
   deleteOne: ReturnType<Database["prepare"]>;
-  markTotalsStale: ReturnType<Database["prepare"]>;
+  /** Absent where a deleted row leaves the totals. */
+  markTotalsStale: ReturnType<Database["prepare"]> | undefined;
   insert: ReturnType<Database["prepare"]>;
   upsertFragmentSource: ReturnType<Database["prepare"]>;
   deleteFragmentSource: ReturnType<Database["prepare"]>;
@@ -65,9 +61,10 @@ function getFtsMutationStatements(db: Database): FtsMutationStatements {
   if (existing) return existing;
   const statements = {
     deleteOne: db.prepare("DELETE FROM entries_fts WHERE rowid = ?"),
-    markTotalsStale: db.prepare(
-      `INSERT OR IGNORE INTO index_meta (key, value) VALUES ('${FTS_TOTALS_STALE_META}', '1')`,
-    ),
+    markTotalsStale:
+      keepsContentlessTotals(db) || !isContentlessFtsDdl(readTableSql(db, "entries_fts"))
+        ? undefined
+        : db.prepare(`INSERT OR IGNORE INTO index_meta (key, value) VALUES ('${FTS_TOTALS_STALE_META}', '1')`),
     insert: db.prepare(INSERT_FTS_SQL),
     upsertFragmentSource: db.prepare(
       "INSERT INTO entry_fragments (entry_id, safe_markdown) VALUES (?, ?) ON CONFLICT(entry_id) DO UPDATE SET safe_markdown = excluded.safe_markdown",
@@ -78,9 +75,8 @@ function getFtsMutationStatements(db: Database): FtsMutationStatements {
   return statements;
 }
 
-/** A delete that removed a row leaves the table's BM25 totals too high until it is rebuilt. */
 function noteRemoval(statements: FtsMutationStatements, removed: RunResult): void {
-  if (removed.changes > 0) statements.markTotalsStale.run();
+  if (removed.changes > 0) statements.markTotalsStale?.run();
 }
 
 /**
@@ -257,50 +253,73 @@ export interface IndexedMarkdownFragment {
  */
 export function rebuildFts(db: Database): void {
   db.transaction(() => {
-    // `delete-all` also resets the BM25 totals, which a plain DELETE leaves as they were (#1048).
-    db.exec(
-      isContentlessFts(db) ? "INSERT INTO entries_fts(entries_fts) VALUES('delete-all')" : "DELETE FROM entries_fts",
-    );
-    deleteMeta(db, FTS_TOTALS_STALE_META);
-    // Keyset pages, so a large index is never held in memory at once.
-    const page = db.prepare("SELECT id, document_json FROM entries WHERE id > ? ORDER BY id LIMIT 500");
-    const insertStmt = db.prepare(INSERT_FTS_SQL);
-
-    let skipped = 0;
-    let afterId = -1;
-    for (;;) {
-      const rows = page.all(afterId) as Array<{ id: number; document_json: string }>;
-      if (rows.length === 0) break;
-      afterId = rows[rows.length - 1]!.id;
-      for (const row of rows) {
-        let fields: ReturnType<typeof buildSearchFields>;
-        try {
-          fields = buildSearchFields(JSON.parse(row.document_json) as IndexDocument);
-        } catch {
-          skipped++;
-          continue;
-        }
-        insertStmt.run(row.id, row.id, fields.name, fields.description, fields.tags, fields.hints, fields.content);
-      }
-    }
-
-    if (skipped > 0) {
-      warn(`[db] rebuildFts: skipped ${skipped} entr${skipped === 1 ? "y" : "ies"} with invalid document_json`);
-    }
+    emptyFts(db);
+    fillFts(db);
   })();
 }
 
-/**
- * Rebuild `entries_fts` from `entries` when rows have left it since its BM25
- * totals were last taken (#1048): about a second at 25,000 entries. Returns
- * whether it did.
- */
+/** Start `entries_fts` anew, empty and in the layout the linked SQLite keeps up to date, inside the caller's transaction. */
+export function emptyFts(db: Database): void {
+  db.exec("DROP TABLE IF EXISTS entries_fts");
+  db.exec(entriesFtsDdl(keepsContentlessTotals(db)));
+  deleteMeta(db, FTS_TOTALS_STALE_META);
+  // Whether a removal is noted follows from the layout.
+  ftsMutationStatementsByDb.delete(db);
+}
+
+/** Write `entries_fts` anew when a removal left its BM25 totals wrong ({@link FTS_TOTALS_STALE_META}). Returns whether it did. */
 export function rebuildFtsIfTotalsStale(db: Database): boolean {
   if (getMeta(db, FTS_TOTALS_STALE_META) === undefined) return false;
-  if (!isContentlessFts(db)) {
+  // 0.10.261213 and earlier set the key for either layout; a content-bearing table keeps its totals.
+  if (!isContentlessFtsDdl(readTableSql(db, "entries_fts"))) {
     deleteMeta(db, FTS_TOTALS_STALE_META);
     return false;
   }
   rebuildFts(db);
   return true;
+}
+
+/** Write the `entries_fts` row of every entry that has none, inside the caller's transaction. */
+export function fillFts(db: Database): void {
+  // Keyset pages, so a large index is never held in memory at once.
+  const page = db.prepare(
+    `SELECT id, document_json FROM entries
+        WHERE id > ? AND NOT EXISTS (SELECT 1 FROM entries_fts WHERE rowid = entries.id) ORDER BY id LIMIT 500`,
+  );
+  const insertStmt = db.prepare(INSERT_FTS_SQL);
+
+  let skipped = 0;
+  let afterId = -1;
+  for (;;) {
+    const rows = page.all(afterId) as Array<{ id: number; document_json: string }>;
+    if (rows.length === 0) break;
+    afterId = rows[rows.length - 1]!.id;
+    for (const row of rows) {
+      let fields: ReturnType<typeof buildSearchFields>;
+      try {
+        fields = buildSearchFields(JSON.parse(row.document_json) as IndexDocument);
+      } catch {
+        skipped++;
+        continue;
+      }
+      insertStmt.run(row.id, row.id, fields.name, fields.description, fields.tags, fields.hints, fields.content);
+    }
+  }
+
+  if (skipped > 0) {
+    warn(`[db] rebuildFts: skipped ${skipped} entr${skipped === 1 ? "y" : "ies"} with invalid document_json`);
+  }
+}
+
+/**
+ * What an asset calls itself: its frontmatter `title`, else the first top-level heading of its text. The entry keeps
+ * the headings of knowledge only; for every other Markdown asset the heading is in the indexed safe Markdown.
+ */
+export function indexedTitle(db: Database | undefined, itemRef: string, entry: IndexDocument): string | undefined {
+  const own = entryTitle(entry);
+  if (own || !db || !tableExists(db, "entry_fragments")) return own;
+  const row = db
+    .prepare("SELECT s.safe_markdown FROM entry_fragments s JOIN entries e ON e.id = s.entry_id WHERE e.item_ref = ?")
+    .get(itemRef) as { safe_markdown: string } | undefined | null;
+  return row?.safe_markdown.match(/^# +(\S.*)$/m)?.[1]?.trim();
 }

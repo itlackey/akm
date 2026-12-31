@@ -63,6 +63,7 @@ export { stripJsonComments } from "./config-io";
 import { getConfigPath } from "../paths";
 import { warn, warnOnce, withWarningsSuppressed } from "../warn";
 
+export { type HarnessId, VALID_HARNESS_IDS } from "../../integrations/harnesses/ids";
 // Re-export type surface from config-types.ts so call sites don't need to
 // move (the runtime values live here; the types are documentation-only).
 export type {
@@ -72,7 +73,6 @@ export type {
   ConnectionConfig,
   EmbeddingConnectionConfig,
   HarnessConfig,
-  HarnessId,
   ImproveConfig,
   ImproveProcessConfig,
   ImproveProfileConfig,
@@ -82,8 +82,6 @@ export type {
   SchedulerConfig,
   SourceConfigEntry,
 } from "./config-types";
-// Canonical harness-id source of truth (#565) — runtime value re-export.
-export { VALID_HARNESS_IDS } from "./config-types";
 
 // ── Defaults ────────────────────────────────────────────────────────────────
 

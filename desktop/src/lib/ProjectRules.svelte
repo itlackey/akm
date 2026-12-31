@@ -5,18 +5,23 @@
 -->
 
 <script lang="ts">
-  import { onMount, tick } from "svelte";
-  import { api } from "./client";
+  import { tick } from "svelte";
+  import type { Answer } from "./answers.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Unread from "./ui/Unread.svelte";
   import { moveRule, type RuleChoices } from "./projects-model";
 
   let {
     rules = $bindable(),
+    offered,
     project,
     name,
     busy,
   }: {
     /** The refs to write, in load order; empty: automatic selection. */
     rules: string[];
+    /** What akm has to choose from. */
+    offered: Answer<RuleChoices>;
     /** The saved project whose list and effect akm reports; empty when adding. */
     project: string;
     /** The name in the form, for the automatic-selection sentence. */
@@ -24,20 +29,11 @@
     busy: boolean;
   } = $props();
 
-  let choices = $state<RuleChoices | null>(null),
-    error = $state(""),
-    announce = $state(""),
+  let announce = $state(""),
     order = $state<HTMLElement>(),
     fieldset = $state<HTMLElement>();
 
-  onMount(async () => {
-    try {
-      choices = await api("/rules/choices", { project });
-    } catch (cause) {
-      error = (cause as Error).message;
-    }
-  });
-
+  const choices = $derived(offered.current);
   const found = (ref: string) => choices?.listed.find((item) => item.ref === ref);
   const describe = (ref: string) => {
     const listed = found(ref);
@@ -78,12 +74,15 @@
 <fieldset class="field wide rules" bind:this={fieldset}>
   <legend class="field-label">Rules to load</legend>
   <p class="field-hint">
-    {#if rules.length}A list replaces automatic selection: only these rules load, in this order, from any enabled
-      bundle.{:else}With no list, this project gets the rules marked project={name.trim() || "<name>"} plus the shared rules
-      (those that name no project). Choose rules to load exactly those instead, in the order you set.{/if}
+    {#if rules.length}Only these rules load, in this order.{:else}With none chosen, the project loads its own rules and
+      the shared ones.{/if}
   </p>
-  {#if error}<p class="notice notice-fail" role="alert">The rules could not be listed: {error}</p>{/if}
-  {#if choices}
+  {#if choices && offered.error}<ErrorBlock
+      title="The rules could not load"
+      error={offered.error}
+      retry={() => offered.refresh()}
+    />{/if}
+  {#if !choices}<Unread answer={offered} title="The rules could not load" label="Loading the rules…" rows={4} />{:else}
     {#if choices.available.length}
       {#each choices.available as rule (rule.ref)}
         <label class="check-label rule-choice"
@@ -93,17 +92,20 @@
             disabled={busy}
             onchange={(event) => toggle(rule.ref, event.currentTarget.checked)}
           />
-          <span class="mono">{rule.ref}</span>{#if rule.description}<span class="muted small">{rule.description}</span
-            >{/if}</label
+          <span
+            ><span class="mono wrap">{rule.ref}</span>{#if rule.description}{" "}<span class="muted small"
+                >{rule.description}</span
+              >{/if}</span
+          ></label
         >
       {/each}
-    {:else}<p class="muted">No enabled bundle has rules yet (files in a bundle's top-level rules/ folder).</p>{/if}
+    {:else}<p class="muted">No enabled bundle has rules yet.</p>{/if}
   {/if}
   {#if rules.length}
     <h3 class="rules-order" id="rules-order">Load order</h3>
     <ol class="plain rule-order" aria-labelledby="rules-order" bind:this={order}>
       {#each rules as ref, index}
-        {@const problem = found(ref)?.problem}
+        {const problem = $derived(found(ref)?.problem)}
         <li class="rule-item">
           <span class="rule-text"
             ><span class="mono wrap">{ref}</span>
@@ -141,11 +143,11 @@
     </ol>
   {/if}
   <p class="sr-only" role="status">{announce}</p>
-  {#if project && choices}
-    <p class="muted small">
-      {#if choices.applies.length}Loaded today (saved settings): <span class="mono wrap"
+  {#if project && choices?.available.length}
+    <p class="muted">
+      {#if choices.applies.length}Loads now: <span class="mono wrap"
           >{choices.applies.map((rule) => rule.ref).join(", ")}</span
-        >{:else}Loaded today (saved settings): no rules.{/if}
+        >{:else}Loads no rules now.{/if}
     </p>
   {/if}
 </fieldset>
@@ -153,7 +155,6 @@
 <style>
   .rule-choice {
     align-items: baseline;
-    column-gap: var(--space-3);
   }
   .rule-order {
     list-style: none;
@@ -186,6 +187,6 @@
   }
   .rules-order {
     margin: var(--space-3) 0 0;
-    font-size: var(--text-m);
+    font-size: var(--text-s);
   }
 </style>

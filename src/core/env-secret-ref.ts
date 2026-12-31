@@ -32,8 +32,8 @@ import { formatRefForMessage, type ResolvedWriteTarget, requireWriteTargetPath }
  * secrets come from the index (`akm index` refreshes them), so listing never reaches, or unlocks, the store.
  */
 function listSecretsInFolder(): Asset[] {
-  const prefix = `${stashDirFor("secret")}/`;
-  return listAssets({ type: "secret" }).filter(({ conceptId }) => conceptId.startsWith(prefix));
+  const folder = stashDirFor("secret");
+  return listAssets({ type: "secret", folder }).filter(({ conceptId }) => conceptId.startsWith(`${folder}/`));
 }
 
 /**

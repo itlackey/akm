@@ -15,6 +15,7 @@ import path from "node:path";
 import { isWalkedFile, walkedFiles, walkStashFlat } from "../../../src/core/adapter/directory/walker";
 import { saveConfig } from "../../../src/core/config/config";
 import { akmIndex } from "../../../src/indexer/indexer";
+import { assets } from "../../../src/workspace";
 import { runCliCapture } from "../../_helpers/cli";
 import { indexWrittenAssets } from "../../_helpers/index-written-files";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";
@@ -96,6 +97,16 @@ describe("isWalkedFile", () => {
     expect(walkedFiles(storage.stashDir, [])).toEqual([]);
   });
 
+  test("a file a listing is known to have reached is not asked of git, and every other exclusion still holds", () => {
+    const ignored = write("knowledge/ignored.md");
+    const hidden = write("knowledge/.hidden/x.md");
+    spawnSync("git", ["init", "-q"], { cwd: storage.stashDir });
+    fs.writeFileSync(path.join(storage.stashDir, ".gitignore"), "knowledge/ignored.md\n");
+    expect(isWalkedFile(storage.stashDir, ignored, {}, () => false)).toBe(false);
+    expect(isWalkedFile(storage.stashDir, ignored, {}, () => true)).toBe(true);
+    expect(isWalkedFile(storage.stashDir, hidden, {}, () => true)).toBe(false);
+  });
+
   test("walkedFiles still filters ignored files when git's answer is over 1 MB", () => {
     expect(spawnSync("git", ["init", "-q"], { cwd: storage.stashDir }).status).toBe(0);
     fs.writeFileSync(path.join(storage.stashDir, ".gitignore"), "*.mp4\n");
@@ -108,12 +119,39 @@ describe("isWalkedFile", () => {
     expect(walkedFiles(storage.stashDir, [...ignored, kept])).toEqual([kept]);
   });
 
+  test("a walk of one folder lists what the full walk lists there, with git and without it", () => {
+    for (const rel of [...walked, ...excluded, "rules/a.md", "rules/deep/b.md", "rules/ignored.md"]) write(rel);
+    fs.symlinkSync(path.join(storage.stashDir, "knowledge"), path.join(storage.stashDir, "linked"));
+    const listed = (folder?: string) => walkStashFlat(storage.stashDir, { folder }).map((file) => file.relPath);
+    const agrees = () => {
+      for (const folder of ["rules", "knowledge", "env", "linked", "gone"])
+        expect([folder, listed(folder)]).toEqual([folder, listed().filter((file) => file.startsWith(`${folder}/`))]);
+    };
+    agrees();
+    expect(listed("rules")).toContain("rules/ignored.md");
+    spawnSync("git", ["init", "-q"], { cwd: storage.stashDir });
+    fs.writeFileSync(path.join(storage.stashDir, ".gitignore"), "rules/ignored.md\nenv/\n");
+    agrees();
+    expect(listed("rules")).toEqual(["rules/a.md", "rules/deep/b.md"]);
+    expect(listed("env")).toEqual(["env/secret.env"]);
+  });
+
   test("a file outside the root is not walked", () => {
     expect(isWalkedFile(storage.stashDir, path.join(storage.root, "elsewhere.md"))).toBe(false);
   });
 });
 
 describe("show from files and write-through use it", () => {
+  test("the workspace shows a file git ignores while the index holds it, as search does, and no longer after akm index", async () => {
+    write("knowledge/ok.md");
+    spawnSync("git", ["init", "-q"], { cwd: storage.stashDir });
+    await akmIndex({ stashDir: storage.stashDir, full: true });
+    fs.writeFileSync(path.join(storage.stashDir, ".gitignore"), "knowledge/ok.md\n");
+    expect((await assets.show({ ref: "knowledge/ok" })).redacted).toBe(false);
+    await akmIndex({ stashDir: storage.stashDir, full: true });
+    await expect(assets.show({ ref: "knowledge/ok" })).rejects.toThrow("not found");
+  });
+
   test("show returns a walked file the index has no row for and refuses every excluded one", async () => {
     for (const rel of [...walked.slice(0, 2), ...excluded]) write(rel);
     spawnSync("git", ["init", "-q"], { cwd: storage.stashDir });

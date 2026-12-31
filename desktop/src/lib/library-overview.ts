@@ -10,6 +10,7 @@
  */
 
 import type { GetResult } from "./client";
+import { nameTitle, typeTitle } from "./format.ts";
 import { FAMILIES, familyOf } from "./graph-model.ts";
 
 type OverviewPayload = GetResult<"/graph">;
@@ -22,18 +23,28 @@ export const VIEWS: Array<{ id: View; label: string; question: string }> = [
 ];
 
 export const DAY = 86_400_000;
+
+/** Narrower than this, in pixels, a drawing has its panel under it and not beside it, so that it stays a drawing. */
+export const PANEL_BESIDE = 1060;
+/** The width of the panel beside a drawing, with the gap, and of the drawing's own border and padding, in pixels. */
+const PANEL = 284;
+const FRAME = 28;
+/** The room a drawing has in a page this wide, whether its panel is open or not. A phone lists the tags instead. */
+export const drawingRoom = (width: number) => (width < 640 ? 0 : width - FRAME - (width < PANEL_BESIDE ? 0 : PANEL));
+
 export type UseClass = NonNullable<OverviewPayload["nodes"]["useClass"][number]>;
 const USE_CLASSES = [
-  { id: "recent", token: "--use-4" },
-  { id: "earlier", token: "--use-2" },
+  { id: "recent", token: "--use-2" },
+  { id: "earlier", token: "--use-1" },
   { id: "new", token: "--use-0" },
   { id: "unread", token: "--warn" },
 ] as const;
 
-function useClasses(policy: OverviewPayload["usePolicy"]) {
+/** `windowDays` is how far back akm keeps reads, when it reported any. */
+function useClasses(policy: OverviewPayload["usePolicy"], windowDays: number | null) {
   const labels: Record<UseClass, string> = {
     recent: policy ? `Read in the last ${policy.recentDays} days` : "Read recently",
-    earlier: "Read earlier in the window, not since",
+    earlier: policy && windowDays ? `Last read ${policy.recentDays + 1} to ${windowDays} days ago` : "Read earlier",
     new: policy ? `Not read, edited in the last ${policy.oldDays} days` : "Not read, edited recently",
     unread: policy ? `Not read, last edited over ${policy.oldDays} days ago` : "Not read, last edited earlier",
   };
@@ -44,7 +55,7 @@ function useClasses(policy: OverviewPayload["usePolicy"]) {
 export type Problem = "outdated" | "negative" | "duplicate";
 export const PROBLEMS: Array<{ id: Problem; label: string; token: string }> = [
   { id: "outdated", label: "Superseded, contradicted or deprecated", token: "--map-highlight" },
-  { id: "negative", label: "More negative feedback than positive", token: "--fail" },
+  { id: "negative", label: "Marked Not right more often than Helpful", token: "--fail" },
   { id: "duplicate", label: "Nearly the same as another asset", token: "--warn" },
 ];
 const OUTDATED_BELIEFS = ["superseded", "contradicted", "deprecated"];
@@ -53,7 +64,10 @@ export const OUTDATED_LINKS = ["superseded_by", "contradicted_by"];
 export interface Overview {
   count: number;
   ref: string[];
-  path: (i: number) => string;
+  /** What each asset is called: the title it gives itself, else its name as words. */
+  title: string[];
+  /** What each asset is, and its bundle: "Knowledge in personal". */
+  kind: string[];
   types: string[];
   type: number[];
   family: Uint8Array;
@@ -96,7 +110,8 @@ export interface Overview {
   feedbackKnown: boolean;
   /** Whether akm stored the layout that holds near-duplicates; when not, `duplicates` is empty, not "none". */
   duplicatesKnown: boolean;
-  useSince: string | null;
+  /** How many days of use akm keeps, or null when it reported none. */
+  useDays: number | null;
   note: string;
 }
 
@@ -185,6 +200,12 @@ export function clusterPlace(o: Overview, dims: 2 | 3): Float32Array {
       for (const i of list) for (let d = 0; d < dims; d++) at[d]! += o.place[i * 3 + d]! / list.length;
       return { at, middle: [...at], r: spread * root(list.length) + step, list };
     });
+  // Without places of akm's (an index with no embeddings) every group is in one spot: they start round a spiral.
+  if (clusters.every((c) => far(c.at, clusters[0]!.at) === 0))
+    clusters.forEach((c, k) => {
+      const turn = k * 2.399963;
+      c.at = [Math.cos(turn), Math.sin(turn), dims === 2 ? 0 : Math.cos(k * 1.7)].map((d) => d * Math.sqrt(k));
+    });
   // Start the clusters where their groups are, spread out to about the room they need, then push apart any that touch.
   const extent = Math.max(1, ...clusters.map((c) => far(c.at, [0, 0, 0])));
   const room = root(clusters.reduce((sum, c) => sum + c.r ** dims, 0) / 0.6);
@@ -211,11 +232,13 @@ export function clusterPlace(o: Overview, dims: 2 | 3): Float32Array {
     if (!touching) break;
   }
   for (const c of clusters) {
-    const out = (i: number) =>
-      far([o.place[i * 3]!, o.place[i * 3 + 1]!, dims === 2 ? 0 : o.place[i * 3 + 2]!], c.middle);
-    [...c.list]
-      .sort((p, q) => out(p) - out(q) || p - q)
-      .forEach((i, k) => {
+    c.list
+      .map((i) => ({
+        i,
+        out: far([o.place[i * 3]!, o.place[i * 3 + 1]!, dims === 2 ? 0 : o.place[i * 3 + 2]!], c.middle),
+      }))
+      .sort((p, q) => p.out - q.out || p.i - q.i)
+      .forEach(({ i }, k) => {
         // Each next asset a little farther out, so the disc or the ball fills evenly: round the disc by the golden
         // angle; over the ball by two steps that never fall into step with each other.
         const r = spread * root(k + 0.5);
@@ -229,20 +252,18 @@ export function clusterPlace(o: Overview, dims: 2 | 3): Float32Array {
   }
   return place;
 }
-/** Each asset's place with its depth removed, three numbers per asset: the same points in one plane. */
-export function flatPlace(o: Overview): Float32Array {
-  const place = Float32Array.from(o.place);
-  for (let i = 0; i < o.count; i++) place[i * 3 + 2] = 0;
-  return place;
+
+const made = new WeakMap<OverviewPayload, Overview>();
+/** The overview of an answer, made once: a page that opens again on the answer it had does not make it again. */
+export function overviewOf(payload: OverviewPayload): Overview {
+  const o = made.get(payload) ?? buildOverview(payload);
+  made.set(payload, o);
+  return o;
 }
 
 export function buildOverview(payload: OverviewPayload, now = Date.now()): Overview {
   const n = payload.nodes.ref.length;
-  const path = (i: number) => {
-    const ref = payload.nodes.ref[i] ?? "";
-    return ref.includes("//") ? ref.slice(ref.indexOf("//") + 2) : ref;
-  };
-
+  const useDays = payload.use ? Math.round((now - Date.parse(payload.use.since)) / DAY) : null;
   const useKnown = payload.use !== null;
   const feedbackKnown = payload.feedback !== null;
   const use = Array.from({ length: n }, (_, i) => (useKnown ? (payload.nodes.useClass?.[i] ?? null) : null));
@@ -285,7 +306,10 @@ export function buildOverview(payload: OverviewPayload, now = Date.now()): Overv
   return {
     count: n,
     ref: payload.nodes.ref,
-    path,
+    title: payload.nodes.ref.map((ref, i) => payload.nodes.title?.[i] || nameTitle(ref)),
+    kind: payload.nodes.type.map(
+      (type, i) => `${typeTitle(payload.types[type] ?? "")} in ${payload.bundles[payload.nodes.bundle[i]!]}`,
+    ),
     types: payload.types,
     type: payload.nodes.type,
     family: Uint8Array.from(payload.nodes.type, (t) => familyOf(payload.types[t] ?? "")),
@@ -301,7 +325,7 @@ export function buildOverview(payload: OverviewPayload, now = Date.now()): Overv
     tagNames: payload.tags ?? [],
     tags: payload.nodes.tags ?? payload.nodes.ref.map(() => []),
     use,
-    useClasses: useClasses(payload.usePolicy),
+    useClasses: useClasses(payload.usePolicy, useDays),
     problems,
     outdatedWhy,
     links: payload.links.from.map((from, e) => ({
@@ -321,7 +345,7 @@ export function buildOverview(payload: OverviewPayload, now = Date.now()): Overv
     useKnown,
     feedbackKnown,
     duplicatesKnown: payload.duplicates != null,
-    useSince: payload.use?.since ?? null,
+    useDays,
     note: payload.note,
   };
 }
@@ -505,7 +529,7 @@ export interface Branch {
  * The library as a mind map: one branch per asset type that has assets, largest first, and under each the tags its
  * assets carry most, up to `leaves` across the whole map (shared by the square root of each type's size, at least one
  * and at most ten each). An asset with several drawn tags is under each of them, as tags are. `only` maps just those
- * assets (the ones a replay's events touched). `rank` orders the tags (by default, how many assets carry them); a tag
+ * assets (those a filter finds, or a replay's events touched). `rank` orders the tags (by default, how many assets carry them); a tag
  * it ranks at zero is not drawn.
  */
 export function mindMap(
@@ -521,11 +545,12 @@ export function mindMap(
     .filter((f) => f.members.length)
     .sort((x, y) => y.members.length - x.members.length);
   const weight = families.reduce((sum, f) => sum + Math.sqrt(f.members.length), 0);
+  const subject = o.tagNames.map(isSubject);
   return families.map(({ family, members }) => {
     const carriers = new Map<number, number[]>();
     for (const i of members)
       for (const t of o.tags[i] ?? [])
-        if (isSubject(o.tagNames[t] ?? "")) {
+        if (subject[t]) {
           if (!carriers.has(t)) carriers.set(t, []);
           carriers.get(t)!.push(i);
         }
@@ -572,11 +597,11 @@ export function groupsOf(o: Overview, scope: readonly number[]): Group[] {
   for (const i of scope) if (o.group[i]! >= 0) members[o.group[i]!]!.push(i);
   const everywhere = new Map<number, number>();
   for (const i of scope) for (const t of o.tags[i] ?? []) everywhere.set(t, (everywhere.get(t) ?? 0) + 1);
+  const subject = o.tagNames.map(isSubject);
   const found = members
     .map((list, id) => {
       const here = new Map<number, number>();
-      for (const i of list)
-        for (const t of o.tags[i] ?? []) if (isSubject(o.tagNames[t] ?? "")) here.set(t, (here.get(t) ?? 0) + 1);
+      for (const i of list) for (const t of o.tags[i] ?? []) if (subject[t]) here.set(t, (here.get(t) ?? 0) + 1);
       const named = [...here]
         .filter(([, n]) => n >= Math.max(2, list.length * 0.05))
         .map(([t, n]) => ({ t, score: n * Math.log(scope.length / everywhere.get(t)!) }))
@@ -592,11 +617,10 @@ export function groupsOf(o: Overview, scope: readonly number[]): Group[] {
   // Two tags each; a third where two groups would otherwise share a name.
   const twice = new Map<string, number>();
   for (const g of found)
-    if (g.named.length)
-      twice.set(g.named.slice(0, 2).join(" · "), (twice.get(g.named.slice(0, 2).join(" · ")) ?? 0) + 1);
+    if (g.named.length) twice.set(g.named.slice(0, 2).join(", "), (twice.get(g.named.slice(0, 2).join(", ")) ?? 0) + 1);
   return found.map(({ named, ...g }) => ({
     ...g,
-    label: named.length ? named.slice(0, twice.get(named.slice(0, 2).join(" · "))! > 1 ? 3 : 2).join(" · ") : g.label,
+    label: named.length ? named.slice(0, twice.get(named.slice(0, 2).join(", "))! > 1 ? 3 : 2).join(", ") : g.label,
   }));
 }
 

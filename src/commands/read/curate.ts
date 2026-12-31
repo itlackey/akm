@@ -40,7 +40,7 @@ import {
   getSearchHitAttribution,
   usageEventAttributionMetadata,
 } from "../../indexer/search/search-attribution";
-import { insertUsageEvent } from "../../indexer/usage/usage-events";
+import { insertUsageEvents } from "../../indexer/usage/usage-events";
 import { estimateTokenCount } from "../../llm/embedders/remote";
 import { truncateDescription } from "../../output/shapes/helpers";
 import type {
@@ -54,7 +54,7 @@ import type {
 import { appendEvent } from "../../storage/events";
 import { TELEMETRY_BUSY_TIMEOUT_MS, withIndexDb } from "../../storage/repositories/index-db";
 import { findEntryIdByRef, getEntryById } from "../../storage/repositories/index-entries-repository";
-import type { UsageEventSource } from "../../storage/repositories/usage-events-repository";
+import type { UsageEvent, UsageEventSource } from "../../storage/repositories/usage-events-repository";
 import { withStateDbTelemetry } from "../../storage/state-db";
 import {
   akmSearch,
@@ -172,7 +172,7 @@ function logCurateEvent(
   // curates every user prompt) must never reach state.db verbatim — see
   // `redactCredentialPatterns`. Redacted once here so every persistence call
   // below (events.metadata_json via appendEvent, usage_events.query via
-  // insertUsageEvent) gets the same scrubbed text.
+  // insertUsageEvents) gets the same scrubbed text.
   const query = redactCredentialPatterns(rawQuery);
   const itemRefs = result.items.map((item) => ("ref" in item ? item.ref : `registry:${item.id}`));
   appendEvent({
@@ -187,8 +187,8 @@ function logCurateEvent(
       const entryRef = durableItemRef.get(item);
       return entryRef ? [{ entryRef, item }] : [];
     });
-    withStateDbTelemetry((stateDb) => {
-      insertUsageEvent(stateDb, {
+    const events: UsageEvent[] = [
+      {
         event_type: "curate",
         query,
         metadata: JSON.stringify({
@@ -196,17 +196,16 @@ function logCurateEvent(
           itemRefs,
         }),
         source: eventSource,
-      });
-      for (const { entryRef, item } of perItem) {
-        insertUsageEvent(stateDb, {
-          event_type: "curate",
-          query,
-          entry_ref: entryRef,
-          metadata: usageEventAttributionMetadata(getSearchHitAttribution(item), entryRef, attributionProjection),
-          source: eventSource,
-        });
-      }
-    }, TELEMETRY_BUSY_TIMEOUT_MS);
+      },
+      ...perItem.map(({ entryRef, item }) => ({
+        event_type: "curate",
+        query,
+        entry_ref: entryRef,
+        metadata: usageEventAttributionMetadata(getSearchHitAttribution(item), entryRef, attributionProjection),
+        source: eventSource,
+      })),
+    ];
+    withStateDbTelemetry((stateDb) => insertUsageEvents(stateDb, events), TELEMETRY_BUSY_TIMEOUT_MS);
   } catch (err) {
     rethrowIfTestIsolationError(err);
   }

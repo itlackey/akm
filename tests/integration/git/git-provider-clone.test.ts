@@ -67,6 +67,18 @@ describe("cloneRepository: a failed clone", () => {
   });
 });
 
+describe("classifyCloneFailure: cause", () => {
+  test("a missing branch is not reported as a missing repository", () => {
+    const url = "https://github.com/owner/repo";
+    expect(classifyCloneFailure(url, "fatal: Remote branch nope not found in upstream origin", undefined)).toContain(
+      "the requested branch/tag does not exist on the remote",
+    );
+    expect(classifyCloneFailure(url, `fatal: repository '${url}/' not found`, undefined)).toContain(
+      "repository not found",
+    );
+  });
+});
+
 describe("classifyCloneFailure: credential redaction", () => {
   test("redacts embedded credentials in the reported clone URL", () => {
     const message = classifyCloneFailure(
@@ -75,7 +87,7 @@ describe("classifyCloneFailure: credential redaction", () => {
       undefined,
     );
 
-    expect(message).toContain("https://[REDACTED]@example.com/org/repo.git");
+    expect(message).toContain("https://example.com/org/repo.git");
     expect(message).not.toContain("super-secret");
     expect(message).not.toContain("token:");
   });
@@ -87,9 +99,18 @@ describe("classifyCloneFailure: credential redaction", () => {
       undefined,
     );
 
-    expect(message).toContain("https://[REDACTED]@example.com/org/repo.git");
+    expect(message).toContain("https://example.com/org/repo.git");
     expect(message).not.toContain("super-secret");
     expect(message).not.toContain("token:super-secret@");
+  });
+
+  test("masks a password that holds a character prose ends an address at", () => {
+    for (const password of ["p@s3cret", "t)s3cret"]) {
+      const url = `https://u:${password}@example.com/org/repo.git`;
+      const message = classifyCloneFailure(url, `fatal: unable to access '${url}': TLS handshake failed`, undefined);
+      expect(message).not.toContain("s3cret");
+      expect(message).toContain("TLS handshake failed");
+    }
   });
 });
 

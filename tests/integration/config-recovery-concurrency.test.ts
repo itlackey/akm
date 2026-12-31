@@ -5,7 +5,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { shouldBypassConfigStartup } from "../../src/cli";
+import { main, shouldBypassConfigStartup } from "../../src/cli";
+import { loadSubCommands } from "../../src/cli/command-traits";
 import { createParsedInvocation } from "../../src/core/invocation";
 import { getConfigPath } from "../../src/core/paths";
 import { assertSetupConfigPreflight, runSetupWithDefaults } from "../../src/setup/setup";
@@ -17,6 +18,9 @@ import {
   sandboxXdgConfigHome,
   sandboxXdgDataHome,
 } from "../_helpers/sandbox";
+
+// The commands these tests ask about are imported on demand.
+await loadSubCommands(main);
 
 let cleanup: Cleanup | undefined;
 

@@ -48,11 +48,15 @@ const LIBRARIES: Readonly<Record<string, string>> = {
 
 const BINDING = "onnxruntime_binding.node";
 
+let musl: boolean | undefined;
+
 /** This machine as `<platform>-<arch>`, Linux without glibc as `linux-musl-<arch>`. */
 function thisPlatform(): string {
-  const header = (process.report?.getReport() as { header?: { glibcVersionRuntime?: string } } | undefined)?.header;
-  const musl = process.platform === "linux" && !header?.glibcVersionRuntime;
-  return `${process.platform}${musl ? "-musl" : ""}-${process.arch}`;
+  if (process.platform !== "linux") return `${process.platform}-${process.arch}`;
+  // The process's own C library, asked for once: the report takes milliseconds.
+  musl ??= !(process.report?.getReport() as { header?: { glibcVersionRuntime?: string } } | undefined)?.header
+    ?.glibcVersionRuntime;
+  return `linux${musl ? "-musl" : ""}-${process.arch}`;
 }
 
 /** Whether akm offers local embeddings on this machine. */

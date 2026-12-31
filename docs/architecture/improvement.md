@@ -345,8 +345,16 @@ triage mode/caps, and the read-side index snapshot status. `plannedRefs` means
 the effective post-limit work set in both modes.
 
 The dry path stops at that projection boundary. It may read indexed assets,
-the filesystem, and an existing `state.db`, but opens state read-only and does
-not create it when absent. It does not acquire the improve lock or write the
+the filesystem, and an existing `state.db`, but does not create it when absent.
+It reads `state.db` and `index.db` in place, through connections that refuse
+writes and leave nothing beside the files (`openForReading` in
+`src/storage/managed-db.ts`). `state.db` is copied, once for the run, only when a
+writing open would change it first: a migration is pending, or it holds rows
+filed under the directory of a bundle that is configured by now. The change is
+made in the temporary copy, which goes when the run closes it. A database that
+cannot be read is an error, not an empty snapshot. One plan lists the library
+once; a plan for one ref does so for the memory pool and the lint counts, which
+cover the bundle whatever the scope. It does not acquire the improve lock or write the
 index, state, events, proposals, assets, cache, sync journal, or persisted run
 result, and it does not dispatch an LLM. Consolidation pool inspection and the extract `minNewSessions` gate use shared
 zero-LLM selectors, while live execution re-inspects mutable inputs immediately

@@ -10,6 +10,7 @@
 
 import { readUsableIndex } from "../../indexer/index-readiness";
 import { resolveSourceEntries, type SearchSource } from "../../indexer/search/search-source";
+import { holdsFile } from "../../storage/repositories/index-listing-repository";
 import { getStoreFindings } from "../../storage/repositories/index-meta-repository";
 import type {
   AssetChange,
@@ -60,6 +61,8 @@ export class AssetBundle {
   readonly adapterId: string;
   readonly #adapter: BundleAdapter;
   readonly #bundle: Bundle;
+  /** The files a read of this bundle found: its later reads and writes know a listing reaches them. */
+  readonly #found = new Set<string>();
 
   /** The adapter the source is configured with, else the one its root's probe finds. */
   constructor(source: BundleSource) {
@@ -67,13 +70,18 @@ export class AssetBundle {
     if (source.location !== undefined) this.location = source.location;
     this.adapterId = bundleAdapterId(source);
     this.#adapter = requireAdapter(source.name, this.adapterId, { location: source.location !== undefined });
-    this.#bundle = withCredential(bundleOf(source));
+    this.#bundle = { ...withCredential(bundleOf(source)), reached: (file) => this.#found.has(file) };
     this.root = this.#bundle.root;
   }
 
   /** The prefix of the freshness variant the index records for this adapter's rows: id and version. */
   get variantPrefix(): string {
     return `${this.#adapter.id}@${this.#adapter.version}+`;
+  }
+
+  /** The file its adapter reads for every asset in the same directory (`BundleAdapter.describesDirectory`). */
+  get describesDirectory(): string | undefined {
+    return this.#adapter.describesDirectory;
   }
 
   /** Whether this bundle's adapter writes assets of `type`: it holds them as its own, not as files it reads. */
@@ -113,11 +121,21 @@ export class AssetBundle {
   exists(): boolean {
     return this.#adapter.exists(this.#bundle);
   }
-  list(type?: string): BundleListing {
-    return this.#adapter.list(this.#bundle, type);
+  list(type?: string, folder?: string): BundleListing {
+    return this.#adapter.list(this.#bundle, type, folder);
   }
-  read(conceptId: string): BundleAsset | undefined {
-    return this.#adapter.read(this.#bundle, conceptId, this.#locator(conceptId));
+  /**
+   * The asset `conceptId` names. `asIndexed`: for a reader that shows what the index holds. A file the index has a row
+   * for was reached by the last listing, so git is not asked again, in a process of its own, whether it ignores it.
+   */
+  read(conceptId: string, asIndexed = false): BundleAsset | undefined {
+    const bundle = asIndexed ? { ...this.#bundle, reached: (file: string) => this.#indexes(file) } : this.#bundle;
+    const found = this.#adapter.read(bundle, conceptId, this.#locator(conceptId));
+    if (!asIndexed && found?.entry.file !== undefined) this.#found.add(found.entry.file);
+    return found;
+  }
+  #indexes(file: string): boolean {
+    return readUsableIndex((db) => holdsFile(db, this.name, file), false);
   }
   /** What the index recorded of a store's entry for its adapter to find it by; a directory's entries need none. */
   #locator(conceptId: string): unknown {

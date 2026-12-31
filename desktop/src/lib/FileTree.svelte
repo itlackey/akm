@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import { tick } from "svelte";
-  import { treeNodes } from "./library-files-model";
+  import { selectName, treeNodes } from "./library-files-model";
   import type { FileListing, TreeNode } from "./library-files-model";
   import type { FileTreeState } from "./file-tree-state.svelte";
   import Icon from "./Icon.svelte";
@@ -122,10 +122,6 @@
       await focus(target.key);
     }
   }
-  function enterRename(input: HTMLInputElement, node: TreeNode) {
-    input.focus();
-    input.setSelectionRange(0, node.name.includes(".") ? node.name.lastIndexOf(".") : node.name.length);
-  }
   function renameKey(event: KeyboardEvent, node: TreeNode) {
     if (event.key === "Enter") {
       event.preventDefault();
@@ -134,6 +130,7 @@
       event.preventDefault();
       event.stopPropagation();
       onCancelRename?.();
+      void focus(node.key);
     }
   }
 </script>
@@ -142,26 +139,28 @@
   {#each nodes as node (node.key)}
     {#if renaming && !node.root && renaming.bundle === node.bundle && renaming.path === node.path}
       <div class="tree-rename" style:padding-left={`${8 + (node.level - 1) * 14}px`}>
-        <Icon name={node.kind === "directory" ? "folder" : "file"} size={16} /><input
+        <Icon name={node.kind === "directory" ? "folder" : "file"} /><input
           aria-label={`New name for ${node.name}`}
           value={node.name}
-          use:enterRename={node}
+          {@attach selectName}
           onkeydown={(event) => renameKey(event, node)}
           onblur={() => onCancelRename?.()}
         />
       </div>
     {:else}
       <button
+        type="button"
         role="treeitem"
+        aria-label={node.unavailable ? `${node.name}, not available` : node.name}
         data-key={node.key}
-        class:drop-target={dropKey === node.key}
+        class={{ "drop-target": dropKey === node.key }}
         draggable={!foldersOnly && canDrag?.(node) ? "true" : undefined}
         aria-level={node.level}
         aria-posinset={node.position}
         aria-setsize={node.setSize}
         aria-selected={selectedKey === node.key}
         aria-expanded={node.kind === "directory" ? tree.expanded.has(node.key) : undefined}
-        aria-busy={tree.loading.has(node.key) || undefined}
+        aria-busy={tree.waiting.has(node.key) || undefined}
         aria-haspopup={onMenu ? "menu" : undefined}
         tabindex={focusKey === node.key ? 0 : -1}
         style:padding-left={`${8 + (node.level - 1) * 14}px`}
@@ -185,14 +184,12 @@
         <span class="twisty" data-expander aria-hidden="true"
           >{#if node.kind === "directory"}<Icon
               name={tree.expanded.has(node.key) ? "chevron-down" : "chevron-right"}
-              size={14}
             />{/if}</span
         >
-        <Icon name={node.kind === "directory" ? "folder" : "file"} size={16} />
-        <span class="node-name">{node.name}</span>{#if node.unavailable}<span
-            class="unavailable-dot"
-            aria-label="Unavailable"
-          ></span>{/if}
+        <Icon name={node.kind === "directory" ? "folder" : "file"} />
+        <span class="node-name"
+          ><span>{node.name.slice(0, -12)}</span><span class="end">{node.name.slice(-12)}</span></span
+        >{#if node.unavailable}<span class="unavailable-dot"></span>{/if}
       </button>
     {/if}
   {/each}
@@ -202,16 +199,15 @@
   [role="treeitem"] {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-2);
     width: 100%;
-    min-height: 34px;
-    padding: 5px var(--space-2);
+    min-height: var(--control-height-small);
+    padding: var(--space-1) var(--space-2);
     border: 0;
     background: none;
     color: var(--text);
     text-align: left;
-    font-size: var(--text-2xs);
-    font-weight: 400;
+    font-weight: normal;
     border-radius: var(--radius-xs);
   }
   [role="treeitem"]:hover {
@@ -219,35 +215,40 @@
   }
   [role="treeitem"][aria-selected="true"] {
     background: var(--accent-bg);
-    color: var(--accent);
   }
   [role="treeitem"].drop-target {
     outline: 2px dashed var(--accent);
     outline-offset: -2px;
   }
   [role="treeitem"]:focus-visible {
-    outline: var(--focus-ring-accent);
+    outline: var(--focus-ring);
     outline-offset: -2px;
   }
   .tree-rename {
     display: flex;
     align-items: center;
-    gap: 6px;
-    min-height: 34px;
+    gap: var(--space-2);
+    min-height: var(--control-height-small);
     padding: 2px var(--space-2);
   }
   .tree-rename input {
     flex: 1;
     min-width: 0;
-    font-size: var(--text-2xs);
     height: 30px;
   }
+  /* A name that is too long is cut in its middle: its end is what tells it from the next one. */
   .node-name {
+    display: flex;
     flex: 1;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: pre;
+    & > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    & > .end {
+      flex: none;
+    }
   }
   .twisty {
     display: inline-flex;
@@ -265,13 +266,10 @@
     background: var(--warn);
     flex: none;
   }
-  @media (max-width: 850px) {
-    [role="treeitem"] {
-      min-height: 44px;
-      font-size: var(--text-s);
-    }
+  @media (width < 48rem) {
+    [role="treeitem"],
     .tree-rename {
-      min-height: 44px;
+      min-height: var(--control-height);
     }
   }
 </style>

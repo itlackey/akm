@@ -6,8 +6,8 @@
 // The proposal diff on the proposal page: side by side or inline, built from diff.js's aligned rows.
 //
 // Like every page module this builds markup with `html` (so file text is escaped) and writes it with `mount`.
-// Every diff starts inline. Side-by-side is an explicit choice for that open diff;
-// controls are wired by addEventListener on the region this render created.
+// The layout is Diff.svelte's choice; the controls of the unchanged runs are wired by addEventListener on the region
+// this render created.
 
 import { buildDiff, newFileRows, splitLines } from "./diff.js";
 import { html, mount } from "./lib.js";
@@ -26,19 +26,34 @@ function unifiedLines(unified) {
 }
 
 function unifiedView(unified, note) {
-  return html`${note ? html`<p class="muted small">${note}</p>` : ""}<pre class="diff" tabindex="0">${unifiedLines(unified ?? "")}</pre>`;
+  return html`${note ? html`<p class="muted small">${note}</p>` : ""}<pre class="diff">${unifiedLines(unified ?? "")}</pre>`;
+}
+
+/** The lines of a file that leaves, from the unified text akm gives for one; null for any other diff. */
+export function leavingLines(unified) {
+  const [from = "", to = "", hunk = "", ...lines] = (unified ?? "").split("\n");
+  const leaves = from.startsWith("--- ") && to.startsWith("+++ /dev/null") && hunk.startsWith("@@ ");
+  return leaves && lines.every((line) => line.startsWith("-")) ? lines.map((line) => line.slice(1)) : null;
 }
 
 // ---- rows ------------------------------------------------------------------
 
-function code(cell) {
+function code({ cell, edit }) {
+  if (edit)
+    return edit.map(([text, kind]) =>
+      kind === "del"
+        ? html`<del><span class="sr-only">Removed: </span>${text}</del>`
+        : kind === "add"
+          ? html`<ins><span class="sr-only">Added: </span>${text}</ins>`
+          : text,
+    );
   return cell.marks
     ? cell.marks.map(([text, changed]) => (changed ? html`<mark class="w">${text}</mark>` : text))
     : cell.text;
 }
 
-const SIGN = { ctx: " ", del: "-", add: "+" };
-const SPOKEN = { ctx: "", del: "Removed: ", add: "Added: " };
+const SIGN = { ctx: " ", del: "-", add: "+", mod: "~" };
+const SPOKEN = { ctx: "", del: "Removed: ", add: "Added: ", mod: "Edited: " };
 
 /** The sign drawn for the eye, and the word said for a screen reader (a lone "+" or "-" is read as nothing or "dash"). */
 function sign(kind) {
@@ -69,7 +84,7 @@ function gapButton(item) {
 function sideRow(cell, kind, revealed = false) {
   if (!cell)
     return html`<div class="drow fill" aria-hidden="true"><span class="ln"></span><span class="sign"></span><span class="code"></span></div>`;
-  return html`<div class="drow ${kind}" ${revealed ? html`data-revealed tabindex="-1"` : ""}><span class="ln">${cell.n}</span>${sign(kind)}<span class="code">${code(cell)}</span></div>`;
+  return html`<div class="drow ${kind}" ${revealed ? html`data-revealed tabindex="-1"` : ""}><span class="ln">${cell.n}</span>${sign(kind)}<span class="code">${code({ cell })}</span></div>`;
 }
 
 function sidePane(title, list, side) {
@@ -83,21 +98,70 @@ function sidePane(title, list, side) {
     const kind = row.kind === "ctx" ? "ctx" : side === "left" ? "del" : "add";
     return sideRow(row[side], kind, item.revealed && side === "left");
   });
-  return html`<div class="sbs-pane"><div class="sbs-head">${title}</div><div class="dcol" tabindex="0" role="group" aria-label="${title} version, scrolls sideways"><div class="dcol-body">${rows}</div></div></div>`;
+  return html`<div class="sbs-pane" role="group" aria-label="${title}"><div class="sbs-head" aria-hidden="true">${title}</div>${rows}</div>`;
 }
 
-function sideBySide(parts, expanded, opened, labels) {
-  const list = items(parts, expanded, opened);
-  return html`<div class="sbs">${sidePane(labels.before, list, "left")}${sidePane(labels.after, list, "right")}</div>`;
+/** Two panes on one grid: a wrapped line makes its row as high in both, so the versions stay in step. */
+function sideBySide(list, labels) {
+  return html`<div class="sbs" style="--rows: ${list.length + 1}">${sidePane(labels.before, list, "left")}${sidePane(labels.after, list, "right")}</div>`;
 }
 
-/** Inline order: a changed block lists its removed lines, then its added lines. */
-function inlineList(list) {
+/** Below this share of text in common, an edited line reads better as the old line and then the new one. */
+const MIN_EDIT = 0.6;
+
+/** An edited line of prose as one line, `[text, "same" | "del" | "add"]` in reading order; null when too little is the same. */
+function edited({ left, right }) {
+  if (!left?.marks || !right?.marks) return null;
+  const from = left.marks.map((run) => [...run]);
+  const to = right.marks.map((run) => [...run]);
+  const out = [];
+  let same = 0;
+  while (from.length || to.length) {
+    const [a, b] = [from[0], to[0]];
+    if (a?.[1] || !b) out.push([from.shift()[0], "del"]);
+    else if (b[1] || !a) out.push([to.shift()[0], "add"]);
+    else {
+      let shared = 0;
+      while (shared < a[0].length && a[0][shared] === b[0][shared]) shared++;
+      if (!shared) {
+        // A space between two changed words is marked with them, and not always on both sides.
+        const side = /^\s/.test(a[0]) ? a : b;
+        out.push([side[0][0], side === a ? "del" : "add"]);
+        side[0] = side[0].slice(1);
+      } else {
+        out.push([a[0].slice(0, shared), "same"]);
+        same += shared;
+        a[0] = a[0].slice(shared);
+        b[0] = b[0].slice(shared);
+      }
+      if (!a[0]) from.shift();
+      if (!b[0]) to.shift();
+    }
+  }
+  return (2 * same) / (left.text.length + right.text.length) < MIN_EDIT ? null : out;
+}
+
+/** Inline order: a changed block lists its removed lines, then its added lines; in prose an edited line is one line. */
+function inlineList(list, prose = false) {
   const out = [];
   let pending = [];
   const flush = () => {
-    for (const row of pending) if (row.left) out.push({ kind: "del", old: row.left.n, now: null, cell: row.left });
-    for (const row of pending) if (row.right) out.push({ kind: "add", old: null, now: row.right.n, cell: row.right });
+    let apart = [];
+    const lines = () => {
+      for (const row of apart) if (row.left) out.push({ kind: "del", old: row.left.n, now: null, cell: row.left });
+      for (const row of apart) if (row.right) out.push({ kind: "add", old: null, now: row.right.n, cell: row.right });
+      apart = [];
+    };
+    for (const row of pending) {
+      const edit = prose ? edited(row) : null;
+      if (!edit) {
+        apart.push(row);
+        continue;
+      }
+      lines();
+      out.push({ kind: "mod", old: row.left.n, now: row.right.n, edit });
+    }
+    lines();
     pending = [];
   };
   for (const item of list) {
@@ -120,85 +184,79 @@ function inlineList(list) {
 }
 
 function inlineView(list) {
+  // A file that is new or leaves has one version, so it has one column of line numbers.
+  const compared = list.some((line) => line.gap !== undefined || (line.old !== null && line.now !== null));
+  const numbers = (line) =>
+    compared
+      ? html`<span class="ln">${line.old}</span><span class="ln">${line.now}</span>`
+      : html`<span class="ln">${line.now ?? line.old}</span>`;
   const rows = list.map((line) =>
     line.gap !== undefined
       ? html`<div class="drow gap">${gapButton(line)}</div>`
-      : html`<div class="drow ${line.kind}" ${line.revealed ? html`data-revealed tabindex="-1"` : ""}><span class="ln">${line.old}</span><span class="ln">${line.now}</span>${sign(line.kind)}<span class="code">${code(line.cell)}</span></div>`,
+      : html`<div class="drow ${line.kind}" ${line.revealed ? html`data-revealed tabindex="-1"` : ""}>${numbers(line)}${sign(line.kind)}<span class="code">${code(line)}</span></div>`,
   );
-  return html`<div class="dcol inline"><div class="dcol-body">${rows}</div></div>`;
+  return html`<div class="dcol inline">${rows}</div>`;
 }
 
 // ---- the section -----------------------------------------------------------
 
-function toolbar(mode, model) {
-  const button = (value, label) =>
-    html`<button type="button" data-diff-mode="${value}" aria-pressed="${mode === value ? "true" : "false"}">${label}</button>`;
-  return html`<div class="diff-bar"><div class="seg" role="group" aria-label="Diff layout">${button("inline", "Inline")}${button("side", "Side by side")}</div>
-    <span class="small muted num">${model.added} added, ${model.removed} removed</span></div>`;
-}
-
-function aligned(model, before, after, state, labels) {
-  if (model.same) {
-    return html`<p class="muted">No line differs between these versions${before === after ? "" : ", only line endings or the final newline"}.</p>`;
-  }
-  const body =
-    state.mode === "inline"
-      ? inlineView(inlineList(items(model.parts, state.expanded, state.opened)))
-      : sideBySide(model.parts, state.expanded, state.opened, labels);
-  return html`${toolbar(state.mode, model)}${body}`;
-}
-
 /**
- * The diff block for a proposal's `diff` from GET /api/proposals/:id: `{ markup, wire }`. `wire(root)` (absent when the block has no controls) attaches the
- * layout toggle and the unchanged-run controls once `markup` is mounted.
+ * The diff block for `{ before, after, unified, truncated, redacted }`: `markup`, the count of lines `added` and
+ * `removed`, and `wire(root)` for the unchanged runs, once `markup` is mounted in `root`. The counts are absent where the
+ * two versions could not be lined up; only a `compared` diff has two layouts. `expanded` holds the runs that are open. `prose`
+ * is text for reading: inline, an edited line is shown once, with its words struck out and put in.
+ *
+ * @returns {{ markup: any, compared: boolean, added?: number, removed?: number, wire?: (root: HTMLElement) => void }}
  */
-// Desktop presentation extension: unrelated assets may supply their own labels.
-export function diffSection(diff, labels = { before: "Current", after: "Proposed" }) {
-  if (diff.redacted) return { markup: unifiedView(diff.unified, ""), wire: null };
-  const hasSides = typeof diff.after === "string" && !diff.truncated;
-  if (!hasSides) {
-    const note = diff.truncated ? "This file is too large to line up here, so the plain diff is shown." : "";
-    return { markup: unifiedView(diff.unified, note), wire: null };
+export function diffSection(
+  diff,
+  labels = { before: "Current", after: "Suggested" },
+  layout = "inline",
+  expanded = new Set(),
+  prose = false,
+) {
+  const plain = (note) => ({ markup: unifiedView(diff.unified, note), compared: false });
+  const tooLarge = "This file is too large to line up here, so the plain diff is shown.";
+  if (diff.redacted) return plain("");
+  const leaving = diff.truncated ? null : leavingLines(diff.unified);
+  if (leaving && typeof diff.after !== "string") {
+    const list = leaving.map((text, at) => ({ kind: "del", old: at + 1, now: null, cell: { text } }));
+    return { markup: inlineView(list), compared: false, added: 0, removed: leaving.length };
   }
+  if (typeof diff.after !== "string" || diff.truncated) return plain(diff.truncated ? tooLarge : "");
   if (typeof diff.before !== "string") {
     // A new asset: the whole file, every line added.
-    const model = { parts: [{ type: "hunk", rows: newFileRows(diff.after) }] };
-    return {
-      markup: html`<p class="muted small num">${splitLines(diff.after).length} lines added</p>${inlineView(inlineList(items(model.parts, new Set())))}`,
-      wire: null,
-    };
+    const parts = [{ type: "hunk", rows: newFileRows(diff.after) }];
+    const added = splitLines(diff.after).length;
+    return { markup: inlineView(inlineList(items(parts, expanded))), compared: false, added, removed: 0 };
   }
   const model = buildDiff(diff.before, diff.after);
-  if (model === null) {
+  if (model === null) return plain(tooLarge);
+  if (model.same) {
     return {
-      markup: unifiedView(diff.unified, "This file is too large to line up here, so the plain diff is shown."),
-      wire: null,
+      markup: html`<p class="muted">No line differs between these versions${diff.before === diff.after ? "" : ", only line endings or the final newline"}.</p>`,
+      compared: false,
     };
   }
-  const state = { mode: "inline", expanded: new Set() };
-  const view = () => html`<div data-diffview>${aligned(model, diff.before, diff.after, state, labels)}</div>`;
+  const view = (opened) => {
+    const list = items(model.parts, expanded, opened);
+    return layout === "side" ? sideBySide(list, labels) : inlineView(inlineList(list, prose));
+  };
   return {
-    markup: view(),
+    markup: html`<div data-diffview>${view()}</div>`,
+    compared: true,
+    added: model.added,
+    removed: model.removed,
     wire(root) {
       const region = root.querySelector("[data-diffview]");
-      if (!region) return;
-      const draw = () => mount(region, aligned(model, diff.before, diff.after, state, labels));
       region.addEventListener("click", (event) => {
-        const modeButton = event.target.closest?.("[data-diff-mode]");
-        if (modeButton) {
-          state.mode = modeButton.dataset.diffMode === "inline" ? "inline" : "side";
-          draw();
-          region.querySelector(`[data-diff-mode="${state.mode}"]`)?.focus();
-          return;
-        }
         const gap = event.target.closest?.("[data-gap]");
-        if (gap) {
-          state.opened = Number(gap.dataset.gap);
-          state.expanded.add(state.opened);
-          draw();
-          // Focus the first line that was revealed, not the scroll region around it.
-          region.querySelector("[data-revealed]")?.focus();
-        }
+        if (!gap) return;
+        const opened = Number(gap.dataset.gap);
+        expanded.add(opened);
+        mount(region, view(opened));
+        // Focus the first line that was revealed, not the region around it.
+        region.querySelector("[data-revealed]")?.focus();
       });
     },
   };

@@ -3,11 +3,11 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import type { GetResult, PostResult } from "./client";
+import { plural } from "./format.ts";
 
 export type FileListing = GetResult<"/bundles/files">;
 export type FileEntry = FileListing["entries"][number];
 export type FileActions = FileEntry["actions"];
-export type FileAction = keyof FileActions;
 export type Verdict = FileListing["place"];
 
 export interface FileLocation {
@@ -16,15 +16,6 @@ export interface FileLocation {
   file?: string;
   ref?: string;
   open?: boolean;
-}
-export interface FilesViewState {
-  listings?: Map<string, FileListing>;
-  expanded?: Set<string>;
-  focused?: string;
-  showHidden?: boolean;
-  location?: string;
-  scroll?: number;
-  revision?: number;
 }
 export interface TreeNode extends Omit<FileEntry, "actions"> {
   /** A bundle's root is no entry of a listing, so akm gives it none. */
@@ -47,18 +38,34 @@ export function ancestorPaths(path: string): string[] {
   const parts = path.split("/").filter(Boolean);
   return ["", ...parts.map((_, i) => parts.slice(0, i + 1).join("/"))];
 }
-export function filesHref(location: FileLocation, readingFrom = ""): string {
+/** The address of a folder or a file. `readingFrom` and `reviewFrom` are the pages it leads back to. */
+export function filesHref(location: FileLocation, readingFrom = "", reviewFrom = ""): string {
   const query = new URLSearchParams({ bundle: location.bundle, path: location.path });
   if (location.file) query.set("file", location.file);
   if (location.ref) query.set("ref", location.ref);
   if (location.open || location.ref) query.set("open", "1");
   if (readingFrom) query.set("readingFrom", readingFrom);
+  if (reviewFrom) query.set("reviewFrom", reviewFrom);
   return `/library/files?${query}`;
 }
+/** A file that was made. */
+export interface Created {
+  bundle: string;
+  folder: string;
+  file: string;
+  ref: string | null;
+}
+/** A new file opens in the editor, and Back returns to its folder. */
+export const createdHref = ({ bundle, folder, file, ref }: Created, readingFrom = "") =>
+  `${filesHref({ bundle, path: folder, file, ref: ref ?? "", open: true }, readingFrom)}&view=edit`;
 export function parseFilesHref(href: string | null): URLSearchParams | null {
   return href && /^\/library\/files(?:\?|$)/.test(href) ? new URLSearchParams(href.split("?")[1] ?? "") : null;
 }
-export function treeNodes(bundles: string[], listings: Map<string, FileListing>, expanded: Set<string>): TreeNode[] {
+export function treeNodes(
+  bundles: string[],
+  listings: ReadonlyMap<string, FileListing>,
+  expanded: ReadonlySet<string>,
+): TreeNode[] {
   const result: TreeNode[] = [];
   function visit(node: TreeNode) {
     result.push(node);
@@ -95,46 +102,54 @@ export function treeNodes(bundles: string[], listings: Map<string, FileListing>,
   return result;
 }
 
-/** The folder `chosen` relative to `root` ("" for `root` itself), or null when it is outside `root`. */
-export function folderUnder(root: string, chosen: string): string | null {
-  const clean = (path: string) => path.replace(/[\\/]+$/, "").replaceAll("\\", "/");
-  const base = clean(root);
-  const target = clean(chosen);
-  if (target === base) return "";
-  return target.startsWith(`${base}/`) ? target.slice(base.length + 1) : null;
+/** Why a new file or folder cannot have this name, for beside the field; "" when it can. */
+export function nameProblem(name: string): string {
+  if (!name.trim()) return "Enter a name.";
+  const refused = name.match(/[/\\]/)?.[0];
+  return refused ? `A name cannot contain “${refused}”.` : "";
+}
+/** The field of a new name has the focus, with the name before its ending selected. */
+export function selectName(input: HTMLInputElement) {
+  input.focus();
+  input.setSelectionRange(0, input.value.includes(".") ? input.value.lastIndexOf(".") : input.value.length);
+}
+/** The new name of a file, with the ending it had when none is given: "notes" for "old.md" is "notes.md". */
+export function keepEnding(name: string, old: string): string {
+  const ending = /(?<=.)\.[a-z][a-z0-9]*$/i;
+  return ending.test(name) ? name : name + (old.match(ending)?.[0] ?? "");
 }
 
-/** What akm's verdict for a new file here names on the button: the type akm gives the folder, or a plain file. */
-export function newFileLabel(newFile: FileListing["newFile"] | undefined): string {
-  if (newFile?.through === "protected-editor") return newFile.type === "secret" ? "New secret" : "New environment file";
-  return newFile?.type ? `New ${newFile.type}` : "New file";
-}
+/** The types "Create asset" offers, in the order of the list: the ones a person writes. akm makes the others itself. */
+export const assetTypes: { type: string; label: string }[] = [
+  { type: "knowledge", label: "Knowledge" },
+  { type: "memory", label: "Memory" },
+  { type: "lesson", label: "Lesson" },
+  { type: "fact", label: "Fact" },
+  { type: "rule", label: "Rule" },
+  { type: "instruction", label: "Instruction" },
+  { type: "skill", label: "Skill" },
+  { type: "command", label: "Command" },
+  { type: "agent", label: "Agent" },
+  { type: "workflow", label: "Workflow" },
+  { type: "task", label: "Task" },
+  { type: "script", label: "Script" },
+  { type: "env", label: "Environment file" },
+  { type: "secret", label: "Secret" },
+];
 
-export function sizeText(bytes: number | undefined): string {
-  if (bytes === undefined) return "";
-  if (bytes < 1024) return `${bytes} B`;
-  const units = ["KiB", "MiB", "GiB"];
-  let value = bytes / 1024;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit++;
-  }
-  return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
-}
+/** What a commit of the bundle would take now, as akm lists it. */
+export type Uncommitted = GetResult<"/bundles/status">;
 
-/** A modified time that fits one line: month, day and time, with the year only when it is not this year's. */
-export function modifiedShort(iso: string | undefined, now = new Date()): string {
-  if (!iso) return "";
-  const when = new Date(iso);
-  if (Number.isNaN(when.valueOf())) return "";
-  return when.toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    ...(when.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
-    hour: "numeric",
-    minute: "2-digit",
-  });
+/** The message a commit starts with: "Add knowledge/note.md", "Delete 3 files", "Update 39 files". */
+export function commitMessage({
+  uncommitted,
+  uncommittedFiles,
+}: Pick<Uncommitted, "uncommitted" | "uncommittedFiles">) {
+  const kinds = new Set(uncommittedFiles.map((file) => file.change));
+  const verb = kinds.size > 1 ? "Update" : kinds.has("added") ? "Add" : kinds.has("deleted") ? "Delete" : "Update";
+  return uncommitted === 1
+    ? `${verb} ${uncommittedFiles[0].path}`
+    : `${verb} ${plural(uncommitted ?? uncommittedFiles.length, "file")}`;
 }
 
 /** Where a path goes when the folder `from` is renamed or moved to `to`; null when the path is not inside `from`. */
@@ -143,8 +158,10 @@ export function followMove(path: string, from: string, to: string): string | nul
   return path.startsWith(`${from}/`) ? to + path.slice(from.length) : null;
 }
 
-export function createSensitiveHref(kind: string, bundle: string, path: string): string {
-  return `/library/new-sensitive?${new URLSearchParams({ kind, bundle, returnTo: filesHref({ bundle, path }) })}`;
+export function createSensitiveHref(kind: string, bundle: string, path: string, name = ""): string {
+  const query = new URLSearchParams({ kind, bundle, returnTo: filesHref({ bundle, path }) });
+  if (name) query.set("name", name);
+  return `/library/new-sensitive?${query}`;
 }
 
 /** A file operation that asks first: a move or copy to a folder, a drop onto a folder, or a delete. */

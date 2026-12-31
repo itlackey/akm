@@ -72,6 +72,7 @@ describe("index.db that cannot serve", () => {
       expect(shown.durableRef).toBeNull();
       expect(shown.asset?.content).toContain("Deploy guide");
       expect((await assets.related({ ref: "knowledge/guide" })).available).toBe(false);
+      expect((await assets.links({ ref: "knowledge/guide" })).available).toBe(false);
       await expectAkmError(documents.readSource({ ref: "knowledge/guide" }), {
         kind: "usage",
         message: "no search index for this library yet",

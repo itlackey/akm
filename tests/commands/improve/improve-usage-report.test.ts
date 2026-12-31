@@ -13,13 +13,10 @@ import { describe, expect, test } from "bun:test";
 import type { LlmUsageCrossTabRow } from "../../../src/commands/health/types";
 import type { ImproveProcessName, ResolvedImprovePlan } from "../../../src/commands/improve/improve-strategies";
 import type { ImproveActionResult, ImproveEligibleRef } from "../../../src/commands/improve/improve-types";
-import {
-  buildImproveUsageReport,
-  deriveNoCallReason,
-  formatUsageReportTable,
-} from "../../../src/commands/improve/improve-usage-report";
+import { buildImproveUsageReport, deriveNoCallReason } from "../../../src/commands/improve/improve-usage-report";
 import { typeForStashDir } from "../../../src/core/asset/asset-placement";
 import { IMPROVE_PROCESS_NAMES } from "../../../src/core/config/engine-semantics";
+import { formatUsageReportTable } from "../../../src/output/text/improve-report";
 
 const ALL_PROCESS_NAMES: readonly ImproveProcessName[] = IMPROVE_PROCESS_NAMES;
 

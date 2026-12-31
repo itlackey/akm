@@ -7,11 +7,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { getDataDir } from "../../core/paths";
 import { type Database, openDatabase } from "../database";
-import { withManagedDb } from "../managed-db";
 import { applyStandardPragmas } from "../sqlite-pragmas";
 
 const RETENTION_MS = 30 * 86400_000;
-export function usagePath(): string {
+function usagePath(): string {
   return path.join(getDataDir(), "metrics.db");
 }
 // The CLI usage tables share metrics.db with 0.11's rollup tables and its
@@ -31,13 +30,12 @@ export function openUsage(filename: string = usagePath()): Database {
     CREATE TABLE IF NOT EXISTS cli_usage_invocations (id TEXT PRIMARY KEY, ts TEXT NOT NULL, aggregate_key TEXT NOT NULL, data TEXT NOT NULL, duration_ms INTEGER, exit_code INTEGER, category TEXT, asset_type TEXT, signal TEXT);
     CREATE INDEX IF NOT EXISTS cli_usage_invocations_ts ON cli_usage_invocations(ts);
     CREATE TABLE IF NOT EXISTS cli_usage_aggregates (key TEXT PRIMARY KEY, dimensions TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, completed INTEGER NOT NULL DEFAULT 0, failures INTEGER NOT NULL DEFAULT 0, cancelled INTEGER NOT NULL DEFAULT 0, duration_ms INTEGER NOT NULL DEFAULT 0, max_duration_ms INTEGER NOT NULL DEFAULT 0, outcomes TEXT NOT NULL DEFAULT '{}');`);
-    db.prepare("INSERT OR IGNORE INTO cli_usage_meta VALUES ('schema', ?)").run(String(USAGE_SCHEMA));
-    const schema = Number(
-      (db.prepare("SELECT value FROM cli_usage_meta WHERE key='schema'").get() as { value: string }).value,
-    );
-    if (schema > USAGE_SCHEMA) throw new Error("Newer usage schema");
-    db.prepare("INSERT OR IGNORE INTO cli_usage_meta VALUES ('instance', ?)").run(randomUUID());
-    db.prepare("INSERT OR IGNORE INTO cli_usage_meta VALUES ('collectionStart', ?)").run(new Date().toISOString());
+    // Written once, when the store is made. OR IGNORE: two commands may make it at the same time.
+    if (["schema", "instance", "collectionStart"].some((key) => readUsageMeta(db, key) === undefined))
+      db.prepare(
+        "INSERT OR IGNORE INTO cli_usage_meta VALUES ('schema', ?), ('instance', ?), ('collectionStart', ?)",
+      ).run(String(USAGE_SCHEMA), randomUUID(), new Date().toISOString());
+    if (Number(readUsageMeta(db, "schema")) > USAGE_SCHEMA) throw new Error("Newer usage schema");
     return db;
   } catch (error) {
     db.close();
@@ -49,9 +47,9 @@ function readUsageMeta(db: Database, key: string): string | undefined {
   return (db.prepare("SELECT value FROM cli_usage_meta WHERE key=?").get(key) as { value: string } | undefined)?.value;
 }
 
-/** Record the redacted invocation and its aggregate together. */
+/** Record the redacted invocation and its aggregate together, on the connection the invocation keeps until it ends. */
 export function recordUsageAttempt(
-  filename: string,
+  db: Database,
   describe: (instance: string) => {
     id: string;
     ts: string;
@@ -59,28 +57,21 @@ export function recordUsageAttempt(
     data: Record<string, unknown>;
   },
 ): { key: string; dimensions: Record<string, unknown>; data: Record<string, unknown> } {
-  return withManagedDb(
-    () => openUsage(filename),
-    (db) => {
-      const instance = (db.prepare("SELECT value FROM cli_usage_meta WHERE key='instance'").get() as { value: string })
-        .value;
-      const { id, ts, dimensions, data } = describe(instance);
-      const key = JSON.stringify(dimensions);
-      db.transaction(() => {
-        db.prepare("INSERT INTO cli_usage_invocations(id,ts,aggregate_key,data) VALUES (?,?,?,?)").run(
-          id,
-          ts,
-          key,
-          JSON.stringify(data),
-        );
-        incrementAttempts(db, key);
-        db.prepare("DELETE FROM cli_usage_invocations WHERE ts < ?").run(
-          new Date(Date.parse(ts) - RETENTION_MS).toISOString(),
-        );
-      })();
-      return { key, dimensions, data };
-    },
-  );
+  const { id, ts, dimensions, data } = describe(readUsageMeta(db, "instance") as string);
+  const key = JSON.stringify(dimensions);
+  db.transaction(() => {
+    db.prepare("INSERT INTO cli_usage_invocations(id,ts,aggregate_key,data) VALUES (?,?,?,?)").run(
+      id,
+      ts,
+      key,
+      JSON.stringify(data),
+    );
+    incrementAttempts(db, key);
+    db.prepare("DELETE FROM cli_usage_invocations WHERE ts < ?").run(
+      new Date(Date.parse(ts) - RETENTION_MS).toISOString(),
+    );
+  })();
+  return { key, dimensions, data };
 }
 
 function incrementAttempts(db: Database, key: string): void {
@@ -108,16 +99,13 @@ function applyUsageCheckpoint(db: Database, id: string, key: string, checkpoint:
 }
 
 /** Move the pending invocation and its aggregate count together. */
-export function checkpointUsage(filename: string, id: string, key: string, checkpoint: UsageCheckpoint): string {
-  return withManagedDb(
-    () => openUsage(filename),
-    (db) => db.transaction(() => applyUsageCheckpoint(db, id, key, checkpoint))(),
-  );
+export function checkpointUsage(db: Database, id: string, key: string, checkpoint: UsageCheckpoint): string {
+  return db.transaction(() => applyUsageCheckpoint(db, id, key, checkpoint))();
 }
 
 /** Retry the checkpoint and record the invocation's final outcome in one transaction. */
 export function completeUsage(
-  filename: string,
+  db: Database,
   row: {
     id: string;
     key: string;
@@ -132,28 +120,23 @@ export function completeUsage(
   },
   checkpoint: UsageCheckpoint | undefined,
 ): void {
-  withManagedDb(
-    () => openUsage(filename),
-    (db) => {
-      db.transaction(() => {
-        const key = checkpoint ? applyUsageCheckpoint(db, row.id, row.key, checkpoint) : row.key;
-        const updated = db
-          .prepare(
-            "UPDATE cli_usage_invocations SET duration_ms=?,exit_code=?,category=?,asset_type=?,signal=?,data=json_patch(data,?) WHERE id=? AND category IS NULL",
-          )
-          .run(row.duration, row.exitCode, row.category, row.assetType, row.signal, row.errorPatch, row.id);
-        if (!updated.changes) return;
-        const aggregate = db.prepare("SELECT outcomes FROM cli_usage_aggregates WHERE key=?").get(key) as {
-          outcomes: string;
-        };
-        const outcomes = JSON.parse(aggregate.outcomes) as Record<string, number>;
-        outcomes[row.outcome] = (outcomes[row.outcome] ?? 0) + 1;
-        db.prepare(
-          "UPDATE cli_usage_aggregates SET completed=completed+1, failures=failures+?,cancelled=cancelled+?,duration_ms=duration_ms+?,max_duration_ms=MAX(max_duration_ms,?),outcomes=? WHERE key=?",
-        ).run(row.failed, row.signal ? 1 : 0, row.duration, row.duration, JSON.stringify(outcomes), key);
-      })();
-    },
-  );
+  db.transaction(() => {
+    const key = checkpoint ? applyUsageCheckpoint(db, row.id, row.key, checkpoint) : row.key;
+    const updated = db
+      .prepare(
+        "UPDATE cli_usage_invocations SET duration_ms=?,exit_code=?,category=?,asset_type=?,signal=?,data=json_patch(data,?) WHERE id=? AND category IS NULL",
+      )
+      .run(row.duration, row.exitCode, row.category, row.assetType, row.signal, row.errorPatch, row.id);
+    if (!updated.changes) return;
+    const aggregate = db.prepare("SELECT outcomes FROM cli_usage_aggregates WHERE key=?").get(key) as {
+      outcomes: string;
+    };
+    const outcomes = JSON.parse(aggregate.outcomes) as Record<string, number>;
+    outcomes[row.outcome] = (outcomes[row.outcome] ?? 0) + 1;
+    db.prepare(
+      "UPDATE cli_usage_aggregates SET completed=completed+1, failures=failures+?,cancelled=cancelled+?,duration_ms=duration_ms+?,max_duration_ms=MAX(max_duration_ms,?),outcomes=? WHERE key=?",
+    ).run(row.failed, row.signal ? 1 : 0, row.duration, row.duration, JSON.stringify(outcomes), key);
+  })();
 }
 
 /**
@@ -296,6 +279,17 @@ const SET_LATER =
   "INSERT INTO cli_usage_meta(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE cli_usage_meta.value < excluded.value";
 
 /**
+ * The day collection started when `surface` has not tried its report on the UTC day `today` yet, else `undefined`: a
+ * read only, no write lock on the shared store. A store created today is not due.
+ */
+export function usageReportDue(db: Database, surface: ReportSurface, today: string): string | undefined {
+  const started = readUsageMeta(db, "collectionStart");
+  if (started === undefined || started.slice(0, 10) >= today) return undefined;
+  const last = readUsageMeta(db, `report.${surface}.last_day`);
+  return last !== undefined && last >= today ? undefined : started.slice(0, 10);
+}
+
+/**
  * Take today's attempt for `surface` (`report.<surface>.last_day`): true for exactly one caller per UTC day, across
  * concurrent processes (one atomic upsert). A store created today claims nothing, so a fresh install or sandbox
  * reports from its next UTC day. Returns the last day whose counts the server accepted (`report.<surface>.through`;
@@ -309,16 +303,12 @@ export function claimUsageReportDay(
   const db = openUsage();
   try {
     const meta = (key: string) => readUsageMeta(db, key);
-    const started = meta("collectionStart");
-    if (started === undefined || started.slice(0, 10) >= today) return undefined;
-    const key = `report.${surface}.last_day`;
-    const last = meta(key);
-    // Already tried today (every command after the first): a read only, no write lock on the shared store.
-    if (last !== undefined && last >= today) return undefined;
-    if (!db.prepare(SET_LATER).run(key, today).changes) return undefined;
+    const started = usageReportDue(db, surface, today);
+    if (started === undefined) return undefined;
+    if (!db.prepare(SET_LATER).run(`report.${surface}.last_day`, today).changes) return undefined;
     return {
       through: meta(`report.${surface}.through`),
-      started: started.slice(0, 10),
+      started,
       install: meta("instance") as string,
     };
   } finally {

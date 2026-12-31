@@ -5,205 +5,180 @@
 -->
 
 <script lang="ts">
-  import { onMount, tick } from "svelte";
-  import { api, apiPost, type GetResult, type ApiError, appHref } from "./client";
-  import { navigate } from "./navigation";
-  import LibraryAsset from "./LibraryAsset.svelte";
-  import ProjectAssets from "./ProjectAssets.svelte";
+  import { explain } from "./messages";
+  import { tick } from "svelte";
+  import type { Answer } from "./answers.svelte";
+  import { apiPost, type GetResult, type PostResult, appHref } from "./client";
+  import { navigate, stillHere } from "./navigation";
+  import Icon from "./Icon.svelte";
   import ProjectForm from "./ProjectForm.svelte";
   import ProjectList from "./ProjectList.svelte";
   import ProjectOverview from "./ProjectOverview.svelte";
-  import { documentTitle } from "./library-model";
-  import { projectRows, type ProjectRow, type projectChange } from "./projects-model";
-  import { refreshBundles, workspace } from "./state/workspace.svelte";
+  import Beside from "./ui/Beside.svelte";
+  import Empty from "./ui/Empty.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import { formSource } from "./ui/form-source.svelte";
+  import PageHeader from "./ui/PageHeader.svelte";
+  import Unread from "./ui/Unread.svelte";
+  import { projectRows, type Overview, type ProjectRow, type projectChange, type RuleChoices } from "./projects-model";
+  import { workspace } from "./state/workspace.svelte";
   import { showToast } from "./state/toasts.svelte";
+  import { focusAfterSave } from "./ui/focus";
 
-  let { name = "", sub = "", query }: { name?: string; sub?: string; query: URLSearchParams } = $props();
+  let {
+    name,
+    query,
+    config,
+    overview,
+    rules,
+  }: {
+    name: string;
+    query: URLSearchParams;
+    config: Answer<GetResult<"/config">>;
+    /** What the bundles of the open project hold. */
+    overview?: Answer<Overview>;
+    /** The rules the open form offers. */
+    rules?: Answer<RuleChoices>;
+  } = $props();
 
-  let config = $state<GetResult<"/config"> | null>(null);
-  let loadError = $state(""),
-    loading = $state(true),
-    busy = $state(false),
-    failure = $state(""),
+  let busy = $state(false),
+    failure = $derived.by((): unknown => (void name, null)),
     root = $state<HTMLElement>();
 
-  const rows = $derived(projectRows(config?.config.projects, config?.localProjects ?? []));
-  const row = $derived<ProjectRow | undefined>(rows.find((r) => r.name === name));
+  const known = $derived(config.current);
+  const ready = $derived(known !== undefined);
+  const rows = $derived(projectRows(known?.config.projects, known?.localProjects ?? []));
+  const named = (one: string) => rows.find((r) => r.name === one);
+  // A renamed project stays on screen while its address changes.
+  const row = $derived<ProjectRow | undefined>(named(name) ?? named(workspace.renamedProjects[name] ?? ""));
+  const source = formSource(() => row);
   const adding = $derived(!name && query.has("add"));
   const bundleInfo = $derived(workspace.bundles.map((b) => ({ name: b.name, writeBlocker: b.writeBlocker })));
-  const view = $derived(adding ? "add" : !name ? "list" : !row ? "missing" : sub || "overview");
+  const view = $derived(adding ? "add" : !name ? "list" : row ? "project" : "missing");
   const enc = encodeURIComponent;
-
-  async function load() {
-    loading = true;
-    loadError = "";
-    try {
-      config = await api("/config");
-    } catch (cause) {
-      loadError = (cause as Error).message;
-    } finally {
-      loading = false;
-    }
-  }
-  onMount(() => {
-    void load();
-    void refreshBundles(true).catch(() => {});
+  const all = { label: "Projects", href: appHref("/projects") };
+  const heading = $derived({
+    level: 2 as const,
+    title: adding ? "Add a project" : name,
+    crumbs: [all],
   });
-  // Moving between list, overview, assets and form puts keyboard focus on the new heading.
+
+  // An address of a project that was renamed in this session leads to its new name.
+  $effect(() => {
+    if (row && row.name !== name) void navigate(`/projects/${enc(row.name)}`, true);
+  });
+  // Moving between the list and a project puts keyboard focus on the new heading.
   $effect(() => {
     void view;
     void name;
-    if (!loading) void tick().then(() => root?.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true }));
+    if (ready)
+      void tick().then(() =>
+        root?.querySelector<HTMLElement>(view === "list" ? "h1" : "h2")?.focus({ preventScroll: true }),
+      );
   });
 
-  async function write(body: ReturnType<typeof projectChange> | { unset: string[] }) {
+  async function save(body: ReturnType<typeof projectChange>, saved: string) {
+    const old = row?.name;
+    const renamed = old && old !== saved;
+    const [creating, here, answer] = [adding, stillHere(), config];
+    let result: PostResult<"/config/projects">;
     busy = true;
-    failure = "";
+    failure = null;
     try {
-      const result = await apiPost("/config/projects", body);
-      await load();
-      return result.saved !== false ? "saved" : "unchanged";
+      result = await apiPost("/config/projects", body);
     } catch (cause) {
-      failure = (cause as ApiError).message;
-      return "failed";
+      if (here()) failure = cause;
+      else showToast({ kind: "error", title: `Project “${saved}” not saved`, detail: explain(cause).message });
+      return;
     } finally {
       busy = false;
     }
-  }
-  async function save(body: ReturnType<typeof projectChange>, saved: string): Promise<boolean> {
-    const old = row?.name;
-    const outcome = await write(body);
-    if (outcome === "failed") return false;
-    // Back to the old name's pages lands on the renamed project, not on "Project not found".
-    if (old && old !== saved) workspace.renamedProjects[old] = saved;
     showToast(
-      outcome === "unchanged"
-        ? { kind: "info", title: "No changes to save." }
+      result.saved === false
+        ? { kind: "info", title: "No changes to save" }
         : {
-            title: adding
-              ? `Added project “${saved}”`
-              : old && old !== saved
-                ? `Renamed project “${old}” to “${saved}”`
-                : `Saved project “${saved}”`,
+            title: creating
+              ? `Project “${saved}” added`
+              : renamed
+                ? `Project “${old}” renamed to “${saved}”`
+                : `Project “${saved}” saved`,
           },
     );
-    await navigate(`/projects/${enc(saved)}`, true);
-    return true;
+    // Its page, and Back to the old name's pages, open the renamed project.
+    if (renamed) workspace.renamedProjects[old] = saved;
+    answer.take(result.config);
+    if (!renamed) for (const about of [overview, rules]) void about?.refresh();
+    if (creating && here()) await navigate(`/projects/${enc(saved)}`, true);
+    await focusAfterSave(() => root?.querySelector<HTMLElement>("h2"));
   }
-  async function remove(): Promise<boolean> {
-    if (!row) return true;
+  /** Throws when akm refuses, so that the dialog that asked shows why. */
+  async function remove() {
+    if (!row) return;
     const removed = row.name;
-    if ((await write({ unset: [removed] })) === "failed") return false;
-    showToast({ title: `Removed project “${removed}”`, detail: "Its bundles and assets are unchanged." });
-    await navigate("/projects", true);
-    return true;
+    const [here, answer] = [stillHere(), config];
+    const result = await apiPost("/config/projects", { unset: [removed] });
+    if (here()) await navigate("/projects", true);
+    answer.take(result.config);
+    showToast({ title: `Project “${removed}” removed` });
   }
-  // A page of a project that was renamed in this session opens the new name instead.
-  $effect(() => {
-    const renamed = name && !loading && !row ? workspace.renamedProjects[name] : "";
-    if (renamed)
-      void navigate(
-        sub === "assets" || sub === "asset"
-          ? `/projects/${enc(renamed)}/${sub}${query.size ? `?${query}` : ""}`
-          : `/projects/${enc(renamed)}`,
-        true,
-      );
-  });
-  const returnTo = $derived(query.get("returnTo") || `/projects/${enc(name)}/assets`);
-  const assetRef = $derived(query.get("ref") ?? "");
-  // The way the reader was reached, so the crumbs are the same for every asset: the bundle only when the list was one.
-  const assetBundle = $derived(new URLSearchParams(returnTo.split("?")[1] ?? "").get("bundle") ?? "");
-  let assetTitle = $state("");
-  $effect(() => {
-    void assetRef;
-    assetTitle = "";
-  });
 </script>
 
-<div class="projects" bind:this={root}>
-  {#if loading && !config}<p role="status">Loading projects…</p>
-  {:else if loadError && !config}<div class="notice notice-fail" role="alert">
-      Projects could not load: {loadError} <button class="btn-secondary" onclick={load}>Retry</button>
-    </div>
+<div bind:this={root}>
+  <PageHeader title="Projects">
+    {#snippet actions()}{#if rows.length && !adding}<a class="btn" href={appHref("/projects?add")}
+          ><Icon name="plus" /> <span class="sr-only-phone">Add project</span></a
+        >{/if}{/snippet}
+  </PageHeader>
+  {#if known && config.error}<ErrorBlock
+      title="Projects could not load"
+      error={config.error}
+      retry={() => config.refresh()}
+    />{/if}
+  {#if !known}
+    <Unread answer={config} title="Projects could not load" label="Loading projects…" rows={4} />
   {:else if view === "list"}
-    <ProjectList projects={rows} warnings={config?.projectWarnings ?? []} configPath={config?.path ?? ""} />
-  {:else if view === "add"}
-    <nav class="crumbs" aria-label="Breadcrumb">
-      <a href={appHref("/projects")}>Projects</a> › <span aria-current="page">Add</span>
-    </nav>
-    <h1 tabindex="-1">Add a project</h1>
-    <ProjectForm
-      original={null}
-      bundles={bundleInfo}
-      existing={rows.map((r) => r.name)}
-      defaultTarget={workspace.defaultWriteTarget}
-      {busy}
-      {failure}
-      cancelHref="/projects"
-      save={(body, saved) => save(body, saved)}
-      remove={async () => true}
-    />
-  {:else if view === "missing"}
-    <div class="state">
-      <h1 tabindex="-1">Project not found</h1>
-      <p>No project named “{name}” is configured. It may have been renamed or removed.</p>
-      <a class="btn" href={appHref("/projects")}>View projects</a>
-    </div>
-  {:else if row && view === "edit"}
-    <nav class="crumbs" aria-label="Breadcrumb">
-      <a href={appHref("/projects")}>Projects</a> › <a href={appHref(`/projects/${enc(row.name)}`)}>{row.name}</a> ›
-      <span aria-current="page">Edit</span>
-    </nav>
-    <div class="head">
-      <h1 tabindex="-1">Edit {row.name}</h1>
-      <span class="badge">{row.inherited ? "Inherited" : "Local"}</span>
-    </div>
-    {#key row.name}<ProjectForm
-        original={row}
-        bundles={bundleInfo}
-        existing={rows.map((r) => r.name)}
-        defaultTarget={workspace.defaultWriteTarget}
-        {busy}
-        {failure}
-        cancelHref={`/projects/${enc(row.name)}`}
-        save={(body, saved) => save(body, saved)}
-        {remove}
-      />{/key}
-  {:else if row && view === "assets"}
-    {#key row.name + "|" + query}<ProjectAssets {row} {query} />{/key}
-  {:else if row && view === "asset"}
-    <nav class="crumbs" aria-label="Breadcrumb">
-      <a href={appHref("/projects")}>Projects</a> › <a href={appHref(`/projects/${enc(row.name)}`)}>{row.name}</a> ›
-      {#if assetBundle}<a href={appHref(returnTo)}>{assetBundle}</a>{:else}<a href={appHref(returnTo)}
-          >All read bundles</a
-        >{/if} ›
-      <span aria-current="page">{assetTitle || assetRef.split("/").pop()}</span>
-    </nav>
-    <p class="muted small">Reading in project {row.name}.</p>
-    {#key assetRef}<LibraryAsset
-        ref={assetRef}
-        query={new URLSearchParams()}
-        {returnTo}
-        bundles={workspace.bundles}
-        mode="search"
-        hideBack
-        onLoaded={(read) => (assetTitle = documentTitle(read.asset))}
-      />{/key}
-  {:else if row}
-    <ProjectOverview {row} bundles={workspace.bundles} />
+    <ProjectList projects={rows} warnings={known.projectWarnings ?? []} defaultTarget={workspace.defaultWriteTarget} />
+  {:else}
+    <Beside
+      label="Projects"
+      roomy
+      items={rows.map((r) => ({
+        href: appHref(`/projects/${enc(r.name)}`),
+        title: r.name,
+        note: r.entry.paths?.[0],
+        current: r === row,
+      }))}
+    >
+      {#if view === "add"}
+        <PageHeader {...heading} />
+        <ProjectForm
+          original={null}
+          bundles={bundleInfo}
+          existing={rows.map((r) => r.name)}
+          defaultTarget={workspace.defaultWriteTarget}
+          {rules}
+          {busy}
+          {failure}
+          {save}
+        />
+      {:else if view === "missing" && !config.error}
+        <PageHeader level={2} title="Project not found" crumbs={[all]} />
+        <Empty text={`There is no project named “${name}”. It may have been renamed or removed.`} />
+      {:else if row}
+        {#key row.name}<ProjectOverview {row} {overview} {remove}>
+            {#snippet form(about)}{#key source.value}{#if source.value}<ProjectForm
+                    original={source.value}
+                    bundles={bundleInfo}
+                    existing={rows.map((r) => r.name)}
+                    defaultTarget={workspace.defaultWriteTarget}
+                    {rules}
+                    {busy}
+                    {failure}
+                    {about}
+                    {save}
+                  />{/if}{/key}{/snippet}
+          </ProjectOverview>{/key}
+      {/if}
+    </Beside>
   {/if}
 </div>
-
-<style>
-  .projects {
-    max-width: 82rem;
-  }
-  .head {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-  }
-  h1 {
-    scroll-margin-top: calc(var(--top-inset) + 8px);
-  }
-</style>

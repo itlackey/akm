@@ -16,19 +16,42 @@ import { bundleAtDir } from "../../core/config/config-sources";
 import { rethrowIfTestIsolationError } from "../../core/errors";
 import { BUNDLE_ID_COLUMNS, isPathKey } from "../bundle-id-columns";
 import type { Database } from "../database";
+import { tableExists } from "../repositories/index-entry-schema";
 import { withImmediateTransaction } from "../sqlite-transaction";
 
 /** The distinct values of a bundle-id column that are roots, oldest first by rowid: when two roots of one bundle both hold the same ledger key, the last write wins. */
 function pathKeys(db: Database, table: string, column: string): string[] {
+  // A damaged state.db without the table has no rows to move; who reads the table reports it.
+  if (!tableExists(db, table)) return [];
   const values = db
     .prepare(`SELECT ${column} AS value FROM ${table} GROUP BY ${column} ORDER BY MAX(rowid) ASC`)
     .all() as Array<{ value: string }>;
   return values.map(({ value }) => value).filter(isPathKey);
 }
 
-/** Whether any state row still holds a root where a bundle id belongs. */
-export function hasPathValuedRows(db: Database): boolean {
-  return BUNDLE_ID_COLUMNS.some(({ table, column }) => pathKeys(db, table, column).length > 0);
+interface PathBundleMove {
+  table: string;
+  column: string;
+  root: string;
+  id: string;
+}
+
+/** The root-valued `bundle_id`s whose directory a configured bundle is at, with that bundle's id; none when the config cannot be read. */
+export function pathBundleMoves(db: Database): PathBundleMove[] {
+  const rooted = BUNDLE_ID_COLUMNS.flatMap(({ table, column }) =>
+    pathKeys(db, table, column).map((root) => ({ table, column, root })),
+  );
+  if (rooted.length === 0) return [];
+  try {
+    const config = loadConfig({ warn: false });
+    return rooted.flatMap((key) => {
+      const id = bundleAtDir(config, key.root);
+      return id === undefined ? [] : [{ ...key, id }];
+    });
+  } catch (error) {
+    rethrowIfTestIsolationError(error);
+    return [];
+  }
 }
 
 /**
@@ -37,20 +60,7 @@ export function hasPathValuedRows(db: Database): boolean {
  * configured by then); so do all rows when the config cannot be read. Writes nothing when no root matches.
  */
 export function convertPathBundleIds(db: Database): void {
-  if (!hasPathValuedRows(db)) return;
-  const moves: Array<{ table: string; column: string; root: string; id: string }> = [];
-  try {
-    const config = loadConfig({ warn: false });
-    for (const { table, column } of BUNDLE_ID_COLUMNS) {
-      for (const root of pathKeys(db, table, column)) {
-        const id = bundleAtDir(config, root);
-        if (id !== undefined) moves.push({ table, column, root, id });
-      }
-    }
-  } catch (error) {
-    rethrowIfTestIsolationError(error);
-    return;
-  }
+  const moves = pathBundleMoves(db);
   if (moves.length === 0) return;
   withImmediateTransaction(db, () => {
     for (const { table, column, root, id } of moves) {

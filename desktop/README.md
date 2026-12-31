@@ -7,8 +7,8 @@ operation. This app does not implement another asset store or proposal engine.
 
 Linux development build. The task-first v1 includes:
 website-like search and reading, a bundle-folder workspace for curation, a focused
-proposal review desk, and separate technical views for health and metrics.
-The Attention desk Home page provides a compact starting point for those workflows.
+desk for reviewing suggested changes, and separate technical views for health and metrics.
+Home says what waits for you first.
 The compact top bar and established AKM palette remain. This does not claim
 that the larger asset-manager design is complete.
 Desktop's version is the version of the AKM it embeds (one version, one release); the commit ID is shown separately.
@@ -23,19 +23,20 @@ run the installer. Alternatively launch `akm-desktop` from an unpacked applicati
 required at runtime.
 
 It uses your normal local AKM configuration and bundles. Existing `AKM_*`
-configuration overrides work as they do in the CLI. The hostname and bundled
-AKM version appear in the header. Nothing is copied from another machine.
+configuration overrides work as they do in the CLI. The computer's name is in the
+top bar and the version is at the foot of every page and in Settings → Software. Nothing is copied from another machine.
+Until there is a library, the app opens on Setup, and the sections that need a library lead there; Settings stays open.
 
-- **Home:** the default starting page, with failing checks and recorded run failures
-  first, links to their details, common actions, weekly task outcomes, and the
-  pending proposal count. The snapshot refreshes when you return. **Check health**
-  refreshes local diagnostics; explicit network probes remain in Activity → Health.
-  Missing measurements are marked unavailable, not healthy or zero. The run bar
-  uses exact seven-day task totals; it does not invent a daily series or treat
-  unfinished/unknown outcomes as failures. Existing deep links keep their destination.
+- **Home:** the default starting page: the suggested changes that wait for you, each a link to its review, then
+  what needs attention, each with the one place to go for it: the same list as Activity → Health has. The runs that
+  failed in the last seven days are one item, whatever ran. With nothing to say it is one sentence. The page refreshes
+  when you return. akm's health checks run by themselves in the background: those of this computer when their result is
+  ten minutes old or you changed something, and those that ask your connections and look for new versions over the
+  network at most once an hour, or with **Check again**.
+  A figure or a list that could not be read is named as missing, never shown as zero or as all well.
 - **Library:** search and read like a website, or switch to Files to browse real
-  bundle folders with a keyboard-operable tree and breadcrumbs. Edit supported
-  Markdown with formatting buttons and preview, or other text as source.
+  bundle folders with a keyboard-operable tree and breadcrumbs. Edit
+  Markdown as it reads, or with its marks showing, and other text as source.
   Follow recorded connections, compare stored cosine similarity, organise files
   and folders in the tree like a file manager (rename, move, copy, delete, new
   folder; a move is a rename on disk and the asset keeps its history), copy whole
@@ -44,21 +45,28 @@ AKM version appear in the header. Nothing is copied from another machine.
   Environment files and secrets open masked; use **Show / Hide** to read them.
   Create, edit and delete them directly; values and edits stay in memory only,
   never in retained drafts. Leaving unsaved edits asks before discarding them.
-- **Review:** inspect proposed changes and evidence; accept, reject, reopen,
-  or revert when AKM supports it. Batch decisions retain individual outcomes.
-- **Activity:** separate Health, Runs, Usage & retrieval, Improve impact and
-  Source history views. Charts retain their data tables, periods and drilldowns;
-  observations are not quality or causality scores. Runs has an outcome bar per kind of run, a view of each improve, task and workflow run, and a timeline of recorded
-  runs and each workflow run's trace, Replay plays a period's activity over the
-  library map, Library has a map of every asset and link, and an asset's Related
-  tab a map of its own links: see [visualizations](docs/visualizations.md).
+- **Review:** read a suggested change, a new asset as the document it will be and a changed one as its differences,
+  then accept or reject it; the next one opens by itself. The message that follows offers Revert after replacing an asset and Undo after rejecting. A change whose
+  asset was changed since is out of date: it can be rejected, or the asset edited. Recent decisions shows who
+  decided and what each change did, and can revert or reopen it. Batch decisions keep each outcome.
+- **Activity:** Health lists what needs attention, each with its next step, and
+  every other check by how it is. Runs is one list of every task, workflow and
+  improve run, and each opens on its own page: what failed in words, its output,
+  timeline and model use. Insights says whether searches find something and
+  whether accepted changes were kept. Replay plays a period's activity over the
+  library map, and Source history lists the commits of a bundle. Library has a
+  map of every asset and link, and an asset's Related tab a map of its own
+  links: see [visualizations](docs/visualizations.md).
 - **Settings:** full bundle management and grouped, validated settings with
   scoped saves. Changing one settings group does not discard another's edits.
-  Rename a bundle through **Manage → Rename bundle** without moving its folder.
-  **Configuration → Embeddings** sets the embedding model for semantic search: the built-in embedder (where akm
+  Each bundle has a page of its own that says what it holds, with **Edit** (its name and two settings) and, under
+  **More**, Update and Remove. A rename does not move its folder.
+  **Configuration → Semantic search** turns it on or off and sets its embedding model: the built-in embedder (where akm
   offers it), a model served by the default connection, or a remote endpoint with its model and key, saved as `akm setup` saves them. A
   `$VAR` key is written as the block's `apiKey`; a typed key goes to `credentials.json` for that endpoint and is never
-  shown again. Changing the model makes the next `akm index` embed each entry again.
+  shown again. Changing the model makes the next `akm index` embed each entry again; **Refresh the index**, there and on
+  Bundles, runs it. **Configuration → Background learning** is where the connection of improve runs is chosen. When the
+  one it names was removed, Home, Health and Set up akm say so and lead there.
   **Software** manages the host CLI and harness plugins.
 
 Writes use AKM's normal policy: a Git-backed bundle may commit and push changes.
@@ -66,7 +74,8 @@ Read the confirmation and operation receipt. Copy preserves the original and
 refuses an existing destination. Removing a registration is an explicit AKM
 operation, not a generic file deletion tool.
 
-Document edits detect concurrent source changes and keep your draft for manual review.
+Document edits detect concurrent source changes and keep your draft: **Compare and save**
+shows the file as it is now against your draft before anything is written over it.
 Unsaved drafts survive section changes and reloads in the same window, but are
 not durable backups: save before closing the application.
 Leaving an edited document asks whether to stay or leave and keep the draft;
@@ -74,10 +83,10 @@ moving focus or expanding the folder tree does not interrupt editing.
 
 Library shows whether a draft is unsaved or restored, and offers an explicit
 discard action that never changes the saved asset. Review's single-key shortcuts
-are off by default; enable them under Keyboard shortcuts for the current window.
+are off by default; **Shortcuts** lists them and turns them on for the current window.
 They work only while focus is inside Review, not while typing.
 
-Appearance (System / Light / Dark) is saved separately from AKM settings in
+Appearance (System, Light, Dark; the icon in the top bar) is saved separately from AKM settings in
 `$XDG_CONFIG_HOME/akm-desktop/preferences.json` (normally
 `~/.config/akm-desktop/preferences.json`). Other workspace state is session-local.
 
@@ -250,12 +259,16 @@ docker run -p 4444:4444 -e AKM_WEB_SECRET my-image akm-web --host 0.0.0.0 --port
 ##### Sessions
 
 The login form posts the secret in the request body and receives a session: a random identifier in an `HttpOnly`,
-host-only cookie. The secret is never in a cookie. Sessions are kept in memory, in a bounded table, and end after 8
-hours without use, on logout (the "Log out" button in the page's top bar, which calls `POST /api/session/logout`), or when the server
-restarts. "Log out" is shown only to a person with a session cookie, not in AKM Desktop or behind a proxy that sends the
+host-only cookie. The secret is never in a cookie. The page that was asked for opens after the login.
+
+Sessions are kept in memory, in a bounded table, and end after 8 hours without use, on logout (the "Log out" button in the page's
+top bar, which calls `POST /api/session/logout`), or when the server restarts. "Log out" is shown only to a person with a session cookie, not in AKM Desktop or behind a proxy that sends the
 header. Logout ends your own session only; there is no way to end someone else's short of a restart. The lifetimes are
 constants, not settings: 8 hours without use for a session, 60 seconds and one use for a login link. The cookie name carries the port, so two instances on one host do not share
 sessions.
+
+The login form stands at every address and comes back to it. When a session ends while the UI is open, the next request
+opens the form; with something not saved the UI says "You were logged out" first, and whether the draft is kept.
 
 ##### Checks that are always on
 
@@ -475,8 +488,18 @@ can be viewed with plain file operations, and edited in a bundle AKM writes to
 (the edit refuses a file that changed since it was opened, and a link out of the
 bundle); `env/` and `secrets/`
 have their own masked view. Saving asks AKM to refresh the index for that file.
-The editor preserves Markdown source/frontmatter; its preview supports a safe
-Markdown subset, not an HTML editor or arbitrary embedded content.
+Markdown is edited in [aragonite](https://github.com/voithos-labs/aragonite).
+**Write** draws the document as you type: headings, lists, tables, highlighted
+code, Mermaid diagrams, alerts, footnotes and `<details>`. Type `/` for blocks,
+select text to format it, drag a block by its handle, and press Ctrl/⌘+F to find
+and replace. Tab goes on to the next block or control; in a list and in code it
+indents, and Escape, then Tab, leaves the text. **Markdown** is the whole
+file as text, its properties included. An edit
+changes only the lines it touches; the rest of the file, the frontmatter included,
+stays as written. Images are not loaded: their alt text is shown. **Edit**
+opens the document where you read it, and saving or closing shows it again. The
+reading page supports a safe Markdown subset, so diagrams, footnotes and
+`<details>` show there as source.
 
 Local source history depends on the bundle's Git history. Existing native
 authentication, model configuration, hooks and task execution remain AKM/CLI
@@ -484,79 +507,118 @@ responsibilities.
 
 ## Related assets and file management
 
-Open **Related assets** while reading a file. **Connections** follows AKM's
-recorded asset links in both directions; it is not the retired LLM entity graph.
-**Similar content** compares existing, compatible stored embeddings across all
-enabled bundles or just the current one. Browsing makes no model request.
-Scores describe indexed content, not a verdict that something is a duplicate.
-Compare opens the existing inline comparison.
+### Searching
+
+A result shows the asset's title, its description, and its type, bundle and folder.
+The list shows 50 at a time and says how many match; **Show more** adds the next 50,
+up to the 200 AKM returns for one search. **Filters** has bundle, type and status, and
+under **More filters** who made the asset. A search opened from a project
+(`/library/search?project=<name>`) covers only what that project uses, says so, and
+has a link to search the whole library. **Searches with no results**
+(`/library/search?tab=misses`) lists the searches of the last 30 days that found
+nothing, each with **Create asset**. **Compare assets** asks for two results and shows
+their differences. **Create asset** stands at the end of the results of a search, and
+starts from its words. The words, filters, length of the list and the chosen assets are in
+the address, so a link or the Back button returns to the same list.
+
+### An asset's page
+
+The header has the title, the description, the type and bundle, the date and tags of the
+frontmatter, **Edit**, and a **More** menu. Above it stands the way back: the page the asset
+was opened from, by its name (**Review**, **Map**, **Replay**, **Runs**), or the **Search
+results**. Archiving the asset goes there too. The address holds that page as `returnTo`,
+which is ignored unless it is a page of this application. Under the header, each view has
+its own address:
+
+- **Read** shows the text with its outline. A relative link whose file is gone is shown as a broken link. Properties that the header does not show are
+  folded above it. Below it, **Was this useful?** records feedback; **Correct a mistake**
+  replaces one piece of text at once and offers Undo.
+- **Related** lists the links in both directions, as a list or a map: the ones an asset
+  declares, and the `[[links]]` and relative Markdown links in its text (`assets.links`). It is
+  not the retired LLM entity graph. **Find similar** compares existing, compatible stored
+  embeddings across all enabled bundles or just the current one, without a model request.
+  The percentage describes indexed content, not a verdict that something is a duplicate.
+- **History** lists the Git versions of the file. A bundle that is not in Git keeps none.
+- **Source** is the whole file.
+- **Details** has the ID, the file's place, use in the last 90 days, feedback and
+  suggested changes.
 
 ### Organising files
 
 In **Files**, every file and folder has the same menu: right-click it, press the
 menu key (or Shift+F10) on it in the tree, or use the **Actions for …** button on
-its row. It offers New file and New folder (on a folder), Rename, Move to…, Copy
-to…, Retire, Delete and, in the desktop app, Reveal in file manager. A control is
+its row. It offers Create asset and New folder (on a folder), Rename, Move to…, Copy
+to…, Archive, Delete and, in the desktop app, Show in the file manager. A control is
 offered when AKM says the action is allowed for that file, and shown disabled with
-AKM's sentence when it is not (a read-only bundle, a bundle of another adapter, a
+AKM's reason when it is not (a read-only bundle, a bundle of another adapter, a
 protected file, `.git/`, a skill's `SKILL.md`), so no control fails after the click.
 
-- **Rename** is inline (F2 in the tree). **Move to…** and **Copy to…** open a
+- **Rename** is inline (F2 in the tree). A name typed without an ending keeps the old one. **Move to…** and **Copy to…** open a
   folder picker that is the same tree; dragging a file or folder onto a folder is
   the same move, and asks once, naming both. A move or rename is a plain rename on
   disk followed by AKM's index (`bundles.index`), which pairs the file with the
   asset it was: its usage, feedback and proposal history go with it, and the open
   page follows the file to its new place. A copy is a new file.
-- Links in other assets that still name the old place are reported by AKM; a
+- Links in other assets that still name the old place, by its ID or by a relative path, are reported by AKM; a
   notice counts them and **Update N links** rewrites exactly those, after you
   choose it. A read-only bundle is counted and not written, with AKM's reason.
-- **New** names what AKM says the folder holds (New lesson, New workflow, New
-  file) and makes it in this folder of this bundle, started with the text its type
-  starts with, then opens the editor. New folder makes a folder. **Write this up**
-  (a search that found nothing) is the same create, for knowledge, in AKM's write
-  target.
+- **Create asset** asks for a name, a type and a bundle, makes the file with the text
+  its type starts with, and opens the editor. The name is the file's name and its title, as typed; from a
+  search the title is the search's words. A skill gets a folder of its own with its `SKILL.md`. The open folder chooses the type AKM
+  says it holds and its bundle, and the file goes into that folder; with another type
+  or bundle it goes where AKM keeps that type. An environment file or a secret goes on
+  in the protected editor. New folder makes a folder.
 - **Copy to…** is one operation, from the tree and from an asset's More menu: AKM's
   `assets.copyEntry` copies a file or folder to the folder you choose, staged, indexed
   and committed by the bundle's policy, and records an asset's origin in `sources`.
 - **Delete** removes an empty folder or a file that is no asset after one
-  confirmation. An asset is retired, as below.
-- The list shows each entry's size and modified time. Git bundles show how many
-  files a commit would take (`akm sync`) above the files, with a **Commit** button;
-  nothing commits by itself.
+  confirmation. An asset is archived, as below.
+- The list shows each entry's size and modified time. A Git bundle with uncommitted
+  files has a **Commit** button that counts them. It opens every file the commit would
+  take (`akm sync`), whether each was added, modified or deleted, and a message to edit,
+  and says when the commit is also pushed. Environment files and secrets come first, and a
+  line names them. An asset opened from a search has the same button, and so has the
+  message that a document was saved. Nothing commits by itself. When nothing is left to
+  commit and commits wait for `origin`, the button is **Push 1 commit**; the list of
+  bundles in Settings counts them too. A push that failed says why, with **Try again** and
+  Git's own text. When `origin` has newer commits, Try again merges
+  them first. Nothing is ever force-pushed.
 
-Reading and editing show a file's **Properties**: the frontmatter under the title
-for every kind, and in the editor as fields for the keys AKM knows for the type,
-a row for every other key, add and remove, with a **Text** switch for the whole
-file. Changes are applied by AKM (`documents.applyFrontmatter`), so unknown keys,
-quoting and the body stay as written. A script reads as code, a task as YAML, and
-**Source** is the whole file. Save asks AKM to check the text first: findings are
-listed beside the editor with their lines; text AKM could not read as the asset
-stops the save, with **Save anyway**, and the file is then shown as not indexed
+Reading and editing show a file's **Properties**: in the header and folded under it
+for every kind, and in the editor as one line above the document. The line opens to
+a field for each property in use and each one AKM requires; **Add property** offers
+the others AKM knows for the type and takes any name of your own, and **Edit as text**
+shows the whole file in one box. Changes are applied by AKM
+(`documents.applyFrontmatter`), so unknown keys, quoting and the body stay as written.
+A script reads as code, a task as YAML, and **Source** is the whole file. AKM checks the
+text as you write: **N problems** lists its findings with their lines. Text AKM could
+not read as the asset stops the save, with **Save anyway**, and the file is then shown as not indexed
 with AKM's reason. Installed schedules are not changed when a task moves or is
-retired: run `akm doctor scheduler sync`. Edits and copies follow AKM's write, Git
+archived: run `akm doctor scheduler sync`. Edits and copies follow AKM's write, Git
 and indexing policy. Desktop keeps no backup copies of its own.
 
-**More → Retire** immediately retires a single-file asset. It is recorded as an
+**More → Archive** archives a single-file asset at once. akm records it as an
 accepted retirement, so it appears in Review and Activity and follows the same
 lifecycle as an agent-proposed one: the archive is purged after the grace
 period at the next improve run (git-backed bundles). There is no reason form or
-approval step. **Undo retirement** reverts that proposal, moving the exact files
-back without overwriting newer work; you can also revert it later from Review.
-Memory parents carry their derived twin. Existing links, pending proposals and
+approval step. You return to the results or the folder, where **Undo** reverts it,
+moving the exact files back without overwriting newer work; you can also revert it
+later from Review.
+Memory parents carry their derived twin. Existing links, waiting changes and
 installed schedules are not silently rewritten or approved. Agent-proposed
-retirements still require review. Skills cannot be retired piecemeal; a skill moves as its folder.
+retirements still require review. Part of a skill cannot be archived; a skill moves as its folder.
 
 ### Environment files, secrets and bundle names
 
-In **Files**, open the top-level `env/` or `secrets/` folder and choose **New environment file** or **New secret** (AKM says those folders take them). Choose a writable bundle, enter a filename and its text,
+In **Files**, choose **Create asset** with the type **Environment file** or **Secret**, which the `env/` and `secrets/` folders choose for you, and **Continue**. Enter the file's text,
 then create it. Open an existing file to **Edit** or **Delete** it, including
 files not yet indexed. Env files use `.env`; secrets are files under `secrets/`.
 Saving preserves existing newlines, uses private file permissions and follows
 AKM's Git policy. Deletes confirm the exact path, remove its sensitive marker
-and leave the index to `akm index`, as the CLI does. They have no Undo; existing Git history is unchanged.
+and leave the index to `akm index`, as the CLI does; you return to the folder. They have no Undo; existing Git history is unchanged.
 Protected-file editing creates no recovery copies or browser-storage drafts.
 
-In **Settings → Bundles & index → Manage**, choose **Rename bundle**, enter
+In **Settings → Bundles**, open the bundle, choose **Rename…**, enter
 the new name and preview the impact. AKM updates its configuration, indexed
 references and operational state, and reconciles its task bindings. The folder
 stays in place. References inside authored files and frozen workflow plans are

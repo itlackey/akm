@@ -37,6 +37,8 @@ export interface WalkStashFlatOptions {
    * `env/` and `secrets/` listing below does not apply.
    */
   includeAllDirectories?: boolean;
+  /** Walk only this folder at the top of the root: the files a full walk lists under it. */
+  folder?: string;
 }
 
 /** Whether the walk does not descend into a directory called `name`. */
@@ -62,9 +64,15 @@ function isExcludedPath(relPath: string, options: WalkStashFlatOptions): boolean
  * The files of `files` a full walk of `root` would list: the one rule write-through and show-from-files use so
  * they never return what the index would not hold. Adds to {@link isExcludedPath} the two rules a walk applies
  * structurally: a directory symlink on the way is never descended, and files `.gitignore` ignores are not listed
- * (the akm bundle's `env/` and `secrets/` excepted, as in the walk). One `git check-ignore` process covers the list.
+ * (the akm bundle's `env/` and `secrets/` excepted, as in the walk). One `git check-ignore` process covers the list,
+ * less the files a caller knows a listing reached (`listed`).
  */
-export function walkedFiles(root: string, files: readonly string[], options: WalkStashFlatOptions = {}): string[] {
+export function walkedFiles(
+  root: string,
+  files: readonly string[],
+  options: WalkStashFlatOptions = {},
+  listed?: (file: string) => boolean,
+): string[] {
   const resolvedRoot = path.resolve(root);
   const candidates: Array<{ file: string; relPath: string; checkIgnore: boolean }> = [];
   for (const file of files) {
@@ -76,7 +84,7 @@ export function walkedFiles(root: string, files: readonly string[], options: Wal
     const keptDespiteIgnore = !options.includeAllDirectories && (top === "env" || top === "secrets");
     candidates.push({ file, relPath, checkIgnore: !keptDespiteIgnore });
   }
-  const toCheck = candidates.filter((candidate) => candidate.checkIgnore);
+  const toCheck = candidates.filter((candidate) => candidate.checkIgnore && !listed?.(candidate.file));
   if (toCheck.length === 0 || !findGitRepoRoot(resolvedRoot)) return candidates.map((candidate) => candidate.file);
 
   // The paths go in on stdin, NUL-separated (`-z` needs `--stdin`), so a long list has no argument-size limit.
@@ -102,8 +110,13 @@ function underSymlinkedDirectory(resolvedRoot: string, file: string): boolean {
 }
 
 /** Whether a full walk of `root` would list `file`. */
-export function isWalkedFile(root: string, file: string, options: WalkStashFlatOptions = {}): boolean {
-  return walkedFiles(root, [file], options).length === 1;
+export function isWalkedFile(
+  root: string,
+  file: string,
+  options: WalkStashFlatOptions = {},
+  listed?: (file: string) => boolean,
+): boolean {
+  return walkedFiles(root, [file], options, listed).length === 1;
 }
 
 export interface WalkStashFlatResult {
@@ -192,6 +205,11 @@ export function walkStashFlatWithStatus(stashRoot: string, options: WalkStashFla
   } catch (error) {
     return walkResult([], [{ path: "", reason: toErrorMessage(error) }]);
   }
+  // A folder that is not there, or is a link to a directory, holds nothing a full walk would list.
+  if (options.folder !== undefined) {
+    const folder = fs.lstatSync(path.join(stashRoot, options.folder), { throwIfNoEntry: false });
+    if (!folder?.isDirectory()) return walkResult([], []);
+  }
 
   // Try git-based walk first (respects .gitignore)
   const gitResult = walkStashGit(stashRoot, options);
@@ -212,14 +230,16 @@ function walkStashGit(stashRoot: string, options: WalkStashFlatOptions): WalkSta
   if (!findGitRepoRoot(stashRoot)) return null;
 
   // Get tracked + untracked (non-ignored) files. Git missing or failing: walk manually then.
-  const result = runGit(["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "."], {
+  const { folder } = options;
+  const within = folder === undefined ? "." : `${folder}/`;
+  const result = runGit(["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", within], {
     cwd: stashRoot,
   });
   if (result.status !== 0) return null;
 
   // `--cached` includes tracked files deleted from the worktree. They are not
   // scan failures and must not make an otherwise complete snapshot look stale.
-  const deletedResult = runGit(["ls-files", "--deleted", "-z", "--", "."], { cwd: stashRoot });
+  const deletedResult = runGit(["ls-files", "--deleted", "-z", "--", within], { cwd: stashRoot });
   if (deletedResult.status !== 0) return null;
   const deletedFiles = new Set(deletedResult.stdout.split("\0").filter(Boolean));
 
@@ -229,11 +249,11 @@ function walkStashGit(stashRoot: string, options: WalkStashFlatOptions): WalkSta
   // Not for an all-directories walk (okf, code-project): in an ordinary
   // repository those are exactly the files the repository chose to hide.
   let ignoredStdout = "";
-  if (!options.includeAllDirectories) {
-    const ignoredResult = runGit(
-      ["ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", "env/", "secrets/"],
-      { cwd: stashRoot },
-    );
+  const kept = ["env", "secrets"].filter((dir) => folder === undefined || dir === folder).map((dir) => `${dir}/`);
+  if (!options.includeAllDirectories && kept.length > 0) {
+    const ignoredResult = runGit(["ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", ...kept], {
+      cwd: stashRoot,
+    });
     if (ignoredResult.status !== 0) return null;
     ignoredStdout = ignoredResult.stdout;
   }
@@ -270,7 +290,7 @@ function walkStashManual(stashRoot: string, options: WalkStashFlatOptions): Walk
   const results: FileContext[] = [];
   const failures: WalkFailure[] = [];
 
-  const stack = [stashRoot];
+  const stack = [path.join(stashRoot, options.folder ?? "")];
   while (stack.length > 0) {
     const current = stack.pop();
     if (!current) continue;

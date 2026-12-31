@@ -12,12 +12,13 @@
  */
 
 import { afterAll, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { computeDirFingerprint, getCachedDirState } from "../../../src/indexer/passes/dir-staleness";
 import { openIndexDatabase } from "../../../src/storage/repositories/index-connection";
-import { upsertIndexDirState } from "../../../src/storage/repositories/index-meta-repository";
+import { getIndexDirState, upsertIndexDirState } from "../../../src/storage/repositories/index-meta-repository";
 
 const VARIANT = "akm@1";
 const createdTmpDirs: string[] = [];
@@ -36,11 +37,17 @@ function seed(): { db: ReturnType<typeof openIndexDatabase>; dir: string; files:
 }
 
 function persist(db: ReturnType<typeof openIndexDatabase>, dir: string, files: string[], rowCount?: number): void {
-  upsertIndexDirState(db, { dirPath: dir, ...computeDirFingerprint(dir, files, VARIANT), reason: "updated", rowCount });
+  upsertIndexDirState(db, {
+    dirPath: dir,
+    ...computeDirFingerprint(dir, files, VARIANT),
+    reason: "updated",
+    rowCount,
+    indexVariant: VARIANT,
+  });
 }
 
 function gate(db: ReturnType<typeof openIndexDatabase>, dir: string, files: string[]) {
-  return getCachedDirState(db, dir, files, Date.now(), VARIANT, computeDirFingerprint(dir, files, VARIANT));
+  return getCachedDirState(getIndexDirState(db, dir), computeDirFingerprint(dir, files, VARIANT), VARIANT);
 }
 
 afterAll(() => {
@@ -117,11 +124,29 @@ describe("getCachedDirState", () => {
   test("identical walked file set and mtime, rowCount > 0 -> unchanged-precheck", () => {
     const { db, dir, files } = seed();
     persist(db, dir, files, 3);
-    expect(gate(db, dir, files)).toEqual({
-      stale: false,
-      reason: { kind: "unchanged-precheck" },
-      persistedRowCount: 3,
-    });
+    expect(gate(db, dir, files)).toEqual({ kind: "unchanged-precheck" });
+  });
+
+  test("identical walked file set, rows another variant filed -> defers (undefined)", () => {
+    const { db, dir, files } = seed();
+    persist(db, dir, files, 3);
+    expect(
+      getCachedDirState(getIndexDirState(db, dir), computeDirFingerprint(dir, files, VARIANT), `${VARIANT}+index2`),
+    ).toBeUndefined();
+  });
+
+  test("the hash is the one published akms compute: the variant, then each file's name, size, mtime and ctime", () => {
+    const { dir, files } = seed();
+    const lines = files
+      .map((file) => {
+        const stat = fs.statSync(file, { bigint: true });
+        return `${path.basename(file)}\0${stat.size}\0${stat.mtimeNs}\0${stat.ctimeNs}`;
+      })
+      .sort();
+    const published = createHash("sha256")
+      .update([VARIANT, ...lines].join("\n"), "utf8")
+      .digest("hex");
+    expect(computeDirFingerprint(dir, files, VARIANT).fileSetHash).toBe(published);
   });
 
   test("walked file set changed (new file) -> defers (undefined)", () => {
@@ -132,15 +157,15 @@ describe("getCachedDirState", () => {
     expect(gate(db, dir, [...files, extra])).toBeUndefined();
   });
 
-  test("a zero-row row (rowCount 0) -> takes the entries-aware zero-row path", () => {
+  test("a zero-row row (rowCount 0) -> cached as zero-row", () => {
     const { db, dir, files } = seed();
     persist(db, dir, files, 0);
-    expect(gate(db, dir, files)?.reason.kind).toBe("cached-zero-row-state");
+    expect(gate(db, dir, files)?.kind).toBe("cached-zero-row-state");
   });
 
-  test("a pre-#900 row (no rowCount) with no entries -> still cached as zero-row", () => {
+  test("a pre-#900 row (no rowCount) -> scanned once, which records the count", () => {
     const { db, dir, files } = seed();
     persist(db, dir, files);
-    expect(gate(db, dir, files)?.reason.kind).toBe("cached-zero-row-state");
+    expect(gate(db, dir, files)).toBeUndefined();
   });
 });

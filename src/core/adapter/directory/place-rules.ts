@@ -8,13 +8,13 @@
  */
 
 import path from "node:path";
-import { buildFileContext } from "./file-context";
+import { pathContext } from "./file-context";
 import { declaredTypeForPath } from "./matchers";
 import { MANAGED_DIRS } from "./walker";
 
 /** The type akm's own directory rules give a bundle-relative path (`memories/x.md` is a memory); undefined: none. */
 export function placeTypeOf(relative: string): string | undefined {
-  return declaredTypeForPath(buildFileContext("/", path.posix.join("/", relative)));
+  return declaredTypeForPath(pathContext(relative));
 }
 
 /** akm's own directory rules on a bundle-relative path: `env` or `secret` when any env/ or secrets/ ancestor makes it a protected file. */

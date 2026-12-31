@@ -7,6 +7,7 @@ live one level up in `docs/migration/`.
 
 ## Available notes
 
+- [0.10.261214](0.10.261214.md) — Secrets in a folder below `secrets/`, the first index after the upgrade, and harness plugins that bundle an older akm.
 - [0.10.261213](0.10.261213.md) — GitHub addresses that name a branch, and two installations sharing one crontab.
 - [0.10.261210](0.10.261210.md) — Learning settings, playbook migration and Desktop task setup.
 - [0.10.261209](0.10.261209.md) — Disabled project sources and optional endpoint probe timeouts.

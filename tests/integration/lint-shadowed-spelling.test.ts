@@ -45,4 +45,43 @@ describe("akm lint on an akm bundle", () => {
     const result = await akmLint({ dir: storage.stashDir });
     expect(result.flagged.filter((issue) => issue.issue === "shadowed-spelling")).toEqual([]);
   });
+
+  test.each([
+    {},
+    { fix: true },
+    { pruneDanglingEdges: true },
+  ])("reports what is wrong with an asset's text once, under its own rule: %p", async (options) => {
+    storage = withIsolatedAkmStorage();
+    write("facts/plain.md", "---\ndescription: a fact\nupdated: 2026-01-01\n---\nText.\n");
+    write("knowledge/cut.md", "---\ndescription: cut\nupdated: 2026-01-01\n---\nThe key is [REDACTED] now.\n");
+
+    const result = await akmLint({ dir: storage.stashDir, ...options });
+    expect(result.flagged.map(({ file, issue }) => `${file} ${issue}`).sort()).toEqual([
+      "facts/plain.md missing-category",
+      "knowledge/cut.md redacted-content",
+    ]);
+  });
+
+  test("names only files that are there", async () => {
+    storage = withIsolatedAkmStorage();
+    write("scripts/skills/note.md", "---\ndescription: a note\n---\nText.\n");
+    write("knowledge/skills/note.md", "---\ndescription: a note\n---\nText.\n");
+
+    const result = await akmLint({ dir: storage.stashDir });
+    expect(result.flagged.map(({ file }) => file).sort()).toEqual([
+      "knowledge/skills/note.md",
+      "scripts/skills/note.md",
+    ]);
+  });
+
+  test("--fix stamps a note in a skills folder below another", async () => {
+    storage = withIsolatedAkmStorage();
+    write("knowledge/skills/note.md", "---\ndescription: a note\n---\nText.\n");
+
+    const result = await akmLint({ dir: storage.stashDir, fix: true });
+    expect(result.fixed.map(({ file, issue }) => `${file} ${issue}`)).toEqual([
+      "knowledge/skills/note.md missing-updated",
+    ]);
+    expect(fs.readFileSync(path.join(storage.stashDir, "knowledge/skills/note.md"), "utf8")).toContain("updated:");
+  });
 });

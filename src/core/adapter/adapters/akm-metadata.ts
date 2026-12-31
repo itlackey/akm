@@ -23,7 +23,7 @@
  * that file's header), so this leaf can never gain an inbound edge from a cycle
  * participant and therefore can never JOIN a cycle. It VALUE-imports the pure
  * parsers each contributor already uses so the fold cannot drift from them:
- * `parseFrontmatter`, `parseMarkdownToc`, the peer-source
+ * the peer-source
  * `compileWorkflowSource` frontend/projection, and env key-name scanning.
  * `output/renderers.ts` / `workflows/renderer.ts` are the
  * cycle-sensitive modules whose contributor bodies live in this port — their
@@ -57,10 +57,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseTaskSource } from "../../../tasks/source/parse-task-source";
 import { compileWorkflowSource, workflowStepInstructions } from "../../../workflows/compile";
-import { parseFrontmatter, readFrontmatterDate } from "../../asset/frontmatter";
+import { readFrontmatterDate } from "../../asset/frontmatter";
 import type { IndexDocument } from "../../asset/index-document";
 import type { TocHeading } from "../../asset/markdown";
-import { parseMarkdownToc } from "../../asset/markdown";
 import type { ParsedBuiltinCommandAction } from "../../builtin-action";
 import { scanEnvKeyNames } from "../../common";
 import type { FileContext } from "../directory/file-context";
@@ -165,8 +164,8 @@ export function foldRecognizedMetadata(rendererName: string, file: FileContext):
     // ── toc-metadata (knowledge-md) ──
     case "knowledge-md": {
       try {
-        const toc = parseMarkdownToc(file.content());
-        if (toc.headings.length > 0) out.toc = toc.headings;
+        const { headings } = file.markdown();
+        if (headings.length > 0) out.toc = headings;
       } catch {
         // Non-fatal: skip TOC if file can't be read
       }
@@ -176,7 +175,7 @@ export function foldRecognizedMetadata(rendererName: string, file: FileContext):
     // ── lesson-frontmatter-metadata (lesson-md) ──
     case "lesson-md": {
       try {
-        const fm = parseFrontmatter(file.content()).data;
+        const fm = file.frontmatter() ?? {};
         applyFrontmatterDescriptionAndTags(fm, out);
         const whenToUse = nonEmptyString(fm.when_to_use);
         if (whenToUse) finalizeHints(out, new Set([`when_to_use:${whenToUse}`]));
@@ -189,7 +188,7 @@ export function foldRecognizedMetadata(rendererName: string, file: FileContext):
     // ── memory-frontmatter-metadata (memory-md) ──
     case "memory-md": {
       try {
-        const fm = parseFrontmatter(file.content()).data;
+        const fm = file.frontmatter() ?? {};
         applyFrontmatterDescriptionAndTags(fm, out);
         const hints = new Set<string>();
         const source = nonEmptyString(fm.source);
@@ -296,7 +295,7 @@ export function foldRecognizedMetadata(rendererName: string, file: FileContext):
     // ── session-md-metadata (session-md) ──
     case "session-md": {
       try {
-        const fm = parseFrontmatter(file.content()).data;
+        const fm = file.frontmatter() ?? {};
         applyFrontmatterDescriptionAndTags(fm, out);
         out.tags = Array.from(new Set([...(out.tags ?? []), "session"]));
         const hints = new Set<string>();
@@ -316,7 +315,7 @@ export function foldRecognizedMetadata(rendererName: string, file: FileContext):
     // ── fact-md-metadata (fact-md) ──
     case "fact-md": {
       try {
-        const fm = parseFrontmatter(file.content()).data;
+        const fm = file.frontmatter() ?? {};
         applyFrontmatterDescriptionAndTags(fm, out);
         const tags = new Set<string>([...(out.tags ?? []), "fact"]);
         const hints = new Set<string>();
@@ -418,11 +417,14 @@ export function applyFoldedMetadata(entry: IndexDocument, folded: FoldedMetadata
   if (folded.uses) entry.uses = folded.uses;
 }
 
+/** The file whose description and keywords every asset beside it falls back to. */
+export const PACKAGE_FILE = "package.json";
+
 /** The name, description and keywords of the `package.json` in `dirPath`, beside a script; null when it has none. */
 export function extractPackageMetadata(
   dirPath: string,
 ): { name?: string; description?: string; keywords?: string[] } | null {
-  const pkgPath = path.join(dirPath, "package.json");
+  const pkgPath = path.join(dirPath, PACKAGE_FILE);
   if (!fs.existsSync(pkgPath)) return null;
   try {
     const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));

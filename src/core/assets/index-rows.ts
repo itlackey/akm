@@ -17,7 +17,7 @@ import {
 } from "../../indexer/materialize-embeddings";
 import { brokenWorkflowWarning, indexRowEntry } from "../../indexer/scan/drain-dir";
 import { closeDatabase } from "../../storage/repositories/index-connection";
-import { deleteEntriesByIds } from "../../storage/repositories/index-entries-repository";
+import { deleteEntriesByIds, findEntryIdByRef } from "../../storage/repositories/index-entries-repository";
 import { isSqliteContentionError } from "../../storage/sqlite-transaction";
 import { fileContextOfEntry } from "../adapter/directory/file-context";
 import type { IndexDocument } from "../adapter/types";
@@ -28,6 +28,7 @@ import { addIndexOnMissRefs } from "../index-on-miss";
 import { holdsAssetMutationLease, withAssetMutationLeaseSync } from "../index-writer-lock";
 import { isPathAbsent } from "../path-access";
 import { getDbPath } from "../paths";
+import { addPendingEmbedding, takePendingEmbeddings } from "../pending-embeddings";
 import { warn, warnVerbose } from "../warn";
 import { type Asset, bundleHolding } from "./asset";
 import type { AssetBundle } from "./bundle";
@@ -127,6 +128,8 @@ function write(documents: ReadonlyMap<Asset, IndexDocument>, onMiss: boolean): b
             continue;
           }
           const file = indexedPathOf(asset);
+          // A row that is only typed again (an older akm wrote it) is no new asset to the next index.
+          const isNew = onMiss && findEntryIdByRef(db, asset.ref) === undefined;
           if (
             onMiss &&
             file !== "" &&
@@ -147,9 +150,9 @@ function write(documents: ReadonlyMap<Asset, IndexDocument>, onMiss: boolean): b
             ],
             cap,
           );
-          if (onMiss) written.push(asset.ref);
+          if (isNew) written.push(asset.ref);
           // akm's own write: its vector is made after the lease is released (`embedPendingWrites`).
-          else pendingEmbeddings.add(held, asset.ref);
+          if (!onMiss) addPendingEmbedding(held.name, indexLibraryOf(held), asset.ref);
         }
         addIndexOnMissRefs(db, written);
       })();
@@ -159,24 +162,6 @@ function write(documents: ReadonlyMap<Asset, IndexDocument>, onMiss: boolean): b
     }
   }
 }
-
-/**
- * The refs whose rows akm's own writes recorded since the last {@link embedPendingWrites}, by the id of the bundle
- * that holds them. A write stays synchronous and holds the lease only for its rows; their vectors are made after.
- */
-const pendingEmbeddings = {
-  byBundle: new Map<string, { library: ReturnType<typeof indexLibraryOf>; refs: Set<string> }>(),
-  add(bundle: AssetBundle, ref: string): void {
-    const pending = this.byBundle.get(bundle.name) ?? { library: indexLibraryOf(bundle), refs: new Set<string>() };
-    pending.refs.add(ref);
-    this.byBundle.set(bundle.name, pending);
-  },
-  take() {
-    const taken = [...this.byBundle.values()];
-    this.byBundle.clear();
-    return taken;
-  },
-};
 
 /**
  * Make the vectors of the rows akm's writes have recorded, when semantic search is on. Called outside the lease: by every
@@ -189,7 +174,7 @@ export async function embedPendingWrites(): Promise<void> {
   // A held lease never waits on an embedding call: the queue stays for the caller that releases it (the CLI dispatcher,
   // the Desktop route wrapper).
   if (holdsAssetMutationLease()) return;
-  for (const { library, refs } of pendingEmbeddings.take()) {
+  for (const { library, refs } of takePendingEmbeddings()) {
     try {
       if (isPathAbsent(getDbPath())) continue;
       const config = loadConfig();

@@ -14,6 +14,7 @@ import { _electron, expect } from "@playwright/test";
 import { addServerAuthorization, isServerRequest } from "../electron/auth-header.mjs";
 import { DESKTOP_ID, desktopEntry } from "../electron/menu-install.mjs";
 import { createFixture } from "../scripts/fixture.mjs";
+import { documentEditor } from "./support.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
@@ -42,7 +43,7 @@ test("native Electron window preserves size, sandbox, isolated data, and server 
     }
   });
   const page = await app.firstWindow();
-  await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
   const origin = new URL(page.url()).origin;
   assert.equal(new URL(page.url()).search, "", "the window's URL carries no credential");
   const bounds = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds());
@@ -56,6 +57,15 @@ test("native Electron window preserves size, sandbox, isolated data, and server 
   assert.equal(await page.evaluate(() => typeof require), "undefined");
   assert.equal(await page.evaluate(() => typeof process), "undefined");
   assert.equal(await page.evaluate(() => document.cookie), "");
+  // The document editor copies and pastes; the page is given no other permission.
+  assert.equal(
+    await page.evaluate(async () => {
+      await navigator.clipboard.writeText("synthetic clipboard text");
+      return navigator.clipboard.readText();
+    }),
+    "synthetic clipboard text",
+  );
+  assert.equal(await page.evaluate(() => Notification.requestPermission()), "denied");
   for (const name of ["Review", "Activity", "Settings", "Home", "Library"]) {
     await page
       .getByRole("navigation", { name: "Primary navigation" })
@@ -63,7 +73,7 @@ test("native Electron window preserves size, sandbox, isolated data, and server 
       .click();
     await expect(
       page.getByRole("heading", {
-        name: name === "Activity" ? "Health" : name === "Home" ? "Overview" : name,
+        name,
         exact: true,
       }),
     ).toBeVisible();
@@ -73,7 +83,7 @@ test("native Electron window preserves size, sandbox, isolated data, and server 
     await page.getByRole("link", { name: "Settings", exact: true }).click();
     await page.getByRole("link", { name: "Software", exact: true }).click();
     // The fixture turns updates off (AKM_DESKTOP_UPDATES=off), so the test never reaches the network.
-    await expect(page.getByText("To update, download a newer AKM Desktop.")).toBeVisible();
+    await expect(page.getByText("Update checks are turned off.")).toBeVisible();
     assert.deepEqual(await bounds(), initialBounds, "Software must not resize the window");
     await page
       .getByRole("navigation", { name: "Primary navigation" })
@@ -85,16 +95,16 @@ test("native Electron window preserves size, sandbox, isolated data, and server 
   await page
     .getByRole("region", { name: "Search results" })
     .getByRole("link")
-    .filter({ hasText: "restore laptop" })
+    .filter({ hasText: "Restore a laptop" })
     .first()
     .click();
   await expect(page.locator(".markdown")).toContainText("Verify the checksum");
   const screenshotRoot = process.env.AKM_DESKTOP_SCREENSHOTS || path.join(fixture.root, "screenshots");
   await mkdir(screenshotRoot, { recursive: true });
   await page.screenshot({ path: path.join(screenshotRoot, "electron-library.png") });
-  await page.getByRole("link", { name: "Edit page", exact: true }).click();
-  const editor = page.getByRole("textbox", { name: /^Markdown (body|source, including optional frontmatter)$/ });
-  await editor.fill(`${await editor.inputValue()}\nAn unsaved native-close check.\n`);
+  await page.getByRole("link", { name: "Edit", exact: true }).click();
+  const editor = documentEditor(page);
+  await editor.type("An unsaved native-close check.");
   await app.evaluate(({ dialog, app }) => {
     globalThis.originalDialog = dialog.showMessageBoxSync;
     globalThis.closePrompts = 0;
@@ -105,7 +115,7 @@ test("native Electron window preserves size, sandbox, isolated data, and server 
     app.quit(); // Same path used by menu/OS quit; cancel keeps the server alive.
   });
   await expect.poll(() => app.evaluate(() => globalThis.closePrompts)).toBe(1);
-  await expect(editor).toBeVisible();
+  await expect(editor.body).toBeVisible();
   assert.equal(
     await page.evaluate(async () => (await fetch("/api/desktop")).status),
     200,
@@ -162,8 +172,20 @@ test("Software says why a build does not check for updates, and its Desktop upda
   // installed build does, so the reasons an installed build gives are shown without packaging it.
   const packaged = ["-r", path.join(root, "tests/packaged-run.cjs")];
   const runs = [
-    { reason: "development", args: [], updates: "off", says: "A development run does not check for updates." },
-    { reason: "off", args: packaged, updates: "off", says: "Update checks are turned off (AKM_DESKTOP_UPDATES=off)." },
+    {
+      reason: "development",
+      args: [],
+      updates: "off",
+      says: "It does not update by itself.",
+      why: "A development run does not check for updates",
+    },
+    {
+      reason: "off",
+      args: packaged,
+      updates: "off",
+      says: "Update checks are turned off.",
+      why: "Turned off by AKM_DESKTOP_UPDATES=off",
+    },
     // Elsewhere a packaged build with updates on would check, and reach for the network.
     ...(process.platform === "linux"
       ? [
@@ -171,7 +193,8 @@ test("Software says why a build does not check for updates, and its Desktop upda
             reason: "not-appimage",
             args: packaged,
             updates: undefined,
-            says: "This Linux build is not an AppImage, so it does not check for updates.",
+            says: "It does not update by itself.",
+            why: "On Linux, only the AppImage checks for updates",
           },
         ]
       : []),
@@ -191,12 +214,13 @@ test("Software says why a build does not check for updates, and its Desktop upda
     });
     try {
       const page = await app.firstWindow();
-      await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
       await page.getByRole("link", { name: "Settings", exact: true }).click();
       await page.getByRole("link", { name: "Software", exact: true }).click();
       await expect(page.locator("#desktop-update-status"), run.reason).toHaveText(
-        `${run.says} To update, download a newer AKM Desktop.`,
+        `${run.says} Check the releases page`,
       );
+      await expect(page.getByText(run.why, { exact: true })).toBeVisible();
       if (run.reason === "development") {
         // electron-updater's own updater in the main process: the one electron/main.mjs configures.
         const updater = () =>
@@ -206,7 +230,7 @@ test("Software says why a build does not check for updates, and its Desktop upda
             return { allowPrerelease: autoUpdater.allowPrerelease, allowDowngrade: autoUpdater.allowDowngrade };
           });
         assert.deepEqual(await updater(), { allowPrerelease: false, allowDowngrade: false });
-        const choice = page.getByRole("combobox", { name: "Desktop updates", exact: true });
+        const choice = page.getByRole("combobox", { name: "AKM Desktop", exact: true });
         await choice.selectOption("prerelease");
         await expect.poll(updater).toEqual({ allowPrerelease: true, allowDowngrade: false });
         await choice.selectOption("stable");
@@ -249,7 +273,7 @@ test("AppImage installs a real per-user menu copy, confirms replacements, and la
       timeout: 45000,
     });
   const software = async (page) => {
-    await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
     await page.getByRole("link", { name: "Settings", exact: true }).click();
     await page.getByRole("link", { name: "Software", exact: true }).click();
   };
@@ -327,7 +351,7 @@ test("AppImage installs a real per-user menu copy, confirms replacements, and la
   app = undefined;
 });
 
-test("Reveal in file manager reaches the main process: the menu offers it, and choosing it shows that file", {
+test("Show in the file manager reaches the main process: the menu offers it, and choosing it shows that file", {
   skip: Boolean(process.env.AKM_DESKTOP_TEST_RUNTIME),
   timeout: 120000,
 }, async () => {
@@ -346,10 +370,10 @@ test("Reveal in file manager reaches the main process: the menu offers it, and c
       shell.showItemInFolder = (file) => globalThis.revealed.push(file);
     });
     const page = await app.firstWindow();
-    await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
     await page.goto(new URL("/library/files?bundle=personal&path=knowledge", page.url()).href);
     await page.getByRole("button", { name: "Actions for restore-laptop.md", exact: true }).click();
-    await page.getByRole("menuitem", { name: "Reveal in file manager", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Show in the file manager", exact: true }).click();
     await expect.poll(() => app.evaluate(() => globalThis.revealed.length)).toBe(1);
     const [shown] = await app.evaluate(() => globalThis.revealed);
     assert.equal(
@@ -468,7 +492,7 @@ test("Desktop starts with no configuration, keeps its secret to itself, and send
     await fixture.cleanup();
   });
   const page = await app.firstWindow();
-  await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
   launched.origin = new URL(page.url()).origin;
   const { secret, serverPid } = await launchSecret(app.process().pid);
   assert.ok(secret.length >= 32);
@@ -609,7 +633,7 @@ test("Desktop ignores experimental.web: loopback, its own origin, its own secret
     await app.close().catch(() => {});
   });
   const page = await app.firstWindow();
-  await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
   const url = new URL(page.url());
   assert.equal(url.hostname, "127.0.0.1");
   assert.notEqual(url.port, "47311");

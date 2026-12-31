@@ -702,11 +702,11 @@ export function deleteUsageEventsForEntries(entries: DeletedEntry[]): void {
  * Used by explicit `--clean` reconciliation before embeddings and final
  * verification to remove stale entries whose source files no longer exist.
  */
-export function deleteEntriesByIds(db: Database, ids: number[]): void {
+export function deleteEntriesByIds(db: Database, ids: number[], options: { cleanupUsageEvents?: boolean } = {}): void {
   if (ids.length === 0) return;
   db.transaction(() => {
     const idObjs = ids.map((id) => ({ id }));
-    deleteRelatedRows(db, idObjs);
+    deleteRelatedRows(db, idObjs, options);
     for (let i = 0; i < ids.length; i += SQLITE_CHUNK_SIZE) {
       const chunk = ids.slice(i, i + SQLITE_CHUNK_SIZE);
       const placeholders = chunk.map(() => "?").join(",");
@@ -879,9 +879,10 @@ export function getAssetRefsForFiles(
   const result = new Map<string, Array<{ ref: string; type: string }>>();
   for (let i = 0; i < filePaths.length; i += SQLITE_CHUNK_SIZE) {
     const chunk = filePaths.slice(i, i + SQLITE_CHUNK_SIZE);
+    // `+bundle_id` keeps SQLite on the file paths' index: by the bundle's it reads every row of the bundle.
     const rows = db
       .prepare(
-        `SELECT file_path, item_ref, type FROM entries WHERE bundle_id = ? AND file_path IN (${chunk.map(() => "?").join(",")}) ORDER BY item_ref`,
+        `SELECT file_path, item_ref, type FROM entries WHERE +bundle_id = ? AND file_path IN (${chunk.map(() => "?").join(",")}) ORDER BY item_ref`,
       )
       .all(bundleId, ...chunk) as Array<{ file_path: string; item_ref: string; type: string }>;
     for (const row of rows) {

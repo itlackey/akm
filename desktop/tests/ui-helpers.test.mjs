@@ -9,7 +9,6 @@ import {
   api,
   apiPost,
   assetSource,
-  countAxis,
   matchesAssetRef,
   saveContent,
   title,
@@ -34,24 +33,10 @@ test("asset bodies follow the current AKM UI contract, including command and age
   assert.equal(assetSource(), "");
 });
 
-test("count chart ticks are unique integers and match grid positions, even for one event", () => {
-  assert.deepEqual(countAxis(1), { maximum: 1, ticks: [0, 1] });
-  assert.deepEqual(countAxis(3), { maximum: 3, ticks: [0, 1, 2, 3] });
-  assert.deepEqual(countAxis(7), { maximum: 8, ticks: [0, 2, 4, 6, 8] });
-  for (const observed of [0, 1, 2, 9, 25, 99, 10001]) {
-    const { maximum, ticks } = countAxis(observed);
-    assert.equal(ticks.length, new Set(ticks).size);
-    assert.ok(ticks.every(Number.isInteger));
-    assert.ok(maximum >= observed);
-    assert.ok(ticks.length <= 6);
-    assert.equal(ticks.at(-1), maximum);
-  }
-});
-
 test("human titles use actual title metadata, then readable name/ref fallback", () => {
-  assert.equal(title({ ref: "personal//knowledge/restore-laptop" }), "restore laptop");
+  assert.equal(title({ ref: "personal//knowledge/restore-laptop" }), "Restore laptop");
   assert.equal(title({ ref: "knowledge/file", metadata: { title: "Restore your laptop" } }), "Restore your laptop");
-  assert.equal(title({ ref: "knowledge/file", metadata: { title: { unsafe: true } } }), "file");
+  assert.equal(title({ ref: "knowledge/file", metadata: { title: { unsafe: true } } }), "File");
   assert.equal(title(), "Untitled asset");
 });
 test("save keeps untouched bytes and uniform CRLF; never changes mixed line endings incidentally", () => {

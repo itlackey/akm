@@ -4,35 +4,12 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  attentionItems,
-  duration,
-  healthGroup,
-  percent,
-  runTimelineRows,
-  tokens,
-} from "../src/lib/activity-presenter.ts";
-import { pageTitle } from "../src/lib/page-title.ts";
-import { configurationChanges } from "../src/lib/settings-presenter.ts";
+import { movedActivity, runsHref } from "../src/lib/activity-address.ts";
+import { changesVerdict, searchVerdict } from "../src/lib/insights-model.ts";
+import { ownPage, pageHead, pageTitle, wayBack } from "../src/lib/page-title.ts";
+import { configurationChanges, configurationGroups } from "../src/lib/settings-presenter.ts";
 
-test("activity/settings presentation keeps measured zero separate from missing observations", () => {
-  assert.equal(duration(0), "0 ms");
-  assert.equal(duration(null), "Not recorded");
-  assert.equal(duration(1500), "1.5 s");
-  assert.equal(duration(360_000), "6 min");
-  assert.equal(duration(125_000), "2 min 5 s");
-  assert.equal(duration(3_660_000), "1 h 1 min");
-  assert.equal(percent(0), "0%");
-  assert.equal(percent(null), "Not measured");
-  assert.equal(tokens({ calls: 2, usageCalls: 0, totalTokens: 0 }), "Not reported");
-  assert.equal(tokens({ calls: 0, usageCalls: 0, totalTokens: 0 }), "0");
-  // An unknown check lands where akm's reason says, whatever its message says.
-  const unknown = (reason, message = "") => healthGroup({ name: "x", status: "unknown", reason, message });
-  assert.equal(unknown("off"), "off");
-  assert.equal(unknown("not-probed"), "not-probed");
-  assert.equal(unknown("blocked", "Nothing to report yet."), "blocked");
-  assert.equal(unknown("idle", "The update check could not reach the release source."), "idle");
-  assert.equal(healthGroup({ name: "x", status: "warn", reason: "off", message: "" }), "warn");
+test("a configuration change says what to set and what to go back to the default", () => {
   assert.deepEqual(
     configurationChanges(
       [
@@ -46,68 +23,130 @@ test("activity/settings presentation keeps measured zero separate from missing o
   );
 });
 
-test("attention ranks real faults before review work and never treats unknown runs as failures", () => {
-  const data = {
-    health: {
-      status: "warn",
-      hardChecks: [{ name: "disk", status: "fail", message: "Full" }],
-      advisories: [{ name: "index", status: "warn", message: "Stale" }],
-    },
-    improveRuns: [{ ok: null }, { ok: false }],
-  };
-  const pulse = {
-    attention: {
-      pending: { count: 3 },
-      misses: { queries: 1 },
-      failedRuns: { improve: 0, tasks: 0 },
-      harm: { reverted: 0 },
-      setup: null,
-    },
-  };
-  const items = attentionItems(data, pulse);
+test("the connection of improve runs is chosen in Configuration, and one that does not exist is marked", () => {
+  const learning = (improve, names = ["default", "shared"]) =>
+    configurationGroups(
+      {
+        config: { improve, harnesses: { helper: { platform: "claude" } } },
+        connections: names.map((name) => ({ name })),
+        defaultConnection: names[0] ?? null,
+        entries: Object.entries(improve.processes?.distill ?? {}).map(([key]) => ({
+          path: `improve.processes.distill.${key}`,
+        })),
+      },
+      { bundles: [] },
+    ).find((group) => group.id === "learning-settings").fields;
+  const [plain, ...none] = learning({ connection: "shared" });
   assert.deepEqual(
-    items.map((item) => item.tone),
-    ["fail", "fail", "warn", "work", "work"],
+    [plain.key, plain.label, plain.problem],
+    ["improve.connection", "Connection for improve runs", undefined],
   );
-  assert.equal(items[0].text, "1 failing check");
-  assert.equal(items[1].text, "1 failed improve run in latest records");
-  // The view names the check by its label, so the item carries the id apart from the text (F16).
-  assert.equal(items[2].text, "1 health warning");
-  assert.equal(items[2].check, "index");
-  assert.equal(items[3].href, "/review");
-  assert.equal(items[3].text, "3 proposals waiting for review");
-  assert.equal(items[4].text, "1 query found nothing on multiple days");
-  assert.equal(attentionItems({ health: null, improveRuns: [{ ok: null }] }, null).length, 0);
+  assert.deepEqual(plain.options, [
+    ["", "Automatic (default)"],
+    ["default", "default"],
+    ["shared", "shared"],
+  ]);
+  assert.deepEqual(none, []);
+  // Without a connection of their own, improve runs go to the agent that setup chose.
+  assert.deepEqual(learning({ harness: "helper" })[0].options[0], ["", "Automatic (Claude Code)"]);
+
+  const [gone, step] = learning({ connection: "lab", processes: { distill: { connection: "old", model: "fast" } } });
+  assert.equal(gone.problem, "The connection “lab” does not exist. Choose another.");
+  assert.deepEqual([gone.options[1], gone.disabledOptions], [["lab", "lab (does not exist)"], ["lab"]]);
+  assert.deepEqual(
+    [step.key, step.label, step.options[0][1], step.disabledOptions],
+    [
+      "improve.processes.distill.connection",
+      "Connection for the distill step of improve runs",
+      "The same as improve runs",
+      ["old"],
+    ],
+  );
+  assert.equal(
+    learning({ connection: "lab" }, [])[0].problem,
+    "The connection “lab” does not exist. Add a connection first.",
+  );
 });
 
-test("attention counts every failed task run akm reports, not the pulse's three-row preview", () => {
-  const pulse = {
-    tiles: { runs: { failedTasks: [{ taskId: "a" }, { taskId: "b" }, { taskId: "c" }] } },
-    attention: {
-      pending: { count: 0 },
-      misses: { queries: 0 },
-      failedRuns: { improve: 0, tasks: 25 },
-      harm: { reverted: 0 },
-      setup: null,
-    },
-  };
-  const [item] = attentionItems({ health: null, improveRuns: [] }, pulse);
-  assert.equal(item.text, "25 failed task runs this week");
+test("insights: the share of searches that found something, against the same time before", () => {
+  const of = (searches, foundNothing) => ({ searches, foundNothing });
+  assert.equal(searchVerdict(of(0, 0), of(20, 3), "30d"), null);
+  // `twice` covers both periods: 60 searches in all, 20 of them before, of which 10 found nothing.
+  assert.deepEqual(searchVerdict(of(40, 4), of(60, 14), "30d"), {
+    share: "90%",
+    counted: "36 of 40 searches in the last 30 days.",
+    compared: "Better than in the 30 days before (50%).",
+  });
+  assert.equal(searchVerdict(of(40, 20), of(60, 22), "7d").compared, "Worse than in the 7 days before (90%).");
+  assert.equal(searchVerdict(of(40, 4), of(60, 6), "7d").compared, "About the same as in the 7 days before (90%).");
+  assert.equal(
+    searchVerdict(of(40, 4), of(43, 4), "7d").compared,
+    "There are too few searches to compare with the 7 days before.",
+  );
+  assert.equal(searchVerdict(of(40, 4), null, "90d").compared, "");
+});
+
+test("insights: accepted changes that stayed, and nothing to judge is not a perfect score", () => {
+  const summary = (kept, reverted, checked = 5) => ({
+    kept,
+    reverted,
+    flags: 0,
+    tokens: 0,
+    tokenCoverage: null,
+    checked,
+  });
+  assert.equal(changesVerdict(summary(0, 0, 0), "30d"), null);
+  assert.deepEqual(changesVerdict(summary(0, 0), "30d"), {
+    share: "",
+    text: "No suggested change was accepted in the last 30 days.",
+  });
+  assert.deepEqual(changesVerdict(summary(11, 1), "30d"), {
+    share: "92%",
+    text: "11 of 12 accepted changes in the last 30 days. 1 was reverted.",
+  });
+});
+
+test("an address of Activity from before the five tabs leads to what it named", () => {
+  const moved = (address) => movedActivity(new URL(address, "http://desktop.test"));
+  assert.equal(moved("/activity/overview"), "/activity/health");
+  assert.equal(moved("/activity/overview?view=health&anchor=health-check-state-db"), "/activity/health?check=state-db");
+  assert.equal(moved("/activity/overview?view=runs&window=30d&anchor=automation"), "/activity/runs?window=30d");
+  assert.equal(moved("/activity/overview?view=runs&anchor=run-history"), "/activity/runs");
+  assert.equal(moved("/activity/overview?view=runs&run=w%2F1"), "/activity/run?workflow=w%2F1");
+  assert.equal(moved("/activity/overview?view=runs&improve=i1"), "/activity/run?improve=i1");
+  assert.equal(
+    moved("/activity/overview?view=runs&task=sync&at=2026-11-12T12%3A00%3A00.000Z"),
+    "/activity/run?task=sync&at=2026-11-12T12%3A00%3A00.000Z",
+  );
+  assert.equal(moved("/activity/overview?view=runs&task=nope"), "/activity/runs?q=nope");
+  for (const view of ["usage", "retrieval", "misses"])
+    assert.equal(moved(`/activity/overview?view=${view}&window=90d`), "/activity/insights?window=90d");
+  assert.equal(moved("/activity/improve?since=365d&anchor=impact-drill"), "/activity/insights");
+  // A value nobody offers is not carried on, and a current address stays.
+  assert.equal(moved("/activity/overview?view=runs&window=1000y"), "/activity/runs");
+  for (const current of ["health", "runs", "run", "insights", "replay", "history"])
+    assert.equal(moved(`/activity/${current}?view=runs`), null);
+  assert.equal(runsHref({ window: "7d", kind: "", result: "failed", q: "a b" }), "/activity/runs?result=failed&q=a+b");
 });
 
 test("every view has a document title of its own, most specific part first", () => {
-  const title = (address) => pageTitle(new URL(address, "http://desktop.test"));
+  const title = (address, opened) => pageTitle(new URL(address, "http://desktop.test"), opened);
   assert.equal(title("/"), "Home · AKM Desktop");
   assert.equal(title("/setup"), "Set up · AKM Desktop");
   assert.equal(title("/library/search"), "Search · Library · AKM Desktop");
-  assert.equal(title("/library/search?tab=misses"), "Search gaps · Library · AKM Desktop");
+  assert.equal(title("/library/search?tab=misses"), "Searches with no results · Library · AKM Desktop");
   assert.equal(
     title("/library/search?ref=personal%2F%2Fknowledge%2Frestore-laptop"),
-    "restore laptop · Library · AKM Desktop",
+    "Restore laptop · Library · AKM Desktop",
   );
   assert.equal(
     title("/library/asset?ref=personal%2F%2Fknowledge%2Frestore-laptop"),
-    "restore laptop · Library · AKM Desktop",
+    "Restore laptop · Library · AKM Desktop",
+  );
+  // A view of an asset is another page to a screen reader, so it is named first.
+  assert.equal(
+    title("/library/search?ref=personal%2F%2Fknowledge%2Frestore-laptop&view=history"),
+    "History, Restore laptop · Library · AKM Desktop",
   );
   assert.equal(title("/library/files?bundle=personal&path=knowledge"), "Files · Library · AKM Desktop");
   assert.equal(
@@ -116,91 +155,98 @@ test("every view has a document title of its own, most specific part first", () 
   );
   assert.equal(title("/library/search?compare=a%2F%2Fx&compare=b%2F%2Fy"), "Compare assets · Library · AKM Desktop");
   assert.equal(
-    title("/library/edit?ref=personal%2F%2Fknowledge%2Frestore-laptop"),
-    "Edit restore laptop · Library · AKM Desktop",
+    title("/library/asset?ref=personal%2F%2Fknowledge%2Frestore-laptop&view=edit"),
+    "Edit Restore laptop · Library · AKM Desktop",
   );
   assert.equal(title("/library/new-sensitive?kind=secret"), "New secret · Library · AKM Desktop");
-  assert.equal(title("/review"), "Pending · Review · AKM Desktop");
+  assert.equal(title("/review"), "Waiting · Review · AKM Desktop");
   assert.equal(title("/review?status=recent"), "Recent decisions · Review · AKM Desktop");
-  assert.equal(title("/review/8f0c"), "Proposal · Review · AKM Desktop");
-  assert.equal(title("/activity/overview"), "Health · Activity · AKM Desktop");
-  assert.equal(title("/activity/overview?view=runs"), "Runs · Activity · AKM Desktop");
-  assert.equal(title("/activity/overview?view=retrieval"), "Usage & retrieval · Activity · AKM Desktop");
-  assert.equal(title("/activity/improve"), "Improve impact · Activity · AKM Desktop");
+  assert.equal(title("/review/8f0c"), "Suggested change · Review · AKM Desktop");
+  assert.equal(title("/activity/health"), "Health · Activity · AKM Desktop");
+  assert.equal(title("/activity/runs?result=failed"), "Runs · Activity · AKM Desktop");
+  assert.equal(title("/activity/run?task=sync&at=2026-11-12"), "sync · Activity · AKM Desktop");
+  assert.equal(title("/activity/run?workflow=w1"), "Workflow run · Activity · AKM Desktop");
+  assert.equal(title("/activity/run?improve=i1"), "Improve run · Activity · AKM Desktop");
+  assert.equal(title("/activity/insights"), "Insights · Activity · AKM Desktop");
+  assert.equal(title("/activity/replay"), "Replay · Activity · AKM Desktop");
   assert.equal(title("/activity/history"), "Source history · Activity · AKM Desktop");
-  assert.equal(title("/settings/bundles"), "Bundles & index · Settings · AKM Desktop");
+  assert.equal(title("/settings/bundles"), "Bundles · Settings · AKM Desktop");
   assert.equal(title("/settings/config"), "Configuration · Settings · AKM Desktop");
+  assert.equal(title("/settings/bundles?manage=personal"), "personal · Settings · AKM Desktop");
+  assert.equal(title("/settings/bundles?add"), "Add a bundle · Settings · AKM Desktop");
+  assert.equal(title("/settings/connections?name=lab"), "lab · Settings · AKM Desktop");
+  assert.equal(title("/settings/connections?add"), "Add a connection · Settings · AKM Desktop");
   assert.equal(title("/projects"), "Projects · AKM Desktop");
   assert.equal(title("/projects/docs"), "docs · Projects · AKM Desktop");
-  assert.equal(title("/projects/docs/edit"), "Edit docs · Projects · AKM Desktop");
+  // An address holds a ref or an id; once the page has read the thing, its own name is in the title.
+  assert.equal(title("/review/8f0c", "Restore a laptop"), "Restore a laptop · Review · AKM Desktop");
+  assert.equal(title("/activity/run?workflow=w1", "Release"), "Release · Activity · AKM Desktop");
+  assert.equal(
+    title("/library/asset?ref=personal%2F%2Fknowledge%2Frestore-laptop&view=edit", "Restore a laptop"),
+    "Edit Restore a laptop · Library · AKM Desktop",
+  );
+  assert.equal(title("/review", "Restore a laptop"), "Waiting · Review · AKM Desktop");
 });
 
-test("the run timeline draws only what akm recorded inside the window: a row per task, per workflow, then improve and index", () => {
-  const window = { since: "2026-11-01T00:00:00.000Z", until: "2026-11-11T00:00:00.000Z" };
-  const data = {
-    health: null,
-    taskFailures: null,
-    metrics: {
-      window,
-      tasks: { runs: 3, failed: 1, byTask: [] },
-      index: { runs: 40, recent: [{ at: "2026-11-10T08:00:00.000Z", mode: "incremental", totalMs: 900 }] },
-    },
-    improveRuns: [
-      { startedAt: "2026-11-09T02:00:00.000Z", ok: false, durationMs: 60000 },
-      { startedAt: "2026-11-08T02:00:00.000Z", ok: null, durationMs: null },
-      { startedAt: "2026-10-20T02:00:00.000Z", ok: true, durationMs: 1000 },
-    ],
-  };
-  const task = (taskId, status, startedAt, trigger) => ({
-    taskId,
-    status,
-    startedAt,
-    finishedAt: null,
-    durationMs: 5,
-    trigger,
+test("the header that stands before a page is there names its section and open tab, or one opened thing", () => {
+  const head = (address) => pageHead(new URL(address, "http://desktop.test"));
+  const tab = (address) => [head(address).title, head(address).current];
+  assert.deepEqual(head("/"), { title: "Home", titleHidden: true });
+  assert.deepEqual(head("/setup"), { title: "Set up akm" });
+  assert.deepEqual(head("/projects"), { title: "Projects" });
+  assert.deepEqual(head("/library/asset?ref=a%2F%2Fnotes%2Fx&view=edit"), {
+    title: "x",
+    compact: true,
+    crumbs: [{ label: "Search", href: "/library/search" }],
   });
-  const taskRuns = [
-    task("tasks/sync", "completed", "2026-11-10T00:00:00.000Z", "schedule"),
-    task("tasks/sync", "failed", "2026-11-09T00:00:00.000Z", "manual"),
-    task("tasks/a", "blocked", "2026-11-08T00:00:00.000Z", null),
-    task("tasks/old", "completed", "2026-10-01T00:00:00.000Z", null),
-  ];
-  const workflowRuns = [
-    {
-      id: "run-1",
-      workflowRef: "workflows/release",
-      title: "Release",
-      status: "completed",
-      createdAt: "2026-11-10T01:00:00.000Z",
-      updatedAt: "2026-11-10T01:05:00.000Z",
-      completedAt: "2026-11-10T01:05:00.000Z",
-      harness: "claude",
-      session: null,
-    },
-  ];
-  const rows = runTimelineRows(data, taskRuns, workflowRuns);
-  // A run before the window is not drawn, and a task with none inside it has no row.
-  assert.deepEqual(
-    rows.map((row) => [row.name, row.task, row.runs.map((run) => run.tone)]),
-    [
-      ["tasks/a", "tasks/a", ["other"]],
-      ["tasks/sync", "tasks/sync", ["ok", "fail"]],
-      ["Workflow Release", undefined, ["ok"]],
-      ["Improve", undefined, ["fail", "other"]],
-      ["Index builds", undefined, ["ok"]],
-    ],
-  );
-  assert.deepEqual(
-    rows[1].runs.map((run) => run.said),
-    ["completed, started by the schedule", "failed, started by hand"],
-  );
-  assert.deepEqual(rows[2].runs[0], {
-    at: "2026-11-10T01:00:00.000Z",
-    tone: "ok",
-    durationMs: 300000,
-    said: "completed, started by claude",
-    runId: "run-1",
+  assert.deepEqual(tab("/library/map"), ["Library", "Map"]);
+  assert.deepEqual(tab("/library/search?q=restore"), ["Library", "Search"]);
+  assert.deepEqual(tab("/review?status=recent"), ["Review", "Recent decisions"]);
+  assert.deepEqual(tab("/review"), ["Review", "Waiting"]);
+  assert.deepEqual(tab("/activity/history"), ["Activity", "Source history"]);
+  assert.deepEqual(tab("/settings/connections?name=lab"), ["Settings", "Connections"]);
+  assert.deepEqual(head("/activity/run?task=sync"), {
+    title: "sync",
+    crumbs: [{ label: "Runs", href: "/activity/runs" }],
   });
-  assert.equal(rows[3].runs[1].said, "outcome not recorded");
-  assert.deepEqual(runTimelineRows({ ...data, metrics: null }, taskRuns, workflowRuns), []);
+  assert.equal(head("/library/search?ref=a%2F%2Fnotes%2Frestore-laptop").title, "Restore laptop");
+  // An open project stands beside the list of them, under the section's own title.
+  assert.deepEqual(head("/projects/docs/edit"), { title: "Projects" });
+});
+
+test("the way back from an asset has the name and the address of the page it was opened from", () => {
+  const asset = (returnTo) =>
+    `/library/asset?${new URLSearchParams({ ref: "a//notes/x", ...(returnTo && { returnTo }) })}`;
+  const back = (address) => Object.values(wayBack(new URL(address, "http://desktop.test")));
+  for (const [from, label] of [
+    ["/review/759db4e6", "Review"],
+    ["/review/759db4e6?status=recent", "Review"],
+    ["/library/map?view=use&asset=a%2F%2Fnotes%2Fx", "Map"],
+    ["/library/files?bundle=a&path=notes", "Files"],
+    ["/activity/replay?at=5", "Replay"],
+    ["/activity/run?task=sync&at=5", "Runs"],
+    ["/activity/insights?window=90d", "Insights"],
+    ["/setup", "Set up"],
+  ]) {
+    assert.deepEqual(back(asset(from)), [label, from]);
+    // The header has the same way back before the page is there.
+    assert.deepEqual(pageHead(new URL(asset(from), "http://desktop.test")).crumbs, [{ label, href: from }]);
+  }
+  // Results are named only after a search. The search itself reads its words and filters from the address.
+  assert.deepEqual(back("/library/search?q=restore&ref=a%2F%2Fnotes%2Fx"), ["Search results", ""]);
+  assert.deepEqual(back(asset("/library/search?q=restore")), ["Search results", ""]);
+  assert.deepEqual(back(asset()), ["Search", ""]);
+  for (const elsewhere of [
+    "https://evil.example/library/map",
+    "//evil.example/library/map",
+    "/\\evil.example/library/map",
+    "/.//evil.example/library/map",
+    "/library/..//evil.example",
+    "javascript:alert(1)",
+    "/no-such-page",
+    "library/map",
+  ]) {
+    assert.equal(ownPage(elsewhere), "", elsewhere);
+    assert.deepEqual(back(asset(elsewhere)), ["Search", ""], elsewhere);
+  }
 });

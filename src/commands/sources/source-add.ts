@@ -34,12 +34,8 @@ import { cleanupDirectoryBestEffort, deletableSnapshotDir } from "../../sources/
 import { detectStashRoot } from "../../sources/providers/provider-utils";
 import { syncFromRef } from "../../sources/providers/sync-from-ref";
 import { storeSecretResolver } from "../../sources/snapshot-fetchers/secret-seam";
-import {
-  ensureWebsiteMirror,
-  shouldAllowPrivateWebsiteUrlForTests,
-  validateWebsiteInputUrl,
-} from "../../sources/snapshot-fetchers/website-ingest";
 import type { AddResponse } from "../../sources/types";
+import { shouldAllowPrivateWebsiteUrlForTests, validateWebsiteInputUrl } from "../../sources/website-url";
 import {
   type BundleInsertPosition,
   bundleKeyForPath,
@@ -276,6 +272,7 @@ async function addWebsiteSource(
     return { ...config, bundles: nextBundles };
   });
 
+  const { ensureWebsiteMirror } = await import("../../sources/snapshot-fetchers/website-ingest");
   const cachePaths = await ensureWebsiteMirror(entry as SourceConfigEntry, {
     requireStashDir: true,
     resolveSecret: storeSecretResolver.resolveSecret,

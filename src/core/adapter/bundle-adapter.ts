@@ -142,7 +142,14 @@ export interface Retirement {
 
 export interface BundleAdapter {
   readonly id: string;
-  /** Feeds index incrementality and fingerprints. */
+  /**
+   * Recorded with the bundle's rows in the index, which every akm on the machine shares (the `akm` on PATH, the copy
+   * each harness plugin bundles). An akm writes again the rows of a store (a keyring, a vault) recorded under another
+   * version, so two akms that differ in it write the store after each other at every index. For an adapter whose
+   * bundles are directories it is also part of each directory's hash, and an akm skips a directory whose hash is the
+   * one it computes: do not raise it, or two versions read the whole library after each other at every index. When a
+   * release files unchanged files differently, raise `INDEX_CONTENT_VERSION` (indexer/passes/dir-staleness.ts).
+   */
   readonly version: string;
   /** How config names the adapter's bundles: a directory by `path`/`git`/`website`/`npm`, a store by `location`. */
   readonly addressedBy: "root" | "location";
@@ -156,9 +163,10 @@ export interface BundleAdapter {
   /**
    * Every asset of the bundle, one per concept. Identity comes from each entry's storage key alone: no content is read.
    * The indexer describes each with `recognize`. Throws `BUNDLE_UNREACHABLE` when the storage cannot be reached. With
-   * `type`, `complete` speaks for the part of the bundle that holds assets of that type only.
+   * `type`, `complete` speaks for the part of the bundle that holds assets of that type only. With `folder`, only the
+   * assets in that folder at the top of the bundle, by an adapter whose bundles have folders.
    */
-  list(b: Bundle, type?: string): BundleListing;
+  list(b: Bundle, type?: string, folder?: string): BundleListing;
   /**
    * The asset `conceptId` names, or undefined when the bundle has none (an asset a full listing would not reach is
    * none). When storage holds the concept under more than one spelling the adapter picks the first by its spelling
@@ -172,6 +180,11 @@ export interface BundleAdapter {
    * one the entry's storage key names. May read content.
    */
   recognize(b: Bundle, entry: AssetEntry): IndexDocument | null;
+  /**
+   * The name of a file that `recognize` reads for every asset in the same directory, besides the asset itself. The index
+   * describes the directory's assets again when it changes. Absent: `recognize` reads the asset alone.
+   */
+  readonly describesDirectory?: string;
   /**
    * The type the entry's bytes give it, as `recognize` would say it, without describing the rest (a check that holds the
    * bytes and must change nothing asks this). Absent: the adapter has no cheaper answer; undefined: it types nothing.

@@ -2,7 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { parseFrontmatter } from "./frontmatter";
 import type { IndexDocument } from "./index-document";
 
 // ── Native Markdown search projection ──────────────────────────────────────
@@ -78,6 +77,13 @@ function isFrontmatterShaped(lines: string[], block: { open: number; close: numb
   return true;
 }
 
+/** The line after a nested frontmatter block that opens at the top of the body (`from`), or `from` when there is none. */
+export function innerFrontmatterEnd(lines: string[], from: number): number {
+  const body = lines.slice(from);
+  const block = findInnerFrontmatterBlock(body);
+  return block && isFrontmatterShaped(body, block) ? from + block.close + 1 : from;
+}
+
 export function truncateUnicodeSafe(text: string, maxChars: number): string {
   if (text.length <= maxChars) return text;
   let cut = text.slice(0, maxChars);
@@ -88,32 +94,10 @@ export function truncateUnicodeSafe(text: string, maxChars: number): string {
   return cut.trimEnd();
 }
 
-type MarkdownFence = { marker: "`" | "~"; length: number };
-
-function parseMarkdownFenceOpening(line: string): MarkdownFence | undefined {
-  const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-  const run = match?.[1];
-  if (!run) return undefined;
-  const marker = run[0] as "`" | "~";
-  // CommonMark forbids backticks in the info string of a backtick fence.
-  if (marker === "`" && match?.[2]?.includes("`")) return undefined;
-  return { marker, length: run.length };
-}
-
-function isMarkdownFenceClosing(line: string, fence: MarkdownFence): boolean {
-  let cursor = 0;
-  while (cursor < line.length && cursor < 3 && line[cursor] === " ") cursor += 1;
-  const runStart = cursor;
-  while (cursor < line.length && line[cursor] === fence.marker) cursor += 1;
-  if (cursor - runStart < fence.length) return false;
-  return /^[\t ]*$/.test(line.slice(cursor));
-}
-
 /**
- * Version of what {@link projectMarkdownContent} indexes. It is part of every
- * directory's index fingerprint, so bumping it makes the next `akm index`
- * re-project every directory once instead of keeping the old text for
- * unchanged files. 3: count each fenced identifier once per document (akm#1284).
+ * Part of every directory's hash in the index, with the adapter's version (`BundleAdapter.version` says why neither is
+ * raised). When what `readMarkdown` (markdown-document.ts) gives the index changes, raise `INDEX_CONTENT_VERSION`
+ * (indexer/passes/dir-staleness.ts) instead.
  */
 export const CONTENT_PROJECTION_VERSION = 3;
 
@@ -121,8 +105,8 @@ export const CONTENT_PROJECTION_VERSION = 3;
 const TOKEN_LIKE_MIN_LENGTH = 20;
 
 /**
- * The searchable identifiers of one line of fenced code, without its literal
- * values (akm#1260). Fenced code holds the names agents look for (functions,
+ * The searchable identifiers of one line of a code block, without its literal
+ * values (akm#1260). Code holds the names agents look for (functions,
  * classes, CLI flags, config keys, environment variable names, paths) and
  * also example secrets, so it keeps names and drops values:
  *
@@ -169,268 +153,6 @@ export function fencedCodeIdentifiers(line: string): string {
   return words.join(" ");
 }
 
-function stripMarkdownHtmlComments(line: string, state: { inComment: boolean }): string {
-  let cursor = 0;
-  let visible = "";
-  while (cursor < line.length) {
-    if (state.inComment) {
-      const close = line.indexOf("-->", cursor);
-      if (close < 0) return visible;
-      state.inComment = false;
-      cursor = close + 3;
-      continue;
-    }
-    const open = line.indexOf("<!--", cursor);
-    if (open < 0) return `${visible}${line.slice(cursor)}`;
-    visible += line.slice(cursor, open);
-    state.inComment = true;
-    cursor = open + 4;
-  }
-  return visible;
-}
-
-function findBalancedMarkdownClose(text: string, openAt: number, open: string, close: string): number | undefined {
-  let depth = 1;
-  for (let cursor = openAt + 1; cursor < text.length; cursor += 1) {
-    const char = text[cursor];
-    if (char === "\\") {
-      cursor += 1;
-      continue;
-    }
-    if (char === open) depth += 1;
-    if (char !== close) continue;
-    depth -= 1;
-    if (depth === 0) return cursor;
-  }
-  return undefined;
-}
-
-/**
- * Find the closing parenthesis of an inline link destination. Parentheses in
- * angle-delimited destinations and quoted titles are data, while unquoted
- * parentheses remain balanced. Backslash escapes suppress delimiter meaning.
- */
-function findMarkdownDestinationClose(text: string, openAt: number): number | undefined {
-  let depth = 1;
-  let phase: "before-destination" | "angle-destination" | "bare-destination" | "after-destination" | "title" =
-    "before-destination";
-  let quote: '"' | "'" | undefined;
-  let parenthesizedTitle = false;
-  let titleSeparator = false;
-  for (let cursor = openAt + 1; cursor < text.length; cursor += 1) {
-    const char = text[cursor];
-    if (char === "\\") {
-      cursor += 1;
-      continue;
-    }
-
-    if (phase === "before-destination") {
-      if (/\s/u.test(char ?? "")) continue;
-      if (char === "<") {
-        phase = "angle-destination";
-        continue;
-      }
-      if (char === ")") return cursor;
-      phase = "bare-destination";
-    }
-
-    if (phase === "angle-destination") {
-      if (char === ">") phase = "after-destination";
-      continue;
-    }
-
-    if (phase === "title") {
-      if (quote) {
-        if (char === quote) {
-          quote = undefined;
-          phase = "after-destination";
-          titleSeparator = false;
-        }
-        continue;
-      }
-      if (parenthesizedTitle) {
-        if (char === "(") depth += 1;
-        if (char !== ")") continue;
-        depth -= 1;
-        if (depth === 1) {
-          parenthesizedTitle = false;
-          phase = "after-destination";
-          titleSeparator = false;
-        }
-      }
-      continue;
-    }
-
-    if (phase === "after-destination") {
-      if (/\s/u.test(char ?? "")) {
-        titleSeparator = true;
-        continue;
-      }
-      if (char === ")") return cursor;
-      if (titleSeparator && (char === '"' || char === "'")) {
-        quote = char;
-        phase = "title";
-        continue;
-      }
-      if (titleSeparator && char === "(") {
-        depth += 1;
-        parenthesizedTitle = true;
-        phase = "title";
-        continue;
-      }
-      // Invalid trailing bytes are still consumed conservatively until the
-      // balanced outer close. Quotes here are ordinary bytes, never titles.
-      phase = "bare-destination";
-    }
-
-    if (phase !== "bare-destination") continue;
-    if (char === "(") {
-      depth += 1;
-      continue;
-    }
-    if (char === ")") {
-      depth -= 1;
-      if (depth === 0) return cursor;
-      continue;
-    }
-    if (/\s/u.test(char ?? "") && depth === 1) {
-      phase = "after-destination";
-      titleSeparator = true;
-    }
-  }
-  return undefined;
-}
-
-const MAX_MARKDOWN_LINK_NESTING = 32;
-
-/** Retain recursively projected link labels while dropping complete destinations. */
-function stripMarkdownLinkDestinations(text: string, nesting = 0): string {
-  let visible = "";
-  let cursor = 0;
-  while (cursor < text.length) {
-    const isImage = text[cursor] === "!" && text[cursor + 1] === "[";
-    const labelOpen = isImage ? cursor + 1 : cursor;
-    if (text[labelOpen] !== "[") {
-      visible += text[cursor];
-      cursor += 1;
-      continue;
-    }
-    const labelClose = findBalancedMarkdownClose(text, labelOpen, "[", "]");
-    const destinationOpen = labelClose === undefined ? undefined : labelClose + 1;
-    if (destinationOpen === undefined || text[destinationOpen] !== "(") {
-      visible += text[cursor];
-      cursor += 1;
-      continue;
-    }
-    const destinationClose = findMarkdownDestinationClose(text, destinationOpen);
-    if (destinationClose === undefined) {
-      visible += text[cursor];
-      cursor += 1;
-      continue;
-    }
-    // Labels may themselves contain images/links. Recursively project them so
-    // an inner destination cannot become visible when its outer link is
-    // removed. At an adversarial nesting depth, omit the label rather than
-    // leaking its unparsed bytes into the search projection.
-    if (nesting < MAX_MARKDOWN_LINK_NESTING) {
-      visible += stripMarkdownLinkDestinations(text.slice(labelOpen + 1, labelClose), nesting + 1);
-    }
-    cursor = destinationClose + 1;
-  }
-  return visible;
-}
-
-/**
- * Derive the one low-weight search projection for an AKM-native Markdown body.
- * Frontmatter is removed by the caller. This projection drops comments, raw
- * link targets, and structural punctuation while retaining prose, headings,
- * link labels, and inline identifiers. From fenced code it keeps only the
- * identifiers ({@link fencedCodeIdentifiers}): names, flags, keys and paths,
- * never literal values (akm#1260). It never receives secret/env/session bytes;
- * that policy is enforced at the adapter metadata boundary below.
- *
- * Changing what this returns changes the indexed text of every Markdown entry,
- * so bump {@link CONTENT_PROJECTION_VERSION} with it: the indexer re-projects
- * every directory once on the next `akm index`.
- */
-export function projectMarkdownContent(body: string, truncationInfo?: { truncated: boolean }): string | undefined {
-  const lines = body.split(/\r?\n/);
-  const innerBlock = findInnerFrontmatterBlock(lines);
-  const start = innerBlock && isFrontmatterShaped(lines, innerBlock) ? innerBlock.close + 1 : 0;
-  const projected: string[] = [];
-  const fenced = new Map<string, string>();
-  forEachVisibleMarkdownLine(
-    lines,
-    start,
-    (_index, visible) => {
-      let trimmed = visible.trim();
-      if (!trimmed || /^(-{3,}|\*{3,}|_{3,}|=+)$/.test(trimmed)) return;
-      if (/^\s*\[[^\]]+\]:\s*\S+/.test(trimmed)) return;
-      if (/^<[^>]+>$/.test(trimmed)) return;
-
-      // Preserve human-facing labels and inline identifiers, never destinations.
-      trimmed = stripMarkdownLinkDestinations(trimmed);
-      trimmed = trimmed.replace(/`{1,2}([^`]+)`{1,2}/g, "$1");
-      trimmed = trimmed.replace(/^#{1,6}\s+/, "");
-      trimmed = trimmed.replace(/^(?:>|[-+*]|\d+[.)])\s+/, "");
-      trimmed = trimmed.replace(/<[^>]+>/g, " ");
-      trimmed = trimmed.replace(/[|]+/g, " ");
-      trimmed = trimmed.replace(/\s+/g, " ").trim();
-      if (trimmed) projected.push(trimmed);
-    },
-    (_index, fencedLine) => {
-      const identifiers = fencedCodeIdentifiers(fencedLine);
-      for (const identifier of identifiers.split(/\s+/)) {
-        if (identifier) fenced.set(identifier.toLowerCase(), identifier);
-      }
-    },
-  );
-
-  // Fenced identifiers follow the prose, so a head-truncated embedding input keeps the prose first.
-  const text = [...projected, ...fenced.values()].join(" ").replace(/\s+/g, " ").trim();
-  if (!text) return undefined;
-  if (truncationInfo) truncationInfo.truncated = text.length > MARKDOWN_CONTENT_MAX_CHARS;
-  return truncateUnicodeSafe(text, MARKDOWN_CONTENT_MAX_CHARS);
-}
-
-/**
- * Visit each line from `start` that lies outside fenced code, with HTML
- * comments removed (`visible`); fence lines themselves are never visited.
- * `visitFenced`, when given, receives each raw line inside a fence (not the
- * opening or closing fence line), from the same fence state.
- */
-function forEachVisibleMarkdownLine(
-  lines: string[],
-  start: number,
-  visit: (index: number, visible: string) => void,
-  visitFenced?: (index: number, rawLine: string) => void,
-): void {
-  let fence: MarkdownFence | undefined;
-  const htmlComment = { inComment: false };
-  for (let index = start; index < lines.length; index += 1) {
-    const rawLine = lines[index]!;
-    if (fence) {
-      if (isMarkdownFenceClosing(rawLine, fence)) fence = undefined;
-      else visitFenced?.(index, rawLine);
-      continue;
-    }
-    // A leading fence owns the whole line, including any info string that
-    // resembles HTML. Comment state therefore cannot begin inside a fence.
-    const leadingFence = htmlComment.inComment ? undefined : parseMarkdownFenceOpening(rawLine);
-    if (leadingFence) {
-      fence = leadingFence;
-      continue;
-    }
-    const visible = stripMarkdownHtmlComments(rawLine, htmlComment);
-    const openingFence = parseMarkdownFenceOpening(visible.trim());
-    if (openingFence) {
-      fence = openingFence;
-      continue;
-    }
-    visit(index, visible);
-  }
-}
-
 // Fragment text is intentionally not an IndexDocument field. IndexDocument is
 // an adapter/search payload boundary; this is an internal, derived index input
 // that is persisted separately by the entries repository for deterministic FTS
@@ -450,26 +172,4 @@ export function getMarkdownFragmentContent(entry: IndexDocument): string | undef
 
 export function hasMarkdownFragmentContent(entry: IndexDocument): boolean {
   return markdownFragmentProjectionEntries.has(entry);
-}
-
-/**
- * Produce a safe, structure-preserving projection for fragment indexing.
- * Excluded source lines are retained as blank lines so fragment locations map
- * exactly to authored line numbers. This must be called from both indexing and
- * `show`; it deliberately never performs a storage-layer file reread.
- */
-export function projectMarkdownFragmentContent(raw: string): string | undefined {
-  const lines = raw.split(/\r?\n/);
-  const parsed = parseFrontmatter(raw);
-  const projected = lines.map(() => "");
-  forEachVisibleMarkdownLine(lines, parsed.frontmatter ? parsed.bodyStartLine - 1 : 0, (index, visible) => {
-    // Reference link destinations and standalone HTML are not retrieval
-    // evidence and can contain credential-bearing URLs.
-    if (/^\s*\[[^\]]+\]:\s*\S+/.test(visible) || /^\s*<[^>]+>\s*$/.test(visible)) return;
-    projected[index] = stripMarkdownLinkDestinations(visible)
-      .replace(/<[^>]+>/g, " ")
-      .replace(/[ \t]+$/g, "");
-  });
-  const text = projected.join("\n");
-  return text.trim() ? text : undefined;
 }

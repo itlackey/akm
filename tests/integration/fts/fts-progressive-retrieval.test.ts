@@ -4,7 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { recognizeStashEntries } from "../../../src/core/adapter/directory/recognize-stash-entries";
-import { MARKDOWN_CONTENT_MAX_CHARS, projectMarkdownContent } from "../../../src/core/asset/markdown-projection";
+import { readMarkdown } from "../../../src/core/asset/markdown-document";
+import { MARKDOWN_CONTENT_MAX_CHARS } from "../../../src/core/asset/markdown-projection";
 import { _setWarnSinkForTests } from "../../../src/core/warn";
 import type { IndexDocument } from "../../../src/indexer/passes/metadata";
 import { buildSearchFields, buildSearchText } from "../../../src/indexer/search/search-fields";
@@ -153,15 +154,15 @@ describe("native Markdown content projection (#819)", () => {
   test("repeating fenced examples adds no term-frequency boost, while prose repetitions and distinct identifiers survive", () => {
     const prose = "Provider retries retries.\n";
     const fence = "```ts\nQuokkaInitFailure(code)\n```\n";
-    expect(projectMarkdownContent(prose + fence.repeat(50))).toBe(projectMarkdownContent(prose + fence));
-    expect(projectMarkdownContent(`${prose + fence}\`\`\`ts\nRareRecoveryHandler(code)\n\`\`\``)).toContain(
+    expect(readMarkdown(prose + fence.repeat(50)).text).toBe(readMarkdown(prose + fence).text);
+    expect(readMarkdown(`${prose + fence}\`\`\`ts\nRareRecoveryHandler(code)\n\`\`\``).text).toContain(
       "RareRecoveryHandler",
     );
-    expect(projectMarkdownContent(prose + fence)).toContain("retries retries");
+    expect(readMarkdown(prose + fence).text).toContain("retries retries");
   });
 
   test("keeps prose and inline identifiers but drops markup, URLs, comments, and fenced literal values", () => {
-    const projection = projectMarkdownContent(`
+    const projection = readMarkdown(`
 # Rotation guide
 <!-- internal crawler note -->
 Read the [operator guide](https://example.test/private?q=token) before calling \`rotateKey()\`.
@@ -171,7 +172,7 @@ export PRIVATE_TOKEN=never-index-this
 \`\`\`
 
 The spectral quokka calibration nonce rotates every Thursday.
-`);
+`).text;
 
     expect(projection).toContain("Rotation guide");
     expect(projection).toContain("operator guide");
@@ -264,7 +265,7 @@ The spectral quokka calibration nonce rotates every Thursday.
       dropped: [],
     },
   ])("fenced code keeps names and drops literal values: $name", ({ line, kept, dropped }) => {
-    const projection = projectMarkdownContent(["Prose before.", "```sh", line, "```"].join("\n")) ?? "";
+    const projection = readMarkdown(["Prose before.", "```sh", line, "```"].join("\n")).text;
     for (const text of kept) expect(projection.toLowerCase()).toContain(text.toLowerCase());
     for (const text of dropped) expect(projection).not.toContain(text);
   });
@@ -337,27 +338,9 @@ The spectral quokka calibration nonce rotates every Thursday.
       excluded: ["SECRET_PRIVATE", "PAREN_TITLE_PRIVATE"],
     },
   ])("projects Markdown state correctly: $name", ({ markdown, retained, excluded }) => {
-    const projection = projectMarkdownContent(markdown);
+    const projection = readMarkdown(markdown).text;
     for (const text of retained) expect(projection).toContain(text);
     for (const sentinel of excluded) expect(projection).not.toContain(sentinel);
-  });
-
-  test("has one stable Unicode-safe size bound", () => {
-    const projection = projectMarkdownContent(`${"word ".repeat(MARKDOWN_CONTENT_MAX_CHARS)}😀tail`);
-    expect(projection).toBeDefined();
-    if (projection === undefined) throw new Error("expected a body projection");
-    expect(projection.length).toBeLessThanOrEqual(MARKDOWN_CONTENT_MAX_CHARS);
-    expect(new TextDecoder().decode(new TextEncoder().encode(projection))).toBe(projection);
-  });
-
-  test("reports truncation via the optional out-param instead of staying silent (#866)", () => {
-    const long = { truncated: false };
-    projectMarkdownContent(`${"word ".repeat(MARKDOWN_CONTENT_MAX_CHARS)}😀tail`, long);
-    expect(long.truncated).toBe(true);
-
-    const short = { truncated: false };
-    projectMarkdownContent("a short body that never approaches the cap", short);
-    expect(short.truncated).toBe(false);
   });
 
   test("native Markdown uses content for safe assets and excludes secret/env/session material", () => {

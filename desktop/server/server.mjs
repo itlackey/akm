@@ -68,7 +68,8 @@ export async function startServer({
   /** @type {Set<string>} */
   const refused = new Set();
   // The settings the request hook reads (src/lib/server/web-access.ts). `inflight` backs GET /api/session `active`.
-  const web = { secret, origin: "", frameParents: frames, inflight: 0 };
+  const stopping = new AbortController();
+  const web = { secret, origin: "", frameParents: frames, inflight: 0, closing: stopping.signal };
   /** @type {{ __akmWeb?: typeof web }} */ (globalThis).__akmWeb = web;
   const server = http.createServer((req, res) => {
     web.inflight++;
@@ -167,6 +168,7 @@ export async function startServer({
   let closing;
   const close = () =>
     (closing ??= (async () => {
+      stopping.abort();
       const closed = new Promise((resolve) => server.close(resolve));
       const idle = setInterval(() => server.closeIdleConnections(), 50);
       const limit = setTimeout(() => server.closeAllConnections(), SHUTDOWN_GRACE_MS);

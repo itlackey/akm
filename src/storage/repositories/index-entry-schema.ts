@@ -79,9 +79,8 @@ export const CANONICAL_ENTRY_SCHEMA_SQL = `
 // derivation changed. The UNINDEXED columns store nothing and read back NULL;
 // they stay declared so the insert statements and the readers'
 // `COALESCE(f.entry_id, f.rowid)` joins are valid against both this layout
-// and the content-bearing one older releases wrote — which is also the
-// layout written when the linked SQLite predates `contentless_delete` (3.43,
-// e.g. the macOS 13 system library Bun links there).
+// and the content-bearing one, which older releases wrote and which a SQLite
+// before 3.54 writes ({@link keepsContentlessTotals}).
 const CONTENTLESS_OPTIONS = "content='', contentless_delete=1,";
 
 export function entriesFtsDdl(contentless: boolean): string {
@@ -92,11 +91,27 @@ export function entriesFtsDdl(contentless: boolean): string {
   );`;
 }
 
-/** Whether the linked SQLite's FTS5 supports `contentless_delete` (3.43.0+). */
-export function supportsContentlessDelete(db: EntrySchemaInspectionDatabase): boolean {
+/** Whether the linked SQLite is release 3.`minor` or later. */
+function sqliteIsAtLeast(db: EntrySchemaInspectionDatabase, minor: number): boolean {
   const version = (db.prepare("SELECT sqlite_version() AS version").get() as { version: string }).version;
-  const [major = 0, minor = 0] = version.split(".").map(Number);
-  return major > 3 || (major === 3 && minor >= 43);
+  const [major = 0, linked = 0] = version.split(".").map(Number);
+  return major > 3 || (major === 3 && linked >= minor);
+}
+
+/** Whether the linked SQLite's FTS5 can open and delete from a contentless table (`contentless_delete`, 3.43). */
+export function supportsContentlessDelete(db: EntrySchemaInspectionDatabase): boolean {
+  return sqliteIsAtLeast(db, 43);
+}
+
+/**
+ * Whether the linked SQLite's FTS5 takes a row it deletes from a contentless table out of the table's BM25 totals (its
+ * row count, and the token counts the average document length comes from): 3.54.0 and later. An earlier one leaves the
+ * row in them, so an updated index would score differently from a fresh one (#1048). The table it writes is the
+ * content-bearing one, whose totals every SQLite keeps, at the cost of a second copy of the text. The SQLite akm
+ * installs for Node is new enough, and Bun's from 1.4.5, except on macOS, where Bun loads the system's library.
+ */
+export function keepsContentlessTotals(db: EntrySchemaInspectionDatabase): boolean {
+  return sqliteIsAtLeast(db, 54);
 }
 
 /** Minimal read-only statement surface shared by bun:sqlite and AKM's runtime-neutral handle. */
@@ -174,12 +189,7 @@ export function retiredEntryColumns(db: EntrySchemaInspectionDatabase): string[]
  * without `entries_fts`. Each serves nothing until the next `akm index`.
  */
 export function hasCurrentEntriesTable(db: EntrySchemaInspectionDatabase): boolean {
-  try {
-    const fts = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'entries_fts'").get();
-    return Boolean(fts) && missingEntryColumns(db).length === 0 && retiredEntryColumns(db).length === 0;
-  } catch {
-    return false;
-  }
+  return tableExists(db, "entries_fts") && missingEntryColumns(db).length === 0 && retiredEntryColumns(db).length === 0;
 }
 
 /** True when an FTS5 table's DDL declares the contentless layout this release writes. */

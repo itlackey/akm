@@ -2,7 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { type ProjectView, withProjectLine } from "../../core/projects";
+import type { ProjectView } from "../../core/projects";
+import { withProjectLine } from "./project-line";
 import type { TextFormatterEntry } from "./registry";
 
 interface RulesOutput {

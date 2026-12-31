@@ -33,12 +33,13 @@ import type {
 import type { Database } from "../../storage/database";
 import { closeDatabase, indexDbIsDamaged, isCorruptionError } from "../../storage/repositories/index-connection";
 import {
-  getAllEntries,
   getBaseBeliefStatesForDerivedTwins,
   getEntriesByIds,
   getEntryById,
 } from "../../storage/repositories/index-entries-repository";
 import type { CandidateFilter } from "../../storage/repositories/index-entry-types";
+import { indexedTitle } from "../../storage/repositories/index-fts-repository";
+import { type EntryHead, listEntryHeads } from "../../storage/repositories/index-listing-repository";
 import { getMeta } from "../../storage/repositories/index-meta-repository";
 import { type SearchCandidates, searchCandidates } from "../../storage/repositories/index-search-repository";
 import { getEmbeddingCount } from "../../storage/repositories/index-vec-repository";
@@ -78,7 +79,7 @@ export const DEFAULT_QUERY_EMBED_TIMEOUT_MS = 3000;
 
 type IndexedProvenance = { itemRef: string; bundleId: string; conceptId: string };
 
-function hasIndexedProvenance<
+export function hasIndexedProvenance<
   T extends { itemRef?: string | null; bundleId?: string | null; conceptId?: string | null },
 >(entry: T): entry is T & IndexedProvenance {
   return Boolean(entry.itemRef && entry.bundleId && entry.conceptId);
@@ -180,10 +181,14 @@ export interface SearchLocalInput {
   project?: ProjectContext;
   /** Browse only: the eligible assets shown in the project, most shown first; assets never shown are left out. */
   byUsage?: boolean;
+  /** Report `total` for a query too; a listing always has it. */
+  countAll?: boolean;
 }
 
 export async function searchLocal(input: SearchLocalInput): Promise<{
   hits: SourceSearchHit[];
+  /** How many matched before `limit`; for a query, only with `countAll`. */
+  total?: number;
   tip?: string;
   warnings?: string[];
   embedMs?: number;
@@ -218,18 +223,13 @@ export async function searchLocal(input: SearchLocalInput): Promise<{
     const staleHint = buildStaleIndexHint(db);
     if (staleHint) warnings.push(staleHint);
 
-    const { hits, embedMs, rankMs, mode, semanticWarning, feedbackWarning } = await searchDatabase(db, input);
+    const { semanticWarning, feedbackWarning, ...found } = await searchDatabase(db, input);
     if (semanticWarning) warnings.push(semanticWarning);
     if (feedbackWarning) warnings.push(feedbackWarning);
     return {
-      hits,
-      tip: hits.length === 0 ? EMPTY_RESULT_TIP : undefined,
+      ...found,
+      tip: found.hits.length === 0 ? EMPTY_RESULT_TIP : undefined,
       warnings: warnings.length > 0 ? warnings : undefined,
-      embedMs,
-      rankMs,
-      // Report the mode the search ACTUALLY used, carried explicitly from the
-      // vector channel — not inferred from elapsed embedding milliseconds.
-      mode,
     };
   } catch (error) {
     // A damaged page is an index that cannot serve; `akm index` rebuilds it.
@@ -247,6 +247,7 @@ async function searchDatabase(
   input: SearchLocalInput,
 ): Promise<{
   hits: SourceSearchHit[];
+  total?: number;
   embedMs?: number;
   rankMs?: number;
   mode: SearchExecutionMode;
@@ -284,38 +285,31 @@ async function searchDatabase(
   // exactly like `--type session` does, and `bundle//` means the whole bundle.
   const refPrefix = searchType === "any" ? parseRefPrefixQuery(query) : null;
   if (refPrefix) {
-    return {
-      hits: await enumerateEntries({
-        ...filterOptions,
-        limit,
-        prefer,
-        stashDir,
-        config,
-        excludeTypes: [],
-        conceptIdPrefix: refPrefix.conceptIdPrefix,
-        ...(refPrefix.bundle !== undefined ? { bundle: refPrefix.bundle } : {}),
-      }),
-      mode: "keyword",
-    };
+    return enumerateEntries({
+      ...filterOptions,
+      limit,
+      prefer,
+      stashDir,
+      config,
+      excludeTypes: [],
+      ...refPrefix,
+    });
   }
 
   // Empty queries — including ones with no searchable token such as "." —
   // enumerate matching entries instead of returning nothing.
   if (ftsQueryTokens(query).length === 0) {
-    return {
-      hits: await enumerateEntries({
-        ...filterOptions,
-        limit,
-        prefer,
-        stashDir,
-        config,
-        typeFilter: searchType === "any" ? undefined : searchType,
-        // Rules are standing context, listed on their own; they are not "used" assets.
-        excludeTypes: input.byUsage ? [...defaultExcludes, "rule"] : defaultExcludes,
-        ...(input.byUsage ? { usage: input.project ?? {} } : {}),
-      }),
-      mode: "keyword",
-    };
+    return enumerateEntries({
+      ...filterOptions,
+      limit,
+      prefer,
+      stashDir,
+      config,
+      typeFilter: searchType === "any" ? undefined : searchType,
+      // Rules are standing context, listed on their own; they are not "used" assets.
+      excludeTypes: input.byUsage ? [...defaultExcludes, "rule"] : defaultExcludes,
+      ...(input.byUsage ? { usage: input.project ?? {} } : {}),
+    });
   }
 
   const typeFilter = searchType === "any" ? undefined : searchType;
@@ -353,6 +347,8 @@ async function searchDatabase(
     readEntryDays(db, rrf),
   );
   const selected = selectFusedEntries(db, fused, limit, filterOptions);
+  // The walk above stops at `limit`; the count walks every candidate.
+  const total = input.countAll ? selectFusedEntries(db, fused, fused.length, filterOptions).length : undefined;
   const rankMs = Date.now() - tRank0;
 
   const hits = await Promise.all(
@@ -376,8 +372,9 @@ async function searchDatabase(
 
   const semanticWarning =
     "vectorError" in candidates ? buildVectorFallbackWarning(config, candidates.vectorError) : undefined;
+  // The mode the search actually used, not one inferred from the time embedding took.
   const mode: SearchExecutionMode = semanticWarning ? "fts-fallback" : candidates.vector ? "semantic" : "keyword";
-  return { embedMs, rankMs, hits, mode, semanticWarning, feedbackWarning: feedback.warning };
+  return { embedMs, rankMs, hits, total, mode, semanticWarning, feedbackWarning: feedback.warning };
 }
 
 /**
@@ -545,9 +542,13 @@ async function enumerateEntries(
     stashDir: IndexLibrary;
     config: AkmConfig;
   },
-): Promise<SourceSearchHit[]> {
+): Promise<{ hits: SourceSearchHit[]; total: number; mode: "keyword" }> {
   const { db, sources, config } = opts;
-  const allEntries = getAllEntries(db, opts.typeFilter, opts.excludeTypes).filter(hasIndexedProvenance);
+  const allEntries = listEntryHeads(db, {
+    type: opts.typeFilter,
+    excludeTypes: opts.excludeTypes,
+    frontmatter: opts.filters !== undefined || opts.prefer !== undefined,
+  }).filter(hasIndexedProvenance);
   // Explicit listing order: type, then name, then filePath. The underlying
   // SELECT carries no ORDER BY, so its row order tracks the query plan and the
   // index-insertion (file-walk) order — both machine-dependent. A browse
@@ -585,10 +586,20 @@ async function enumerateEntries(
         ]
       : eligible;
   const selected = ordered.slice(0, opts.limit);
-  return Promise.all(
+  const documents = new Map(
+    getEntriesByIds(
+      db,
+      selected.map((ie) => ie.id),
+    ).map((row) => [row.id, row.entry]),
+  );
+  const hits = await Promise.all(
     selected.map((ie) =>
       buildDbHit({
-        entry: ie.entry,
+        // With the belief state the filters gave a derived twin.
+        entry: {
+          ...(documents.get(ie.id) as IndexDocument),
+          ...(ie.entry.beliefState ? { beliefState: ie.entry.beliefState } : {}),
+        },
         path: ie.filePath,
         itemRef: ie.itemRef,
         bundleId: ie.bundleId,
@@ -602,13 +613,14 @@ async function enumerateEntries(
       }),
     ),
   );
+  return { hits, total: ordered.length, mode: "keyword" };
 }
 
 /**
  * The items shown in `project` (anywhere, when absent), most shown first, ties by ref. With a project, an
  * asset naming another project is left out. A missing state.db is no history. Never a relevance ranking.
  */
-function rankByUsage<T extends { itemRef: string; entry: IndexDocument }>(items: T[], project: ProjectContext): T[] {
+function rankByUsage<T extends { itemRef: string; entry: EntryHead }>(items: T[], project: ProjectContext): T[] {
   let shown = new Map<string, number>();
   withStateDbTelemetry((stateDb) => {
     shown = countShownByRef(stateDb, project.name);
@@ -647,12 +659,12 @@ export interface ProjectContext {
 }
 
 /** Whether an asset applies under the project: it names it or no project, unless the selection's filter decided. */
-export function appliesUnder(entry: IndexDocument, project: ProjectContext): boolean {
+export function appliesUnder(entry: EntryHead, project: ProjectContext): boolean {
   return project.byFilter === true || appliesToProject(entry, project.name);
 }
 
 /** The day an entry is dated by: when it was observed, else when it was last updated. */
-function entryDay(entry: IndexDocument): string | undefined {
+function entryDay(entry: EntryHead): string | undefined {
   const date = entry.observed ?? entry.updated;
   return date === undefined ? undefined : isoDay(date);
 }
@@ -662,7 +674,7 @@ function entryDay(entry: IndexDocument): string | undefined {
  * source-narrowing → scope → date range → proposed-quality → derived-twin
  * belief inheritance → belief filter.
  */
-export function applyEntryFilters<T extends { id: number; entry: IndexDocument; filePath: string; bundleId?: string }>(
+export function applyEntryFilters<T extends { id: number; entry: EntryHead; filePath: string; bundleId?: string }>(
   items: T[],
   opts: EntryFilterOptions,
 ): T[] {
@@ -715,7 +727,7 @@ export function applyEntryFilters<T extends { id: number; entry: IndexDocument; 
  * derived memory back to `active` on the next improve run, erasing it. Only
  * twins with no state of their own inherit; an explicit twin state always wins.
  */
-function inheritDerivedTwinBeliefStates(db: Database, items: Array<{ id: number; entry: IndexDocument }>): void {
+function inheritDerivedTwinBeliefStates(db: Database, items: Array<{ id: number; entry: EntryHead }>): void {
   const DEMOTING = new Set(["contradicted", "superseded", "deprecated", "archived"]);
   const twins = items.filter(
     (it) =>
@@ -893,6 +905,7 @@ export async function buildDbHit(input: {
   const hit: SourceSearchHit = {
     type: input.entry.type,
     name: input.entry.name,
+    title: indexedTitle(input.db, input.itemRef, input.entry),
     ...(absolutePath === "" ? {} : { path: absolutePath }),
     ref,
     itemRef: input.itemRef,
@@ -945,44 +958,8 @@ export function deriveSize(bytes?: number): SearchHitSize | undefined {
   return "large";
 }
 
-export interface BrowseCount {
-  count: number;
-  byType: Record<string, number>;
-}
-
-/**
- * For each source, how many assets a browse lists in it (`total`: the browse defaults, so no proposed or historical
- * entry and none of `excludeTypes`) and how many of those satisfy `filters` (`eligible`). Counts the whole index,
- * not a result page, through the same source narrowing, belief and scope matching the browse path applies.
- */
-export function countBrowseEntries(
-  db: Database,
-  sources: SearchSource[],
-  filters: ScopeFilters | undefined,
-  excludeTypes: readonly string[],
-  includeProposed = false,
-): Array<{ total: BrowseCount; eligible: BrowseCount }> {
-  const all = deduplicateByPath(getAllEntries(db, undefined, [...excludeTypes]).filter(hasIndexedProvenance));
-  const tally = (items: Array<{ entry: IndexDocument }>): BrowseCount => {
-    const byType: Record<string, number> = {};
-    for (const { entry } of items) byType[entry.type] = (byType[entry.type] ?? 0) + 1;
-    return { count: items.length, byType };
-  };
-  return sources.map((source) => {
-    const total = applyEntryFilters(all, {
-      db,
-      sources: [source],
-      restrictToSources: true,
-      includeProposed,
-      beliefFilter: "current",
-    });
-    const eligible = filters ? total.filter((item) => scopeMatchesFilters(item.entry, filters)) : total;
-    return { total: tally(total), eligible: tally(eligible) };
-  });
-}
-
 /** Keep the first entry per file path; the caller owns the order. */
-function deduplicateByPath<T extends { filePath: string; itemRef: string }>(items: T[]): T[] {
+export function deduplicateByPath<T extends { filePath: string; itemRef: string }>(items: T[]): T[] {
   const seen = new Set<string>();
   return items.filter((item) => {
     const key = item.filePath || item.itemRef;

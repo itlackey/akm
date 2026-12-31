@@ -15,7 +15,8 @@ import path from "node:path";
 import type { HarnessId } from "../core/config/config";
 import { findGitRepoRoot } from "../core/git-path-safety";
 import { defaultWhich, detectAgentCliProfiles, type WhichFn } from "../integrations/agent/detect";
-import { HARNESS_CONFIG_PLATFORMS, SESSION_LOG_HARNESSES } from "../integrations/harnesses";
+import { SESSION_LOG_HARNESSES } from "../integrations/harnesses";
+import { VALID_HARNESS_IDS } from "../integrations/harnesses/ids";
 import { listEndpointModels } from "../llm/model-list";
 
 // ── Types ───────────────────────────────────────────────────────────────────
@@ -212,7 +213,7 @@ export interface InstalledHarness {
  * like any other.
  */
 export function detectInstalledHarnesses(whichFn: WhichFn = defaultWhich): InstalledHarness[] {
-  const enableable = new Set<string>(HARNESS_CONFIG_PLATFORMS);
+  const enableable = new Set<string>(VALID_HARNESS_IDS);
   return detectAgentCliProfiles(undefined, whichFn).flatMap((found) =>
     found.available && found.resolvedPath && enableable.has(found.name)
       ? [{ platform: found.name as HarnessId, bin: found.bin, path: found.resolvedPath }]

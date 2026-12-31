@@ -21,7 +21,7 @@
  *      populated `content_hash` (the diff-persist provenance write, M-core-2);
  *   3. the durable `document_json` deep-equals `indexDocumentToStashEntry(doc)` —
  *      the exact IndexDocument `recognize` reconstructs — modulo the persist-time
- *      `fileSize` (attached by `withFileSize`, absent from the doc). This one
+ *      `fileSize` (attached by `withFileStat`, absent from the doc). This one
  *      equality SUBSUMES the old folded-search-fields and filter/ranking-signal
  *      arms: every one of those surfaces is derived from `document_json`.
  *
@@ -147,7 +147,7 @@ for (const { name, root } of STASHES) {
       }
     });
 
-    test("persisted document_json deep-equals recognize→IndexDocument (minus persist-time fileSize)", () => {
+    test("persisted document_json deep-equals recognize→IndexDocument (minus persist-time file fields)", () => {
       const expectedByKey = new Map(docs.map((d) => [docKey(d), indexDocumentToStashEntry(d)]));
       let asserted = 0;
       for (const r of rows) {
@@ -155,10 +155,10 @@ for (const { name, root } of STASHES) {
         expect(expected, `no recognize doc for ${rowKey(r)}`).toBeDefined();
         if (!expected) continue;
         const persisted = { ...r.entry };
-        // fileSize is attached at persist time by withFileSize; the doc-derived
-        // IndexDocument never carries it. Strip it for the structural comparison.
-        persisted.fileSize = undefined;
+        // fileSize and fileModified are attached at persist time by withFileStat; the doc-derived
+        // IndexDocument never carries them. Strip them for the structural comparison.
         delete persisted.fileSize;
+        delete persisted.fileModified;
         expect(persisted, `document_json for ${rowKey(r)}`).toEqual(expected);
         asserted += 1;
       }

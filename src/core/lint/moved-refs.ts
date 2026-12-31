@@ -9,9 +9,9 @@
  */
 
 import { heldAssetRef } from "../asset/asset-ref";
+import { fencedRegions } from "../asset/markdown-document";
 import { rewritePathTokens } from "../asset/ref-rewrite";
 import type { EventEnvelope } from "../events-types";
-import { findFenceRegions } from "./markdown-insertion";
 
 /** The ref a moved asset has now, and the link spelled as it is written to name it (a bare link stays bare). */
 export interface MovedTarget {
@@ -72,15 +72,17 @@ function loadMovedRefs(events: readonly EventEnvelope[]): MovedRefs {
   };
 }
 
-/**
- * `raw` with each link of `spellings` (as written, without a fragment) rewritten to its new spelling, outside code
- * fences, where a link is an example and not a reference.
- */
-export function rewriteMovedLinks(raw: string, spellings: ReadonlyMap<string, string>): string {
+/** `raw` with each line outside code fences rewritten: in a fence a link is an example and not a reference. */
+export function rewriteOutsideFences(raw: string, rewrite: (line: string) => string): string {
   const lines = raw.split("\n");
   const fenced = new Set<number>();
-  for (const { start, end } of findFenceRegions(lines)) for (let i = start; i <= end; i++) fenced.add(i);
+  for (const { start, end } of fencedRegions(raw)) for (let i = start; i <= end; i++) fenced.add(i);
+  return lines.map((line, index) => (fenced.has(index) ? line : rewrite(line))).join("\n");
+}
+
+/** `raw` with each link of `spellings` (as written, without a fragment) rewritten to its new spelling. */
+export function rewriteMovedLinks(raw: string, spellings: ReadonlyMap<string, string>): string {
   const spell = (bundleId: string | undefined, stem: string) =>
     spellings.get(bundleId === undefined ? stem : heldAssetRef(bundleId, stem));
-  return lines.map((line, index) => (fenced.has(index) ? line : rewritePathTokens(line, spell).text)).join("\n");
+  return rewriteOutsideFences(raw, (line) => rewritePathTokens(line, spell).text);
 }

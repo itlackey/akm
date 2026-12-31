@@ -5,164 +5,277 @@
 -->
 
 <script lang="ts">
-  import type { FrontmatterRead, Json } from "./types";
+  import { tick } from "svelte";
+  import Icon from "./Icon.svelte";
+  import MoreMenu from "./ui/MoreMenu.svelte";
+  import PropertyList from "./PropertyList.svelte";
+  import { propertyName, propertySummary, REF_KEYS, sessions } from "./property-names";
+  import type { FrontmatterRead, Json, PropertyChange } from "./types";
   let {
     properties,
-    disabled = false,
     onChange,
+    onText,
   }: {
     /** akm's reading of the file's frontmatter and the keys it knows for the type. */
     properties: FrontmatterRead;
-    disabled?: boolean;
-    /** A key was set (`value`) or removed; the editor asks akm to apply it to the text. */
-    onChange: (change: { key: string; value?: Json; remove?: true }) => void;
+    /** A key was set (`value`) or removed, on every keystroke; the editor asks akm to apply it to the text. */
+    onChange: (change: PropertyChange) => void;
+    /** The properties are wanted as text, with the document. */
+    onText: () => void;
   } = $props();
-  let newKey = $state(""),
-    newValue = $state("");
+  interface Field {
+    key: string;
+    kind: string;
+    required: boolean;
+    values?: readonly string[];
+    hint?: string;
+  }
+  let form = $state<HTMLElement>(),
+    customName = $state(""),
+    // Fields asked for, or emptied here: they stay while the person is in the form.
+    kept = $state<string[]>([]);
   const present = $derived(new Map(properties.entries.map((entry) => [entry.key, entry.value])));
-  const other = $derived(properties.entries.filter((entry) => !entry.known));
+  const automatic = $derived(
+    new Set(properties.entries.filter((entry) => entry.automatic || sessions(entry.value)).map((entry) => entry.key)),
+  );
+  // The keys in use and the ones akm requires. What akm writes itself is not asked for.
+  const fields = $derived<Field[]>(
+    [
+      ...properties.keys.filter(
+        (known) => kept.includes(known.key) || (!known.stamped && (known.required || present.has(known.key))),
+      ),
+      ...[...new Set([...present.keys(), ...kept])]
+        .filter((key) => !automatic.has(key) && !properties.keys.some((known) => known.key === key))
+        .map((key) => ({ key, kind: Array.isArray(present.get(key)) ? "list" : "text", required: false })),
+    ].sort((a, b) => Number(b.key === "title") - Number(a.key === "title")),
+  );
+  const offered = $derived(
+    properties.keys.filter((known) => !known.stamped && !fields.some((field) => field.key === known.key)),
+  );
   const scalar = (value: unknown) => value === null || value === undefined || typeof value !== "object";
-  /** A value the form can show as one field: text, a number, a flag or a plain list. */
-  const expressible = (kind: string, value: unknown) => kind !== "map" && (scalar(value) || Array.isArray(value));
-  const text = (value: unknown) =>
-    value === undefined || value === null
-      ? ""
-      : Array.isArray(value) && value.every(scalar)
-        ? value.join(", ")
-        : typeof value === "object"
-          ? JSON.stringify(value)
-          : String(value);
+  /** A value the form can hold and give back as it was: text, a number, a flag, or a list of those. */
+  const expressible = (kind: string, value: unknown) =>
+    value === undefined || value === null ? kind !== "map" : Array.isArray(value) ? value.every(scalar) : scalar(value);
+  const text = (value: unknown) => String(value ?? "");
+  const listed = (value: unknown): Json[] =>
+    Array.isArray(value) ? (value as Json[]) : text(value) ? [value as Json] : [];
   /** The value to set for what was typed; a number stays a number. */
   function typed(raw: string, before: unknown): Json {
     return typeof before === "number" && raw.trim() !== "" && Number.isFinite(Number(raw)) ? Number(raw) : raw;
   }
-  function commitText(key: string, raw: string, kind: string) {
-    const before = present.get(key);
-    if (raw === text(before)) return;
+  function change({ key }: Field, raw: string) {
+    keep(key);
     if (!raw.trim()) onChange({ key, remove: true });
-    else if (kind === "list")
-      onChange({
-        key,
-        value: raw
-          .split(",")
-          .map((item) => item.trim())
-          .filter(Boolean),
-      });
-    else onChange({ key, value: typed(raw, before) });
+    else onChange({ key, value: typed(raw, present.get(key)) });
   }
-  function add() {
-    if (!newKey.trim()) return;
-    onChange({ key: newKey.trim(), value: newValue });
-    newKey = "";
-    newValue = "";
+  function changeList(key: string, items: string[]) {
+    const before = listed(present.get(key));
+    keep(key);
+    lists[key] = items;
+    if (!items.length) onChange({ key, remove: true });
+    // An item that was not touched stays what it was: a number, or a date.
+    else onChange({ key, value: items.map((item) => before.find((old) => text(old) === item) ?? item) });
   }
+  // What a list holds until akm has written it: the chip is there at once.
+  let lists = $state<Record<string, string[]>>({});
+  const shownList = (key: string) => lists[key] ?? present.get(key);
+  function keep(key: string) {
+    if (!kept.includes(key)) kept.push(key);
+  }
+  const control = (key: string) => form?.querySelector<HTMLElement>(`[id="${CSS.escape(`prop-${key}`)}"]`);
+  async function add(key: string) {
+    if (!key) return;
+    keep(key);
+    customName = "";
+    await tick();
+    control(key)?.focus();
+  }
+  async function remove(key: string) {
+    kept = kept.filter((entry) => entry !== key);
+    delete lists[key];
+    onChange({ key, remove: true });
+    await tick();
+    form?.querySelector<HTMLElement>(".add-property button")?.focus();
+  }
+  /** What is in the box stays as it is typed; akm's reading of it is shown once the person is elsewhere. */
+  const shows = (value: string) => (input: HTMLTextAreaElement) => {
+    if (document.activeElement !== input) input.value = value;
+  };
 </script>
 
-<fieldset class="properties-form" {disabled}>
-  <legend>Properties</legend>
-  <div class="grid">
-    {#each properties.keys as known (known.key)}
-      {@const value = present.get(known.key)}
-      <label class="field" for={`prop-${known.key}`}
-        >{known.key}{known.required ? " (required)" : ""}
-        {#if known.kind === "flag"}<input
-            id={`prop-${known.key}`}
+<div class="properties-form" role="group" aria-label="Properties" bind:this={form}>
+  {#each fields as field (field.key)}
+    {@const value = present.get(field.key)}
+    {@const id = `prop-${field.key}`}
+    {@const name = propertyName(field.key)}
+    {@const list = field.kind === "list" || Array.isArray(value)}
+    {@const hint = text(value) === "" && !lists[field.key]?.length ? (field.hint ?? "") : ""}
+    <div class="property">
+      <label class="field-label" for={id} title={field.key}>{name}</label>
+      <div class="value">
+        {#if !expressible(field.kind, value)}<span class="structured" {id} tabindex="-1"
+            >{propertySummary(value)}<button
+              type="button"
+              class="btn-link"
+              aria-label="Edit as text: {name}"
+              onclick={onText}>Edit as text</button
+            ></span
+          >{:else if field.kind === "flag"}<input
+            {id}
             type="checkbox"
             checked={value === true}
-            aria-describedby={`prop-hint-${known.key}`}
-            onchange={(event) => onChange({ key: known.key, value: event.currentTarget.checked })}
-          />{:else if !expressible(known.kind, value)}<input
-            id={`prop-${known.key}`}
-            value={text(value)}
-            readonly
-            aria-describedby={`prop-hint-${known.key}`}
-          />{:else if known.values}<select
-            id={`prop-${known.key}`}
-            aria-describedby={`prop-hint-${known.key}`}
-            onchange={(event) => commitText(known.key, event.currentTarget.value, known.kind)}
-            ><option value="" selected={value === undefined}>Not set</option>{#each known.values as option}<option
+            onchange={(event) => {
+              keep(field.key);
+              onChange({ key: field.key, value: event.currentTarget.checked });
+            }}
+          />{:else if field.values}<select
+            {id}
+            aria-describedby={hint ? `${id}-hint` : undefined}
+            onchange={(event) => change(field, event.currentTarget.value)}
+            ><option value="" selected={value === undefined}>Not set</option>{#each field.values as option}<option
                 value={option}
                 selected={value === option}>{option}</option
               >{/each}</select
-          >{:else}<input
-            id={`prop-${known.key}`}
-            value={text(value)}
-            aria-describedby={`prop-hint-${known.key}`}
-            onchange={(event) => commitText(known.key, event.currentTarget.value, known.kind)}
-          />{/if}
-      </label>
-      <p class="hint muted small" id={`prop-hint-${known.key}`}>
-        {known.hint}{known.kind === "list" ? " Separate items with commas." : ""}{expressible(known.kind, value)
-          ? ""
-          : " Edit this one as text."}{known.stamped ? " akm sets it when it writes the file." : ""}
-      </p>
-    {/each}
-    {#each other as entry (entry.key)}
-      <label class="field" for={`prop-${entry.key}`}
-        >{entry.key}
-        <input
-          id={`prop-${entry.key}`}
-          value={text(entry.value)}
-          readonly={!expressible("text", entry.value)}
-          onchange={(event) =>
-            commitText(entry.key, event.currentTarget.value, Array.isArray(entry.value) ? "list" : "text")}
-        />
-      </label>
-      <p class="hint">
-        <button type="button" class="quiet" onclick={() => onChange({ key: entry.key, remove: true })}
-          >Remove {entry.key}</button
-        >
-      </p>
-    {/each}
+          >{:else if list}<PropertyList
+            {id}
+            {name}
+            refs={REF_KEYS.has(field.key)}
+            items={listed(shownList(field.key)).map(text)}
+            describedby={hint ? `${id}-hint` : undefined}
+            onchange={(items) => changeList(field.key, items)}
+          />{:else}<textarea
+            {id}
+            rows="1"
+            autocomplete="off"
+            aria-describedby={hint ? `${id}-hint` : undefined}
+            {@attach shows(text(value))}
+            oninput={(event) => change(field, event.currentTarget.value)}></textarea>{/if}
+        {#if hint}<p class="field-hint" id="{id}-hint">
+            {field.required ? "Required. " : ""}{hint}
+          </p>{/if}
+      </div>
+      {#if !field.required}<button
+          type="button"
+          class="btn-quiet remove"
+          aria-label="Remove {name}"
+          title="Remove {name}"
+          onclick={() => remove(field.key)}><Icon name="close" /></button
+        >{/if}
+    </div>
+  {/each}
+  <div class="add-property">
+    <MoreMenu label="Property to add" text="Add property" icon="plus" start>
+      {#each offered as known (known.key)}<button type="button" title={known.hint} onclick={() => add(known.key)}
+          >{propertyName(known.key)}</button
+        >{/each}
+      <input
+        class="custom"
+        bind:value={customName}
+        aria-label="Name of another property"
+        placeholder="Another name, then Enter"
+        autocomplete="off"
+        onkeydown={(event) => {
+          if (event.key !== "Enter" || !customName.trim()) return;
+          event.preventDefault();
+          void add(customName.trim());
+        }}
+      />
+    </MoreMenu>
   </div>
-  <div class="add">
-    <label>New property<input bind:value={newKey} /></label><label>Value<input bind:value={newValue} /></label><button
-      type="button"
-      class="btn-secondary"
-      aria-disabled={newKey.trim() ? undefined : "true"}
-      onclick={add}>Add property</button
-    >
-  </div>
-</fieldset>
+</div>
 
 <style>
   .properties-form {
-    margin: 0 0 var(--space-4);
-    padding: var(--space-3) var(--space-4);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    min-inline-size: 0;
-  }
-  legend {
-    font-size: var(--text-xs);
-    font-weight: 600;
-    padding-inline: var(--space-1);
-  }
-  .grid {
+    --control-height: var(--control-height-small);
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-1) var(--space-4);
+    --field-border: var(--border);
+    gap: var(--space-4);
+    container: properties / inline-size;
   }
-  .field {
+  .property {
     display: grid;
+    grid-template: "label remove" auto "value value" auto / minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+  }
+  label {
+    grid-area: label;
+    overflow-wrap: anywhere;
+  }
+  .value {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-area: value;
     gap: var(--space-1);
-    font-size: var(--text-xs);
-    font-weight: 550;
+    min-inline-size: 0;
   }
-  .hint {
-    margin: 0 0 var(--space-2);
+  .value :is(textarea, select) {
+    inline-size: 100%;
+    min-block-size: var(--control-height);
+    border-color: var(--field-border);
+    &:hover {
+      border-color: var(--border-strong);
+    }
+    &:focus-visible {
+      border-color: var(--link);
+    }
   }
-  .add {
+  /* A long value is read whole: the field grows with its text. */
+  textarea {
+    field-sizing: content;
+    max-block-size: 16rem;
+    padding-block: var(--space-1);
+    resize: none;
+  }
+  .value input[type="checkbox"] {
+    justify-self: start;
+    margin-block: var(--space-1);
+  }
+  .structured {
     display: flex;
-    flex-wrap: wrap;
-    align-items: end;
-    gap: var(--space-2) var(--space-3);
-    margin-top: var(--space-2);
-    font-size: var(--text-xs);
+    align-items: center;
+    gap: var(--space-3);
+    color: var(--muted);
   }
-  .add label {
-    display: grid;
-    gap: var(--space-1);
-    font-weight: 550;
+  .remove {
+    grid-area: remove;
+    min-block-size: var(--space-5);
+    padding: 0 var(--space-1);
+    color: var(--muted);
+  }
+  .add-property {
+    justify-self: start;
+    margin-inline-start: calc(-1 * var(--space-4));
+  }
+  .custom {
+    inline-size: 14rem;
+    margin: var(--space-2);
+  }
+  /* With the room for it the names stand in a column of their own. */
+  @container properties (width >= 34rem) {
+    .property {
+      grid-template: "label value remove" auto / 9rem minmax(0, 1fr) var(--control-height);
+      align-items: start;
+    }
+    label {
+      padding-block-start: var(--space-1);
+    }
+    .remove {
+      min-block-size: var(--control-height);
+    }
+  }
+  /* As high as a finger needs. */
+  @media (width < 48rem) {
+    .properties-form {
+      --control-height: 2.75rem;
+    }
+    textarea {
+      padding-block: var(--space-2);
+    }
+    .remove {
+      min-inline-size: var(--control-height);
+      min-block-size: var(--control-height);
+    }
   }
 </style>

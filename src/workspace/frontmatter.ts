@@ -7,12 +7,16 @@
  * type (and which are required), and the application of key changes to a text that leaves everything else as written.
  */
 
+import { BOOKKEEPING_FRONTMATTER_KEYS } from "../core/asset/frontmatter";
 import { changeFrontmatter, type FrontmatterChange, readFrontmatter } from "../core/asset/frontmatter-edit";
 import { frontmatterKeysFor } from "../core/asset/type-keys";
 import { UsageError } from "../core/errors";
 import { akmBundleFile, typeOfText } from "./check-text";
 
 const MARKDOWN_PATH = /\.(?:md|markdown)$/i;
+
+/** The keys akm writes and keeps itself, whatever the type: nobody has to fill them in. */
+const AUTOMATIC = new Set<string>([...BOOKKEEPING_FRONTMATTER_KEYS, "type", "generated", "verified", "provenance"]);
 
 /** The frontmatter of `content` as the text of `path` in `bundle`: entries in file order, and the keys akm knows for its type. */
 export function frontmatter(input: { bundle: string; path: string; content: string }) {
@@ -29,7 +33,10 @@ export function frontmatter(input: { bundle: string; path: string; content: stri
     /** A Markdown file: akm reads frontmatter from it, and the body starts at `bodyStart` in the text. */
     markdown: MARKDOWN_PATH.test(relative),
     bodyStart: reading.bodyStart,
-    entries: reading.entries.map((entry) => ({ ...entry, known: known.some((key) => key.key === entry.key) })),
+    entries: reading.entries.map((entry) => {
+      const key = known.find((each) => each.key === entry.key);
+      return { ...entry, known: !!key, automatic: key?.stamped === true || AUTOMATIC.has(entry.key) };
+    }),
     ...(reading.error ? { error: reading.error } : {}),
     keys: known,
   };

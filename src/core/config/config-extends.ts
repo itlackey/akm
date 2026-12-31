@@ -324,24 +324,27 @@ function assertConfigExtendsPhysicalContainment(root: string, candidate: string,
  * value comes from — `"local"` when the local file's own raw JSON sets it,
  * `"extends:<ref>"` for the nearest chain member that sets it (the ref by
  * which that member is reached), or `"default"` when no layer sets it
- * (`DEFAULT_CONFIG` or schema default supplies it). Computed lazily by
- * re-walking the raw layers on each call — no merge-time bookkeeping.
+ * (`DEFAULT_CONFIG` or schema default supplies it).
  */
 // TODO(0.11:reader-conversions): `--show-source` walks the `extends` chain; `akm migrate apply` inlines it (configFile).
 // 0.11 stops reading it once migrate has converted installs.
 export function getConfigValueSource(dotted: string): string {
+  return readConfigValueSources()(dotted.split(".").filter((s) => s.length > 0));
+}
+
+/** {@link getConfigValueSource} for a caller with many keys, each as its segments: the raw layers are read once. */
+export function readConfigValueSources(): (segments: string[]) => string {
   const configPath = getConfigPath();
   const text = readConfigText(configPath);
-  if (text === undefined) return "default";
-  const liftedConfig = runConfigFilePipeline(text, configPath);
-  const segments = dotted.split(".").filter((s) => s.length > 0);
-  for (const layer of collectExtendsLayers(liftedConfig, configPath)) {
-    const effectiveLayer = layer.ref === undefined ? layer.raw : sanitizeInheritedConfig(layer.raw, layer.ref);
-    if (hasRawPath(effectiveLayer, segments)) {
-      return layer.ref === undefined ? "local" : `extends:${layer.ref}`;
-    }
-  }
-  return "default";
+  const layers =
+    text === undefined
+      ? []
+      : collectExtendsLayers(runConfigFilePipeline(text, configPath), configPath).map(({ ref, raw }) =>
+          ref === undefined
+            ? { source: "local", raw }
+            : { source: `extends:${ref}`, raw: sanitizeInheritedConfig(raw, ref) },
+        );
+  return (segments) => layers.find((layer) => hasRawPath(layer.raw, segments))?.source ?? "default";
 }
 
 export function hasRawPath(raw: unknown, segments: string[]): boolean {

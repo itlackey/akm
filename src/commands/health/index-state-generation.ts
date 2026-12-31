@@ -33,7 +33,14 @@ export function collectIndexStateGenerationAdvisory(stateDb: Database): HealthCh
       mismatches += 1;
       if (sample.length < 5) sample.push({ entryId: row.entry_id, entryRef: row.entry_ref, indexedRef });
     }
-    if (mismatches === 0) return undefined;
+    if (mismatches === 0)
+      return {
+        name: "index-state-generation",
+        kind: "deterministic",
+        status: "pass",
+        confidence: "high",
+        message: "The usage links in state.db match the index.",
+      };
     return {
       name: "index-state-generation",
       kind: "deterministic",

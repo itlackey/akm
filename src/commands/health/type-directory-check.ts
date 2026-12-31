@@ -25,7 +25,7 @@ import { parseFrontmatter } from "../../core/asset/frontmatter";
 import { findAsset } from "../../core/assets/read";
 import { typeDeclaredByLocation } from "../../core/assets/type";
 import { resolveSourceEntries, sourcePaths } from "../../indexer/search/search-source";
-import { getAllEntries } from "../../storage/repositories/index-entries-repository";
+import { holdsNoFile, listEntryLocations } from "../../storage/repositories/index-entry-mapper";
 import { readHealthIndex } from "./read-index";
 import type { HealthCheckResult } from "./types";
 
@@ -48,6 +48,11 @@ export interface TypeDirectoryEntry {
  */
 function declaredTypeFor(entry: TypeDirectoryEntry): string | undefined {
   return typeDeclaredByLocation({ adapterId: entry.adapterId, root: entry.root, path: entry.filePath });
+}
+
+function disagrees(entry: TypeDirectoryEntry): boolean {
+  const declared = declaredTypeFor(entry);
+  return declared !== undefined && declared !== entry.type;
 }
 
 export interface TypeDirectoryDisagreement {
@@ -183,22 +188,22 @@ export function collectTypeDirectoryAdvisory(stashRoot: string): HealthCheckResu
     // Directory intent is read only from inside the bundle root that owns the entry.
     // Both spellings of each root: indexed paths may be realpaths (a symlinked
     // stash, macOS /var -> /private/var) while config holds the configured path.
-    const roots = sourcePaths(resolveSourceEntries(stashRoot)).flatMap((root) => {
-      const resolved = path.resolve(root);
-      try {
-        return [resolved, fs.realpathSync.native(resolved)];
-      } catch {
-        return [resolved];
-      }
-    });
-    const entries = getAllEntries(indexDb).map((entry) => ({
-      ref: entry.itemRef,
-      filePath: entry.filePath,
-      type: entry.type,
-      adapterId: entry.adapterId,
-      root:
-        roots.filter((root) => entry.filePath.startsWith(root + path.sep)).sort((a, b) => b.length - a.length)[0] ?? "",
-    }));
+    const roots = sourcePaths(resolveSourceEntries(stashRoot))
+      .flatMap((root) => {
+        const resolved = path.resolve(root);
+        try {
+          return [resolved, fs.realpathSync.native(resolved)];
+        } catch {
+          return [resolved];
+        }
+      })
+      .sort((a, b) => b.length - a.length);
+    const entries = listEntryLocations(indexDb)
+      .map((entry) => ({
+        ...entry,
+        root: roots.find((root) => entry.filePath.startsWith(root + path.sep)) ?? "",
+      }))
+      .filter((entry) => disagrees(entry) && !holdsNoFile(indexDb, entry.ref));
     return buildTypeDirectoryAdvisory(entries, undefined, (absPath) =>
       absPath.startsWith(stashRoot) ? path.relative(stashRoot, absPath) : absPath,
     );

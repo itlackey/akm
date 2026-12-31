@@ -31,8 +31,8 @@ Desktop's version is the AKM version it embeds; it is built from the released `a
 package, in the same release. The app checks this repository's GitHub releases
 (`itlackey/akm`) when it starts and every six hours, with no token and no other server.
 
-**Desktop updates** on the Software page chooses the release line it follows: **Stable
-releases**, or **Stable and prerelease releases** (alpha, beta and rc). The choice is saved with
+**Release channel → AKM Desktop** on the Software page chooses the release line it follows: **Stable**
+releases only, or **Prerelease**: stable releases and alpha, beta and rc. The choice is saved with
 Desktop's preferences (`akm-desktop/preferences.json` under the config directory) and a change
 checks again at once. Until you choose, the line is the stage of the embedded version: a
 stable build follows stable releases only, a build of a stage release (alpha, beta, rc)
@@ -44,7 +44,7 @@ with an older release, so a prerelease build set to stable stays until the next 
 - **Linux AppImage and Windows:** the update downloads in the background and installs when
   you quit AKM Desktop. Software shows the state, and says when a download, not the check,
   failed. A Linux build that is not an AppImage does not check for updates, and Software says
-  so.
+  so, with the reason under **Installation**.
 - **macOS:** Software says a newer version is available and links to its release page.
   macOS applies an update only to a signed app, so download and replace the app yourself.
 - Set `AKM_DESKTOP_UPDATES=off` to turn the check off; Software says that it is off. A
@@ -72,80 +72,82 @@ Both read the same data directory. Software shows both versions and says what to
 differ:
 
 - **Host older than Desktop:** if Desktop's engine changed the index layout, the host CLI asks
-  you to upgrade. Use **Update CLI & plugins**.
+  you to upgrade. Use **Update akm and plugins**.
 - **Host newer than Desktop:** Desktop refuses an index layout it does not know
-  (`INDEX_SCHEMA_INCOMPATIBLE`) and tells you to update AKM Desktop. Update CLI & plugins is
+  (`INDEX_SCHEMA_INCOMPATIBLE`) and tells you to update AKM Desktop. Update akm and plugins is
   held back while the latest release is newer than Desktop's engine, so a host upgrade never
   leaves Desktop behind.
 
 ## First-run setup
 
-A computer with no library shows **Set up akm on this computer** on Home; **Settings → Bundles & index** and
-**Settings → Software** have **Run setup again**, and an error that says the library is missing links to `/setup`.
-Setup keeps no "done" flag: every step shows what is true now, so running it again only offers what is still missing.
-Nothing runs until you press a button.
+On a computer with no library the app opens on `/setup`, and Library, Review and Activity lead there; Settings stays
+open. **Settings → Software** has **Run setup again**, and an error that says the library is missing links to `/setup`.
+Setup is three steps, one open at a time; the heading of a step opens it, and a step that is done is one line. It keeps
+no "done" flag: every step shows what is true now, so running it again only offers what is still missing. It opens on
+the first step this computer needs, and a step that finishes opens the next. Nothing runs until you press a button.
 
-1. **Your library.** The folder where akm keeps what agents learn (`~/akm` unless you choose another) and the
+1. **Create your library.** The folder where akm keeps what agents learn (`~/akm` unless you choose another) and the
    official starter bundle (`itlackey/akm-stash`), ticked, which downloads from GitHub. Creating the library is
    `akm bundle create` (`setup.apply`); the starter bundle is `bundles.add`. A failed download does not undo the library;
-   **Retry** repeats it.
+   **Try again** repeats it.
 2. **Connect your agents.**
    - **akm command-line tool**, ticked when it is missing: it installs akm of Desktop's own release to
      `~/.local/bin` (`%LOCALAPPDATA%\akm` on Windows), so that an agent without a plugin can use akm from a shell. When one is installed, setup shows its
-     version, and offers **Update CLI & plugins** only when it is older than the engine built into the app.
-   - One card per harness found (Claude Code, Codex, and OpenCode or OpenCode 2: the same `opencode` program, told
+     version, and offers **Update akm and plugins** only when it is older than the engine built into the app.
+   - One row per harness found (Claude Code, Codex, and OpenCode or OpenCode 2: the same `opencode` program, told
      apart by its version), with the installed plugin's version. The plugin installs from the channel chosen on
-     Settings → Software (**New plugin channel**); until one is chosen, the channel Desktop is on: a stable Desktop
+     Settings → Software (**Release channel → akm and its plugins**); until one is chosen, the channel Desktop is on: a stable Desktop
      installs the stable plugin, and a prerelease Desktop the `next` one. Plugins share akm's major and minor version
      and number their builds on their own, so a plugin built for another minor is flagged. OpenCode resolves its
-     plugin's exact version when it starts, so its card shows the package it configured. The restart note is shown
+     plugin's exact version when it starts, so its row shows the package it configured. The restart note is shown
      only for a plugin this run installed.
-   - **Let akm use this agent** (ticked) enables the agent in akm's config (`akm setup --yes --harness=<agents>` through
+   - **Let akm use** the agent (ticked) enables the agent in akm's config (`akm setup --yes --harness=<agents>` through
      `setup.apply`) so that `akm agent` and tasks can run on it. The first agent enabled is the default harness, so
      several never leave the default ambiguous. Enabling does not turn learning on: while learning is off, setup writes
      off with it, so the agent takes none of akm's learning calls.
-   - **Let akm learn in the background** is a separate choice, off unless you turn it on, because learning (improve,
+   - **Let akm learn in the background** is a separate menu, **Off** unless you turn it on, because learning (improve,
      judging, extraction) uses model quota. Off writes the one host-wide switch (`improve.enabled: false`), which stops `akm improve` and the plugins' end-of-session `akm proposal extract`; the schedule is left alone. Turned on, it removes the switch (and the seven per-process switches earlier Desktop versions wrote),
-     ensures the `improve` task exists and is enabled on every save (adding it from akm's template when the library has none) and asks where to run:
-     **akm itself** (the default: a model reached through a connection, not an agent program; `improve.connection`) or
+     ensures the `improve` task exists and is enabled on every save (adding it from akm's template when the library has none) and runs where the menu says:
+     **On, with a model connection** (akm calls the model itself, with no agent program; `improve.connection`) or
      any enabled agent (`improve.harness`), with akm's own note on whether that agent can be limited to reading and
-     searching (a warning when it cannot). akm itself needs a connection: enter its endpoint, model and the NAME of the
-     variable holding its key (never the key); with none configured and none entered it cannot be chosen. Turning
-     learning on removes every `enabled: false` of those processes, a person's own included, because the config does not
+     searching (a warning when it cannot). With no connection configured, enter its endpoint, its model and the NAME of the
+     variable holding its key (never the key); until then learning stays off and setup says what is missing. An existing
+     connection is changed in Settings → Connections, and another one chosen in Settings → Configuration → Background
+     learning. Turning learning on removes every `enabled: false` of those processes, a person's own included, because the config does not
      say who wrote it. The result reports what akm says afterwards. Learning reads on wherever akm's model calls could
      run with nothing switched off, scheduled or not (an only agent akm made its default harness, with no connection,
      takes them at every session end), so that state is shown, not hidden.
    - **Bun.** The Claude Code and Codex hooks are TypeScript files that the harness starts with `bun`; the standalone
      akm CLI does not provide a `bun` command, so Bun is the plugin's own runtime, not just a way to get akm. When Bun
-     is missing the card shows Bun's official install command with **Copy** and **Check again**. Desktop never runs
-     Bun's installer. OpenCode plugins carry their own akm and need no Bun from you.
-3. **Try it.** A real search of the new library, then one line per connected harness to paste into it. Desktop counts
+     is missing the step says so once, above the agents, with Bun's official install command, **Copy** and **Check
+     again**, and the step is not marked done. Desktop never runs Bun's installer. OpenCode plugins carry their own akm and need no Bun from you.
+3. **Check that it works.** A real search of the new library, then one line per connected harness to paste into it. Desktop counts
    the searches akm records for today and says so only when that count rises; it cannot tell which program searched, so
    check one harness at a time. After two minutes without a search it lists what to check (restart the harness, trust
    the Codex hooks, Bun on the harness's PATH).
 
 ## Host CLI and harness plugins
 
-1. Use **Install AKM CLI** if the host has none. The official release installer
+1. Use **Install akm** if the host has none. The official release installer
    verifies checksums and installs without sudo or an administrator: `install.sh` to
    `~/.local/bin` on Linux and macOS (add it to your terminal PATH if absent; Desktop
    already searches it), and on Windows `install.ps1`, run as
    `powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1`, to `%LOCALAPPDATA%\akm`,
    which it adds to your user PATH.
-2. Use **Check CLI & plugins**, then **Update CLI & plugins**. These run
-   `akm upgrade --check` and `akm upgrade`, including AKM's migration and
+2. Use **Check for updates**, then **Update akm and plugins**, which is there unless akm
+   reports that everything is up to date. These run `akm upgrade --check` and `akm upgrade`, including AKM's migration and
    compatibility handling. Desktop does not switch an existing installation's
    channel, force downgrades or replace a package-local CLI.
 3. Install AKM for an existing Claude Code, Codex, OpenCode 1 or OpenCode 2
    harness using its native installer. Desktop asks akm (`plugins.state`, `plugins.installPlan`, in the engine built
    into the app) what each harness has and which commands install the plugin, then runs those commands through the
    harness's own program; it holds no plugin id, marketplace step or package name of its own. OpenCode 1 and 2 are one row, labelled by the
-   installed version. **New plugin channel** (Stable or Prerelease) is remembered with
+   installed version. **Release channel → akm and its plugins** (Stable or Prerelease) is remembered with
    Desktop's preferences and is what first-run setup installs too; until chosen it is
    Desktop's own stage. An existing marketplace's channel stays unchanged, and once
-   **Check CLI & plugins** has run each installed plugin's row says which channel it
-   follows (the stable channel, the prerelease channel, or pinned to one version), as
-   `akm upgrade --check` read it. Claude/Codex
+   **Check for updates** has run each installed plugin's row says so when it follows another
+   channel (stable releases, prereleases, or pinned to one version), as
+   `akm upgrade --check` read it. The path, the installer and the last command are under **Installation**. Claude/Codex
    hooks need Bun. Codex still requires native `/hooks` review: installation is not approval.
    Restart the harness to load a newly installed plugin.
 

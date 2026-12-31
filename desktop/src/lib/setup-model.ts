@@ -5,6 +5,8 @@
 /** First-run setup as a view model. Every state here is derived from what akm and the host report; none is stored. */
 
 import type { GetResult } from "./client";
+import { missingConnection } from "./connections-model.ts";
+import { agentLabel } from "./format.ts";
 import type { Bundle } from "./types";
 
 export type Starter = GetResult<"/bundles">["starter"];
@@ -28,15 +30,9 @@ export interface HostSnapshot {
   harnesses: HostHarness[];
 }
 
-export const harnessNames: Record<string, string> = {
-  claude: "Claude Code",
-  codex: "Codex",
-  opencode: "OpenCode",
-};
-
-/** The harness's name for a person: OpenCode 2 installs as the same `opencode` program and is told apart by its major. */
+/** The agent's name for a person: OpenCode 2 installs as the same `opencode` program and is told apart by its major. */
 export const harnessLabel = (harness: { id: string; major?: number }) =>
-  harness.id === "opencode" && harness.major === 2 ? "OpenCode 2" : (harnessNames[harness.id] ?? harness.id);
+  harness.id === "opencode" && harness.major === 2 ? "OpenCode 2" : agentLabel(harness.id);
 
 /**
  * The one release channel for the host's CLI and plugins: the saved choice, else the channel akm reports the installed
@@ -54,22 +50,22 @@ export const pluginChannel = (
 
 /** What the harness says about the akm plugin, in words. */
 export function pluginLine(harness: HostHarness): string {
-  if (!harness.installed) return "Harness not found";
-  if (!harness.runnable) return "Harness could not start";
+  if (!harness.installed) return "Not installed";
+  if (!harness.runnable) return "Could not start";
   const plugin = harness.plugin;
-  if (!plugin) return "AKM plugin not checked";
+  if (!plugin) return "akm plugin not checked";
   const version = plugin.version ? ` ${plugin.version}` : "";
   switch (plugin.state) {
     case "missing":
-      return "AKM plugin not installed";
+      return "akm plugin not installed";
     case "installed":
-      return `AKM plugin${version} installed`;
+      return `akm plugin${version}`;
     case "disabled":
-      return `AKM plugin${version} installed but turned off in the harness`;
+      return `akm plugin${version}, turned off`;
     case "configured":
-      return `AKM plugin ${plugin.spec ?? ""} configured (OpenCode installs it when it starts)`.replace("  ", " ");
+      return "akm plugin set up. OpenCode installs it when it starts";
     default:
-      return "AKM plugin could not be verified";
+      return "akm plugin could not be checked";
   }
 }
 
@@ -95,7 +91,7 @@ export function pluginPlan<T extends { harness: string }>(
 export const pluginNeedsUpdate = (plan: { outcome?: string } | undefined): boolean =>
   ["pending", "deferred", "failed"].includes(plan?.outcome ?? "");
 
-/** Nothing is configured: no bundle and no working library. Home shows setup instead of health failures then. */
+/** Nothing is configured: no bundle and no working library. The app opens on Setup then. */
 export const isUnconfigured = (listing: { bundles: unknown[]; workingStash: unknown | null }) =>
   listing.bundles.length === 0 && !listing.workingStash;
 
@@ -148,9 +144,7 @@ export function agentCards(host: HostSnapshot, detected: Detected): AgentCard[] 
         name: harnessLabel(harness),
         version: harness.version,
         state,
-        ...(state === "connected"
-          ? { plugin: { text: version ? `AKM plugin ${version}` : `AKM plugin ${harness.plugin?.spec ?? ""}`.trim() } }
-          : {}),
+        ...(state === "connected" ? { plugin: { text: version ? `akm plugin ${version}` : "akm plugin set up" } } : {}),
         needsBun: ["claude", "codex"].includes(harness.id) && host.bun?.installed === false,
         learning: {
           available: seen !== undefined,
@@ -202,7 +196,7 @@ export function learnPlan(detected: Detected, agents: string[], input: LearnInpu
   const connection = endpoint && model ? { endpoint, model, ...(keyEnv ? { apiKeyEnv: keyEnv } : {}) } : undefined;
   const problem =
     on && where === "internal" && detected.connection === null && !connection
-      ? "akm itself needs a model connection: enter an endpoint and a model below, or choose an agent."
+      ? "Enter an endpoint and a model, or choose an agent."
       : undefined;
   const target = on && where !== "internal" ? where : null;
   const changed =
@@ -227,13 +221,23 @@ export function learnPlan(detected: Detected, agents: string[], input: LearnInpu
   };
 }
 
+/** Where akm's own model calls run, in akm's words with its names for things replaced by the ones this app shows. */
+export const runsOn = (detected: Detected): string =>
+  detected.modelCalls.description
+    .replace(/\.$/, "")
+    .replace(/^harness "([^"]*)"/, (_, name) => agentLabel(detected.learning.harness ?? name))
+    .replace(/^connection "([^"]*)"/, "the connection “$1”");
+
+/** The connection learning is set to use, when there is none of that name; "" when nothing is missing. */
+export const learningMisses = (detected: Detected): string => missingConnection(detected.modelCalls.description);
+
 /** What setup says after turning learning on or off: only what `setup.detect` reports afterwards. */
-export function learnReceipt(next: Detected, wantedOn: boolean, agentName: string | undefined): string {
-  if (!learningRuns(next)) {
-    return wantedOn ? "Background learning stays off." : "Background learning is off.";
-  }
-  const where = next.learning.harness ? (agentName ?? next.learning.harness) : "akm itself";
-  return `Background learning is on and runs on ${where}: ${next.modelCalls.description.replace(/\.$/, "")}.`;
+export function learnReceipt(next: Detected, wantedOn: boolean): string {
+  if (!learningRuns(next)) return wantedOn ? "Background learning stays off." : "Background learning is off.";
+  const gone = learningMisses(next);
+  return gone
+    ? `Background learning is on, but its connection “${gone}” does not exist.`
+    : `Background learning is on. It runs on ${runsOn(next)}.`;
 }
 
 /** The prompt to paste into a harness so that it searches akm, written for each harness's own surface (OpenCode 1 and 2 share one). */

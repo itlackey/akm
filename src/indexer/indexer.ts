@@ -21,9 +21,10 @@ import { resolveSourcesForOrigin } from "../registry/origin-resolve";
  * embedding vectors. Each pass keeps its own cursor, so a change to one
  * pass's inputs re-runs only that pass:
  *
- *   - entries / FTS: `entries.content_hash` per file plus the per-directory
- *     walk fingerprint (`index_dir_state`); the FTS rows are written in the
- *     same transaction as the entries row (`upsertEntry`), never separately.
+ *   - entries / FTS: `entries.content_hash` per file plus, per directory, the
+ *     walk fingerprint and the stat of each file (`index_dir_state`); the FTS
+ *     rows are written in the same transaction as the entries row
+ *     (`upsertEntry`).
  *   - embeddings: `embeddings.model` per row; a row whose search text changed
  *     is deleted by `upsertEntry`, a row whose model differs from the
  *     configured one is re-embedded by the next pass.
@@ -282,7 +283,7 @@ function finalizeIndex(args: {
   onProgress: (event: IndexProgressEvent) => void;
 }): { tFtsEnd: number } {
   const { db, sources, signal, onProgress } = args;
-  // Rows replaced or removed since its BM25 totals were taken leave them off; recompute them (#1048).
+  // A SQLite before 3.54 leaves removed rows in the BM25 totals of a table that another one wrote (#1048).
   const rebuilt = rebuildFtsIfTotalsStale(db);
   onProgress({
     phase: "fts",
@@ -592,9 +593,8 @@ async function akmIndexReal(options: IndexOptions): Promise<IndexResponse> {
     // `--full` folds into `isIncremental`: a full run drains every directory
     // through the same diff-persist path as an incremental one.
     canonicalizeStoredPaths(db);
-    const prevBuiltAt = getMeta(db, "builtAt");
-    const isIncremental = !full && servesLibrary(getMeta(db, "stashDir"), stashDir) && !!prevBuiltAt;
-    const builtAtMs = isIncremental && prevBuiltAt ? new Date(prevBuiltAt).getTime() : 0;
+    const isIncremental =
+      !full && servesLibrary(getMeta(db, "stashDir"), stashDir) && getMeta(db, "builtAt") !== undefined;
     const mode = isIncremental ? "incremental" : "full";
 
     onProgress({
@@ -624,7 +624,7 @@ async function akmIndexReal(options: IndexOptions): Promise<IndexResponse> {
       warnings,
       complete,
       incompleteSources,
-    } = await scanSourceDirs(db, sources, isIncremental, builtAtMs, onProgress, !clean);
+    } = await scanSourceDirs(db, sources, isIncremental, onProgress, !clean);
     // …then write it in one transaction: `item_ref = <bundle>//<conceptId>`
     // plus canonical bundle/adapter provenance.
     // A source that did not resolve this run keeps its last-known-good rows through a library switch.
@@ -890,14 +890,17 @@ type LookupDatabaseOpener = (dbPath: string) => Database | undefined;
 async function lookupBundleRefWithResolutionUsing(
   ref: BundleRef,
   openLookupDatabase: LookupDatabaseOpener,
-  /** The opener hands out a handle the caller owns and closes. */
-  borrowed = false,
-  /** Record the row an asset the index lacks (a file added outside akm); otherwise the index is left as it is. */
-  persist = false,
+  options: {
+    /** The opener hands out a handle the caller owns and closes. */
+    borrowed?: boolean;
+    /** Record the row an asset the index lacks (a file added outside akm); otherwise the index is left as it is. */
+    persist?: boolean;
+    /** The asset `ref` names, from a caller that has looked it up. */
+    found?: Asset;
+  },
 ): Promise<BundleRefLookupResolution> {
   const sources = await resolveLookupSources();
   if (sources.length === 0) return { entry: null };
-  const qualified = Boolean(ref.bundle);
   if ((ref.bundle ? resolveSourcesForOrigin(ref.bundle, sources) : sources).length === 0) return { entry: null };
 
   let db: Database | undefined;
@@ -910,7 +913,9 @@ async function lookupBundleRefWithResolutionUsing(
   /** `absent`: the index holds no row for the asset at all, so a read-write lookup records one; a stale row is `akm index`'s. */
   const resolved = (entry: IndexEntry | null, asset?: Asset, absent = false): BundleRefLookupResolution => {
     const fileEntry =
-      !entry && asset ? entryOnMiss(asset, sourceOfBundle(sources, asset.bundle), persist && absent) : undefined;
+      !entry && asset
+        ? entryOnMiss(asset, sourceOfBundle(sources, asset.bundle), options.persist === true && absent)
+        : undefined;
     return {
       entry,
       ...(asset ? { asset } : {}),
@@ -920,7 +925,7 @@ async function lookupBundleRefWithResolutionUsing(
   };
   try {
     // An asset the walk does not reach is not in the bundle: `findAsset` does not find it.
-    const asset = lookupAsset(makeBundleRef(ref.bundle, ref.conceptId));
+    const asset = options.found ?? lookupAsset(makeBundleRef(ref.bundle, ref.conceptId));
     if (!asset) return resolved(null);
     const bundleId = asset.bundle;
     const source = sourceOfBundle(sources, bundleId);
@@ -934,7 +939,7 @@ async function lookupBundleRefWithResolutionUsing(
     ) {
       isUsableWorkflowSource(source.path, ownerPath);
     }
-    const inputRef = makeBundleRef(qualified ? ref.bundle : undefined, asset.conceptId);
+    const inputRef = makeBundleRef(ref.bundle, asset.conceptId);
     let entry: IndexEntry | null | undefined;
     try {
       const id = db ? findEntryIdByRef(db, asset.ref) : undefined;
@@ -970,7 +975,7 @@ async function lookupBundleRefWithResolutionUsing(
     // concept: no later source can retarget it.
     return resolved(null, asset, true);
   } finally {
-    if (db && !borrowed) closeDatabase(db);
+    if (db && !options.borrowed) closeDatabase(db);
   }
 }
 
@@ -982,7 +987,7 @@ export async function lookupBundleRefWithResolution(
   ref: BundleRef,
   persist = false,
 ): Promise<BundleRefLookupResolution> {
-  return lookupBundleRefWithResolutionUsing(ref, openExistingDatabase, false, persist);
+  return lookupBundleRefWithResolutionUsing(ref, openExistingDatabase, { persist });
 }
 
 /**
@@ -991,9 +996,9 @@ export async function lookupBundleRefWithResolution(
  */
 export async function lookupBundleRefWithResolutionReadonly(
   ref: BundleRef,
-  options?: { isolatedSnapshot: boolean },
+  options: { found?: Asset } = {},
 ): Promise<BundleRefLookupResolution> {
-  return lookupBundleRefWithResolutionUsing(ref, (dbPath) => openReadonlyIndexOrRefuse(dbPath, options));
+  return lookupBundleRefWithResolutionUsing(ref, openReadonlyIndexOrRefuse, options);
 }
 
 /** Resolve an adapter-owned `[bundle//]conceptId` without interpreting its path as an AKM type. */
@@ -1003,29 +1008,23 @@ export async function lookupBundleRef(ref: BundleRef): Promise<IndexEntry | null
   return resolution.entry;
 }
 
-/**
- * Resolve one execution source without opening the live index database for
- * write or allowing SQLite read-lock bookkeeping to touch its SHM file.
- */
+/** Resolve one execution source without opening the index for write. */
 export async function lookupBundleRefReadonly(ref: BundleRef): Promise<IndexEntry | null> {
-  const resolution = await lookupBundleRefWithResolutionReadonly(ref, { isolatedSnapshot: true });
+  const resolution = await lookupBundleRefWithResolutionReadonly(ref);
   if (resolution.indexError !== undefined) throw resolution.indexError;
   return resolution.entry;
 }
 
 /**
- * {@link lookupBundleRefReadonly} for many refs through one snapshot of the
- * index, which is copied once rather than once per ref. A ref that does not
- * resolve, or an index that cannot be read, gives `null` for that ref.
+ * {@link lookupBundleRefReadonly} for many refs through one connection. A ref
+ * that does not resolve, or an index that cannot be read, gives `null` for that
+ * ref.
  */
-export async function lookupBundleRefsReadonly(
-  refs: readonly BundleRef[],
-  options: { isolatedSnapshot?: boolean } = {},
-): Promise<Array<IndexEntry | null>> {
+export async function lookupBundleRefsReadonly(refs: readonly BundleRef[]): Promise<Array<IndexEntry | null>> {
   if (refs.length === 0) return [];
   let db: Database | undefined;
   try {
-    db = openReadonlyExistingDatabase(getDbPath(), { isolatedSnapshot: options.isolatedSnapshot ?? true });
+    db = openReadonlyExistingDatabase(getDbPath());
   } catch {
     // Unreadable index: every ref stays unresolved.
   }
@@ -1033,7 +1032,7 @@ export async function lookupBundleRefsReadonly(
     const entries: Array<IndexEntry | null> = [];
     for (const ref of refs) {
       try {
-        entries.push((await lookupBundleRefWithResolutionUsing(ref, () => db, true)).entry);
+        entries.push((await lookupBundleRefWithResolutionUsing(ref, () => db, { borrowed: true })).entry);
       } catch {
         entries.push(null);
       }

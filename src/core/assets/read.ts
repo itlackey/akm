@@ -47,13 +47,22 @@ export function qualifyRef(input: string, from?: { bundle: BundleAddress }): str
 
 /**
  * {@link qualifyRef} and {@link findAsset} in one pass: the asset an input ref names, as `qualifyRef` would qualify it
- * (the same bundle order, the same warning), read once. Undefined when no bundle holds it.
+ * (the same bundle order, the same warning), read once. Undefined when no bundle holds it. `asIndexed`: for a reader of
+ * the index ({@link AssetBundle.read}).
  */
-export function lookupAsset(input: string, from?: { bundle: BundleAddress }): Asset | undefined {
-  return resolveInput(input, from).asset;
+export function lookupAsset(
+  input: string,
+  from?: { bundle: BundleAddress },
+  options: { asIndexed?: boolean } = {},
+): Asset | undefined {
+  return resolveInput(input, from, options.asIndexed).asset;
 }
 
-function resolveInput(input: string, from?: { bundle: BundleAddress }): { ref: string; asset?: Asset } {
+function resolveInput(
+  input: string,
+  from?: { bundle: BundleAddress },
+  asIndexed = false,
+): { ref: string; asset?: Asset } {
   const parsed = parseBundleRef(input);
   const all = lookupBundles(from?.bundle);
   const fromName = from && bundleNameOf(from.bundle);
@@ -61,7 +70,7 @@ function resolveInput(input: string, from?: { bundle: BundleAddress }): { ref: s
   const candidates = parsed.bundle === undefined ? order : order.filter((bundle) => bundle.name === parsed.bundle);
   const find = (conceptId: string): Asset | undefined => {
     for (const bundle of candidates) {
-      const found = readExact(bundle, conceptId);
+      const found = readExact(bundle, conceptId, asIndexed);
       if (found) return found;
     }
     return undefined;
@@ -86,11 +95,53 @@ export function findAsset(ref: string, held?: BundleAddress): Asset | undefined 
   );
 }
 
+/** One pass's look at the library: `find(ref)` is {@link findAsset}, `find.list(bundle)` every asset of one bundle. */
+export interface AssetFinder {
+  (ref: string): Asset | undefined;
+  /** The bundle's assets in its adapter's order, from the same listing the lookups are served from. */
+  list(bundle: BundleAddress): Asset[];
+}
+
+/**
+ * {@link findAsset} for a pass that looks many refs up. Each bundle a ref names is listed once, when the first is asked
+ * for, and an asset is taken from that listing: reading each through its adapter starts one git process and lists one
+ * folder per asset. What the listing does not hold (another spelling, an asset made since, a store's) is read as
+ * `findAsset` reads it. An asset keeps the content it was first asked for, so a finder serves the passes over files
+ * nothing writes meanwhile. `held` is asked for on the first lookup.
+ */
+export function assetFinder(held?: () => BundleAddress): AssetFinder {
+  let bundles: AssetBundle[] | undefined;
+  const named = (name: string | undefined): AssetBundle[] => {
+    bundles ??= lookupBundles(held?.());
+    return bundles.filter((bundle) => name === undefined || bundle.name === name);
+  };
+  const listings = new Map<AssetBundle, Map<string, Asset>>();
+  const listing = (bundle: AssetBundle): Map<string, Asset> => {
+    let listed = listings.get(bundle);
+    if (!listed) {
+      listed = new Map(bundle.list().assets.map((asset) => [asset.conceptId, assetOf(bundle, asset)]));
+      listings.set(bundle, listed);
+    }
+    return listed;
+  };
+  const read = (bundle: AssetBundle, conceptId: string): Asset | undefined =>
+    (bundle.isStore ? undefined : listing(bundle).get(conceptId)) ?? readExact(bundle, conceptId);
+  const find = (ref: string): Asset | undefined => {
+    const parsed = parseBundleRef(ref);
+    return findIn(named(parsed.bundle), parsed.conceptId, read);
+  };
+  const list = (bundle: BundleAddress): Asset[] => {
+    const [held = bundleFor(bundle)] = named(bundleNameOf(bundle));
+    return held.isStore ? indexedAssets(held) : [...listing(held).values()];
+  };
+  return Object.assign(find, { list });
+}
+
 /** The asset `conceptId` names in the first of `candidates` that holds it as written, else under its outdated spelling; no warning. */
-function findIn(candidates: readonly AssetBundle[], conceptId: string): Asset | undefined {
+function findIn(candidates: readonly AssetBundle[], conceptId: string, read = readExact): Asset | undefined {
   const find = (id: string): Asset | undefined => {
     for (const bundle of candidates) {
-      const found = readExact(bundle, id);
+      const found = read(bundle, id);
       if (found) return found;
     }
     return undefined;
@@ -145,6 +196,8 @@ export function listAssets(
   options: {
     bundle?: BundleAddress;
     type?: string;
+    /** Only the assets in this folder at the top of a bundle: the rest of a directory is not walked. */
+    folder?: string;
     /**
      * For a caller that acts on what is not there (a scheduler removes the rows of a task that is gone): a bundle whose
      * listing is incomplete (with `type`, the part that holds that type) fails with `BUNDLE_UNREACHABLE` and the
@@ -163,7 +216,7 @@ export function listAssets(
       continue;
     }
     if (options.requireComplete && !held.exists()) continue;
-    const listing = held.list(options.type);
+    const listing = held.list(options.type, options.folder);
     if (options.requireComplete && !listing.complete) {
       throw new ConfigError(
         listing.incompleteReason ?? `Bundle "${bundle}" could not be listed completely.`,
@@ -253,6 +306,8 @@ export interface BundleScan {
   readonly variantPrefix: string;
   /** Whether the bundle's entries are files in directories, which the scan groups and keeps per-directory state for; not a keyring's or a vault's. */
   readonly inDirectories: boolean;
+  /** The file the adapter reads for every asset in the same directory (`BundleAdapter.describesDirectory`). */
+  readonly describesDirectory: string | undefined;
   /** Every asset the adapter holds, one per concept, with whether the listing is complete. Throws `BUNDLE_UNREACHABLE` for a store it cannot reach. */
   list(): BundleListing;
   /** What the adapter says about one of its entries for the index; null: the adapter abstains on it. */
@@ -277,6 +332,7 @@ export function scanBundle(source: SearchSource, bundle = source.bundleId): Bund
     adapterId: held.adapterId,
     variantPrefix: held.variantPrefix,
     inDirectories: !held.isStore,
+    describesDirectory: held.describesDirectory,
     list: () => held.list(),
     recognize: (entry) => held.recognize(entry),
     fileContext: (entry) => {
@@ -284,17 +340,6 @@ export function scanBundle(source: SearchSource, bundle = source.bundleId): Bund
       return fileContextOfEntry(held.root, entry);
     },
   };
-}
-
-/**
- * The conceptId the stored `ref` names now, for a lookup of stored rows: the holding asset's, so an old spelling maps
- * to the asset's ref, silently; as written when no asset holds it.
- */
-export function currentConceptId(ref: string, held?: BundleAddress): string {
-  const { bundle, conceptId } = parseBundleRef(ref);
-  // A stored ref with no bundle (an older record) names its asset by concept id alone: whichever bundle holds it now.
-  const candidates = lookupBundles(held).filter((found) => bundle === undefined || found.name === bundle);
-  return findIn(candidates, conceptId)?.conceptId ?? conceptId;
 }
 
 /** The asset as `akm show` renders it: its entry, with the path fields of a file at its key under `root`. */

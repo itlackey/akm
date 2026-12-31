@@ -33,6 +33,7 @@
 import type fs from "node:fs";
 import type { BundleId } from "../asset/asset-ref";
 import type { IndexDocument } from "../asset/index-document";
+import type { MarkdownDocument } from "../asset/markdown-document";
 import type { AkmConfig } from "../config/config-types";
 import type { EventEnvelope } from "../events-types";
 import type { AssetEntry } from "./bundle-adapter";
@@ -91,6 +92,8 @@ export interface FileContext extends AssetEntry {
   bytes: () => Buffer;
   /** Parses frontmatter from content(); returns data or null if none found */
   frontmatter: () => Record<string, unknown> | null;
+  /** Reads the file as Markdown on first call */
+  markdown: () => MarkdownDocument;
   /** Returns and caches fs.Stats for the file */
   stat: () => fs.Stats;
 }
@@ -130,6 +133,11 @@ export interface Bundle {
   location?: string;
   /** The password that unlocks a store bundle, read only when its adapter must unlock it: a `secret-tool` bundle's `credential`. */
   credential?: () => string;
+  /**
+   * Whether the caller already knows that a full listing reaches the file at a path, so a directory adapter does not ask
+   * git again, in a process of its own, whether it is ignored. Absent: the caller knows of none.
+   */
+  reached?: (file: string) => boolean;
 }
 
 /** The directory a directory bundle is kept in. A directory adapter is only handed a bundle that has one. */
@@ -157,6 +165,8 @@ export interface ValidateContext {
   readonly readMoves?: () => readonly EventEnvelope[];
   /** The settings this run was given; the base checks read stale-path roots, `lint.skip` and the configured bundles from them. */
   readonly config?: AkmConfig;
+  /** The concepts whose text the caller has checked itself: only how they are stored is checked. */
+  readonly textChecked?: ReadonlySet<string>;
 }
 
 /** A pending change `validate` checks: the asset by its concept id, with the content it would hold. */

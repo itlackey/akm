@@ -5,288 +5,192 @@
 -->
 
 <script lang="ts">
-  import { appHref } from "./client";
-  import { onDestroy } from "svelte";
-  import type { GetResult } from "./client";
-  import { libraryRead, typedLinks } from "./library-model";
-  import type { Json } from "./types";
-  import Icon from "./Icon.svelte";
+  import { type Answer, shown } from "./answers.svelte";
+  import { appHref, type StateResult, title } from "./client";
+  import { kindIn } from "./format";
+  import { similarTo } from "./library-load";
   import AssetMap from "./AssetMap.svelte";
+  import Empty from "./ui/Empty.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Segmented from "./ui/Segmented.svelte";
+  import Unread from "./ui/Unread.svelte";
   import { linkLabel } from "./link-kinds";
+  import { semanticGap } from "./settings-presenter";
+  import { workspace } from "./state/workspace.svelte";
   let {
     ref,
     links,
+    related,
+    name,
+    level,
+    map,
+    onMap,
     href,
     onCompare,
   }: {
     ref: string;
-    links: unknown;
+    links: Answer<StateResult<"/asset/links">>;
+    /** The assets like it in all bundles. */
+    related: Answer<StateResult<"/asset/related">>;
+    /** The asset's title. */
+    name: string;
+    level: 2 | 3;
+    /** The links are drawn as a map, not listed. */
+    map: boolean;
+    onMap: (map: boolean) => void;
     href: (ref: string) => string;
     /** Compare this asset with the one chosen. */
-    onCompare?: (refs: string[]) => void;
+    onCompare: (refs: string[]) => void;
   } = $props();
-  let view = $state("connections"),
-    withSimilar = $state(false),
-    scope = $state("all"),
-    loading = $state(false),
-    error = $state("");
-  let result = $state<GetResult<"/asset/related"> | null>(null);
-  let controller: AbortController;
-  const connections = $derived(typedLinks(links));
-  const label = (value: string) => value.split("//").at(-1) ?? value;
-  async function similar() {
-    controller?.abort();
-    controller = new AbortController();
-    const signal = controller.signal;
-    loading = true;
-    error = "";
-    result = null;
-    try {
-      const next = await libraryRead("/asset/related", { ref, scope }, signal);
-      if (!signal.aborted) result = next;
-    } catch (cause) {
-      if (!signal.aborted) error = (cause as Error).message;
-    } finally {
-      if (!signal.aborted) loading = false;
-    }
+  let scope = $state("all"),
+    // The list changes with the scope once the other answer is there.
+    listed = $derived(related);
+  const connections = $derived(links.current);
+  const similar = $derived(listed.current);
+  async function look() {
+    const wanted = scope;
+    const asked = wanted === "all" ? related : similarTo(ref, wanted);
+    await shown(asked);
+    if (scope === wanted) listed = asked;
   }
-  function choose(next: string) {
-    view = next;
-    if (next === "similar" && !result && !loading) void similar();
-  }
-  onDestroy(() => controller?.abort());
+  const groups = $derived(
+    [
+      { title: "Linked from", direction: "incoming" },
+      { title: "Links to", direction: "outgoing" },
+      { title: "Links to assets that do not exist", direction: "unresolved" },
+    ]
+      .map((group) => ({
+        ...group,
+        kinds: connections?.links.filter((link) => link.direction === group.direction) ?? [],
+      }))
+      .filter((group) => group.kinds.length),
+  );
 </script>
 
-<div class="related-tabs" role="group" aria-label="Related asset views">
-  <button
-    class:active={view === "connections"}
-    aria-pressed={view === "connections"}
-    onclick={() => choose("connections")}>Connections</button
+{#snippet row(target: string, name: string, about: string)}
+  <a href={appHref(href(target))} title={target}>{name}</a>
+  <span class="about">{about}</span>
+  <button type="button" class="btn-quiet" aria-label={`Compare with ${name}`} onclick={() => onCompare([ref, target])}
+    >Compare</button
   >
-  <button class:active={view === "map"} aria-pressed={view === "map"} onclick={() => choose("map")}>Link map</button>
-  <button class:active={view === "similar"} aria-pressed={view === "similar"} onclick={() => choose("similar")}
-    >Similar content</button
-  >
-</div>
-{#if view === "connections"}
-  <p class="muted small">
-    Follow the links recorded by AKM. These are explicit relationships, not inferred similarity.
-  </p>
-  {#if !connections.length}<p class="state">No recorded connections for this asset.</p>{/if}
-  {#each connections as group}
-    <section class="connection-group">
-      <h4>
-        {group.direction === "incoming" ? "Linked from" : "Links to"}
-        <span>{linkLabel(group.kind)}{group.direction === "unresolved" ? " (missing)" : ""}</span>
-      </h4>
-      <ul class="related-list">
-        {#each group.refs as target}
-          <li>
-            {#if group.direction === "unresolved"}
-              <div class="missing" title={target}>
-                <strong>{label(target)}</strong><span>Not found: this asset does not exist or is not indexed</span>
-              </div>
-            {:else}
-              <a href={appHref(href(target))}><strong>{label(target)}</strong><span>{target.split("//")[0]}</span></a
-              ><button class="btn-secondary" onclick={() => onCompare?.([ref, target])}>Compare</button>
-            {/if}
-          </li>
-        {/each}
-      </ul>
-      {#if group.total > group.refs.length}<p class="muted small">
-          Showing {group.refs.length} of {group.total} connections returned by AKM.
-        </p>{/if}
-    </section>
-  {/each}
-{:else if view === "map"}
-  <div class="similar-toolbar">
-    <p class="muted small">
-      This asset in the middle, what links to it on the left and what it links to on the right. One step only: the links
-      of the assets shown are on their own pages.
-    </p>
-    <label class="map-option"
-      ><input
-        type="checkbox"
-        bind:checked={withSimilar}
-        onchange={() => {
-          if (withSimilar && !result && !loading) void similar();
-        }}
-      />Add similar content</label
+{/snippet}
+
+{#if connections && links.error}<ErrorBlock
+    title="The links could not load"
+    error={links.error}
+    retry={() => links.refresh()}
+  />{/if}
+{#if !connections}<Unread answer={links} title="The links could not load" label="Loading the links…" rows={3} />
+{:else if connections.links.length}
+  <Segmented
+    label="Show links as"
+    options={[
+      { value: "list", label: "List" },
+      { value: "map", label: "Map" },
+    ]}
+    value={map ? "map" : "list"}
+    onchange={(next) => onMap(next === "map")}
+  />
+  {#if map}<AssetMap {ref} {name} connections={connections.links} similar={similar?.matches ?? []} {href} />
+  {:else}{#each groups as group (group.direction)}<section>
+        <svelte:element this={`h${level}`}>{group.title}</svelte:element>
+        {#each group.kinds as links (links.kind)}<ul class="row-list">
+            {#each links.assets as asset (asset.ref)}<li>
+                {#if group.direction === "unresolved"}<span class="missing">{asset.ref.split("//").at(-1)}</span>
+                {:else}{@render row(
+                    asset.ref,
+                    title(asset),
+                    links.kind === "links_to"
+                      ? kindIn(asset.type, asset.ref)
+                      : `${kindIn(asset.type, asset.ref)}, ${linkLabel(links.kind).toLowerCase()}`,
+                  )}{/if}
+              </li>{/each}
+          </ul>
+          {#if links.total > links.assets.length}<p class="muted">
+              Showing {links.assets.length} of {links.total.toLocaleString()}
+            </p>{/if}{/each}
+      </section>{/each}{/if}
+{:else}<Empty
+    text={connections.available
+      ? "No links to or from this asset."
+      : "This asset is not in the search index, so its links are not known."}
+  />{/if}
+
+<section aria-label="Similar assets" aria-busy={listed.loading}>
+  <svelte:element this={`h${level}`}>Similar assets</svelte:element>
+  {#if similar && listed.error}<ErrorBlock
+      title="Similar assets could not load"
+      error={listed.error}
+      retry={() => listed.refresh()}
+    />{/if}
+  {#if !similar}<Unread
+      answer={listed}
+      title="Similar assets could not load"
+      label="Finding similar assets…"
+      rows={6}
+    />
+  {:else if !similar.available}
+    <!-- With semantic search on, the index leaves this asset out until it is refreshed. -->
+    {const gap = $derived(semanticGap("", workspace.semantic === "ready" ? "waiting" : workspace.semantic))}<Empty
+      text="akm cannot compare this asset yet. Its text is not in the semantic index."
+      >{#if gap.href}<a href={appHref(gap.href)}>{gap.action}</a>{/if}</Empty
     >
-  </div>
-  {#if withSimilar && loading}<p class="state" role="status">Finding similar content…</p>{/if}
-  {#if withSimilar && error}<div class="notice notice-warn" role="alert">{error}</div>{/if}
-  {#if withSimilar && result?.note}<p class="muted small">{result.note}</p>{/if}
-  {#if !connections.length && !(withSimilar && result?.matches.length)}<p class="state">
-      No recorded connections for this asset.
-    </p>{:else}<AssetMap {ref} {connections} similar={withSimilar ? (result?.matches ?? []) : []} {href} />{/if}
-{:else}
-  <div class="similar-toolbar">
-    <p class="muted small">Compare existing embeddings. A high score suggests overlap—not proof of duplication.</p>
-    <label
-      >Look in<select bind:value={scope} onchange={similar}
-        ><option value="all">All enabled bundles</option><option value="bundle">This bundle</option></select
+  {:else}<label
+      >Look in<select bind:value={scope} onchange={look}
+        ><option value="all">All bundles</option><option value="bundle">This bundle</option></select
       ></label
     >
-  </div>
-  {#if loading}<p class="state" role="status">Finding similar content…</p>
-  {:else if error}<div class="notice notice-warn" role="alert">
-      {error}
-      <p><button class="btn-secondary" onclick={similar}>Try again</button></p>
-    </div>
-  {:else if result}
-    {#if result.note}<p class="muted small">{result.note}</p>{/if}
-    {#if result.available && !result.matches.length}<p class="state">
-        No comparable embeddings found in this scope.
-      </p>{/if}
-    <ul class="related-list">
-      {#each result.matches as match}
-        <li>
-          <a href={appHref(href(match.ref))}
-            ><strong>{match.title}</strong><span>{match.ref.split("//")[0]} · {match.type}</span></a
-          ><span class="score" title="Cosine similarity, from −1 to 1"
-            >Cosine <strong>{match.cosine.toFixed(3)}</strong></span
-          ><button class="btn-secondary" onclick={() => onCompare?.([ref, match.ref])}
-            ><Icon name="file" size={15} />Compare</button
-          >
-        </li>
-      {/each}
-    </ul>
-  {/if}
-{/if}
+    {#if similar.matches.length}<ul class="row-list">
+        {#each similar.matches as match (match.ref)}<li>
+            {@render row(
+              match.ref,
+              title(match),
+              `${kindIn(match.type, match.ref)}, ${Math.round(match.cosine * 100)}% similar`,
+            )}
+          </li>{/each}
+      </ul>{:else}<Empty text="No similar assets found." />{/if}{/if}
+</section>
 
 <style>
-  .related-tabs {
+  section {
+    margin-block-start: var(--space-5);
+  }
+  :is(h2, h3) {
+    margin-block-end: var(--space-2);
+  }
+  li {
+    --control-height: var(--control-height-small);
     display: flex;
-    gap: var(--space-5);
-    border-bottom: 1px solid var(--border);
-    margin-bottom: 20px;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--space-4);
   }
-  .related-tabs button {
-    border: 0;
-    border-radius: 0;
-    background: none;
+  .row-list > li {
+    padding-block: var(--space-1);
+  }
+  li > a,
+  .missing {
+    flex: 1 1 16rem;
+    min-inline-size: 0;
+    min-block-size: var(--control-height);
+    align-content: center;
+    overflow-wrap: anywhere;
+  }
+  .about,
+  .missing {
     color: var(--muted);
-    padding: var(--space-3) 0;
-    border-bottom: 2px solid transparent;
-    font-weight: 600;
-    min-height: 40px;
   }
-  .related-tabs button.active {
-    color: var(--text);
-    border-bottom-color: var(--accent);
-  }
-  .connection-group {
-    margin: 28px 0;
-  }
-  .connection-group h4 {
-    font-size: var(--text-s);
-    margin-bottom: var(--space-2);
-  }
-  .connection-group h4 span {
-    font-weight: 400;
-    color: var(--muted);
-    margin-left: var(--space-3);
-  }
-  .related-list {
-    list-style: none;
-    padding: 0;
+  p {
     margin: 0;
   }
-  .related-list li {
-    display: flex;
-    align-items: center;
-    gap: 20px;
-    padding: 18px 0;
-    border-bottom: 1px solid var(--border);
-  }
-  .related-list a {
-    flex: 1;
-    min-width: 0;
-    text-decoration: none;
-    overflow-wrap: anywhere;
-  }
-  .related-list a strong {
-    font-size: var(--text-m);
-    font-weight: 550;
-  }
-  .related-list .missing {
-    flex: 1;
-    min-width: 0;
-    overflow-wrap: anywhere;
-    color: var(--muted);
-  }
-  .related-list .missing strong {
-    font-size: var(--text-m);
-    font-weight: 550;
-  }
-  .related-list .missing span {
-    display: block;
-    font-size: var(--text-2xs);
-    margin-top: 5px;
-  }
-  .related-list a span {
-    display: block;
-    color: var(--muted);
-    font-size: var(--text-2xs);
-    margin-top: 5px;
-  }
-  .related-list button {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 40px;
-  }
-  .score {
-    font-size: var(--text-2xs);
-    color: var(--muted);
-    white-space: nowrap;
-  }
-  .score strong {
-    font-variant-numeric: tabular-nums;
-    color: var(--text);
-    font-weight: 500;
-  }
-  .similar-toolbar {
-    display: flex;
-    align-items: center;
-    gap: var(--space-6);
-    margin: 0 0 var(--space-4);
-  }
-  .similar-toolbar p {
-    flex: 1;
-    line-height: 1.6;
-  }
-  .similar-toolbar .map-option {
+  label {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    min-width: 0;
-    white-space: nowrap;
-  }
-  .similar-toolbar label {
-    font-size: var(--text-2xs);
+    margin-block-end: var(--space-2);
     color: var(--muted);
-    display: grid;
-    gap: 6px;
-    min-width: 180px;
   }
-  @media (max-width: 700px) {
-    .similar-toolbar {
-      align-items: stretch;
-      flex-direction: column;
-      gap: var(--space-3);
-    }
-    .related-list li {
-      flex-wrap: wrap;
-      gap: var(--space-3);
-    }
-    .related-list a {
-      flex-basis: 100%;
-    }
-    .related-list .score {
-      flex: 1;
-    }
+  select {
+    --control-height: var(--control-height-small);
   }
 </style>

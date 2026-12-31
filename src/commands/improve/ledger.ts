@@ -22,7 +22,7 @@ import {
   PAIR_PASS_LEDGER_SOURCE,
   recordImproveLedger,
 } from "../../storage/repositories/improve-ledger-repository";
-import { getStateDbPath, openStateReadSnapshot, withImmediateTransaction, withStateDb } from "../../storage/state-db";
+import { getStateDbPath, openStateForReading, withImmediateTransaction, withStateDb } from "../../storage/state-db";
 import type { ProposalsContext } from "../proposal/repository";
 
 export type { ImproveLedgerOutcome, ImproveLedgerRow };
@@ -43,7 +43,7 @@ export function stripBundle(ref: string): string {
 export interface LedgerAccess {
   proposalsCtx?: ProposalsContext;
   eventsCtx?: EventsContext;
-  /** Dry-run planning: read a point-in-time snapshot and never create state.db. */
+  /** Dry-run planning: only read, and never create state.db. */
   readOnly?: boolean;
 }
 
@@ -51,17 +51,22 @@ function ledgerDbPath(access: LedgerAccess | undefined): string | undefined {
   return access?.proposalsCtx?.dbPath ?? access?.eventsCtx?.dbPath;
 }
 
+/** The run's own handle, when it holds one. */
+function borrowedDb(access: LedgerAccess | undefined): Database | undefined {
+  return access?.eventsCtx?.db ?? access?.proposalsCtx?.db;
+}
+
 /**
- * Run `fn` against the ledger's database: the run's borrowed handle, a read
- * snapshot for a read-only caller (`undefined` when state.db does not exist),
- * or a managed open.
+ * Run `fn` against the ledger's database: the run's borrowed handle, a
+ * read-only one for a read-only caller (`undefined` when state.db does not
+ * exist), or a managed open.
  */
 function withLedgerDb<T>(access: LedgerAccess | undefined, fn: (db: Database) => T): T | undefined {
-  const borrowed = access?.eventsCtx?.db;
+  const borrowed = borrowedDb(access);
   if (borrowed) return fn(borrowed);
   const dbPath = ledgerDbPath(access);
   if (access?.readOnly) {
-    const db = openStateReadSnapshot(dbPath ?? getStateDbPath());
+    const db = openStateForReading(dbPath ?? getStateDbPath());
     if (!db) return undefined;
     try {
       return fn(db);
@@ -133,7 +138,7 @@ export function ledgerKey(source: string, ref: string): string {
 /** Read state.db through `fn` without creating it: `undefined` when there is none yet. */
 export function readLedgerDb<T>(access: LedgerAccess | undefined, fn: (db: Database) => T): T | undefined {
   // asset-io: state
-  if (!access?.eventsCtx?.db && !fs.existsSync(ledgerDbPath(access) ?? getStateDbPath())) return undefined;
+  if (!borrowedDb(access) && !fs.existsSync(ledgerDbPath(access) ?? getStateDbPath())) return undefined;
   return withLedgerDb(access, fn);
 }
 

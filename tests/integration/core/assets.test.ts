@@ -24,6 +24,7 @@ import { akmSearch } from "../../../src/commands/read/search";
 import { akmAdapter } from "../../../src/core/adapter/adapters/akm-adapter";
 import { buildFileContext, type FileContext } from "../../../src/core/adapter/directory/file-context";
 import { parseFrontmatter } from "../../../src/core/asset/frontmatter";
+import { readMarkdown } from "../../../src/core/asset/markdown-document";
 import type { Asset } from "../../../src/core/assets/asset";
 import * as facade from "../../../src/core/assets/read";
 import { assetRevision } from "../../../src/core/assets/read";
@@ -73,9 +74,9 @@ const listAssets = ({ sources, ...options }: Sources & { bundle?: string; type?:
   configureBundles(sources.map(asBundle));
   return facade.listAssets(options);
 };
-const currentConceptId = (ref: { conceptId: string }, sources: readonly TestSource[]) => {
+const foundConceptId = (ref: { conceptId: string }, sources: readonly TestSource[]) => {
   configureBundles(sources.map(asBundle));
-  return facade.currentConceptId(ref.conceptId);
+  return facade.assetFinder()(ref.conceptId)?.conceptId;
 };
 const addressOf = (source: { name: string; path: string; adapterId?: string }, ref: string) => {
   const [id] = configureBundles([
@@ -125,6 +126,7 @@ describe("finding an asset in one bundle — closed-form candidates (#857)", () 
         content: () => fs.readFileSync(target, "utf8"),
         bytes: () => fs.readFileSync(target),
         frontmatter: () => null,
+        markdown: () => readMarkdown(fs.readFileSync(target, "utf8")),
         stat: () => fs.statSync(target),
       };
       const document = akmAdapter.recognize({ id: "akm", root }, entry);
@@ -540,7 +542,7 @@ describe("findAsset", () => {
   });
 });
 
-describe("listAssets, currentConceptId, assetRevision", () => {
+describe("listAssets, assetFinder, assetRevision", () => {
   test("lists the assets of a type across bundles, in the bundles' order and then by name", () => {
     const first = bundleOf("first", {
       "secrets/b": "1",
@@ -562,11 +564,11 @@ describe("listAssets, currentConceptId, assetRevision", () => {
     ]);
   });
 
-  test("currentConceptId maps an outdated spelling to the asset's ref, and leaves any other as written", () => {
+  test("assetFinder finds an asset by its ref and by an outdated spelling of it, and nothing for any other", () => {
     const stash = bundleOf("stash", { "reports/x.md": "# Report\n" });
-    expect(currentConceptId({ conceptId: "knowledge/reports/x" }, [stash])).toBe("reports/x");
-    expect(currentConceptId({ conceptId: "reports/x" }, [stash])).toBe("reports/x");
-    expect(currentConceptId({ conceptId: "reports/none" }, [stash])).toBe("reports/none");
+    expect(foundConceptId({ conceptId: "knowledge/reports/x" }, [stash])).toBe("reports/x");
+    expect(foundConceptId({ conceptId: "reports/x" }, [stash])).toBe("reports/x");
+    expect(foundConceptId({ conceptId: "reports/none" }, [stash])).toBeUndefined();
   });
 
   test("a revision is the sha256 of the content, as text or bytes", () => {
@@ -585,6 +587,7 @@ describe("addressOf", () => {
       type: "knowledge",
       name: "reports/release",
       exists: true,
+      asset: expect.objectContaining({ ref: "stash//reports/release" }),
       file: path.join(stash.path, "reports", "release.md"),
     });
     expect(addressOf(source, "stash//knowledge/reports/release")).toMatchObject({

@@ -10,21 +10,23 @@ import { hasSignalOwner, observeSignal } from "../core/signal-observers";
 import { isTerminal } from "../core/stdio";
 import { resolveAgentIdentity } from "../integrations/harnesses/agent-identity";
 import { DETAIL_VALUES, OUTPUT_FORMATS } from "../output/context";
+import type { Database } from "../storage/database";
 import {
   checkpointUsage,
   completeUsage,
+  openUsage,
   recordUsageAttempt,
-  usagePath,
+  usageReportDue,
 } from "../storage/repositories/cli-usage-repository";
-import { type CommandTraits, commandsOnPath } from "./command-traits";
+import { type CommandTraits, commandsOnPath, loadSubCommands, subCommandOf } from "./command-traits";
 import { cittyComparableName, findCittyTopLevelCommandIndex, toAliasArray } from "./invocation";
 import {
+  declaredFlags,
   detailOnly,
   isFailureCategory,
   outcomeKey,
   resolveCliUsageSource,
   takeUsageOutcome,
-  unknownFlagSpelling,
 } from "./usage-kinds";
 
 export interface ArgDefinition {
@@ -62,8 +64,16 @@ const SAFE_VALUES: Record<string, readonly string[]> = {
   type: [...KNOWN_TYPES, "any", ...stashDirNames()],
 };
 
-/** Scan declared identities only. Unknown spellings can themselves contain secrets. `own` is the invocation's own tokens. */
-export function describeUsage(root: UsageCommand, own: readonly string[], childArgumentCount = 0): InvocationUsage {
+/**
+ * Scan declared identities only: `own` is the invocation's own tokens. An unknown long flag is spelled `--<name>` when
+ * `declared` names it (typed on the wrong command), else `[redacted]`, since an unknown spelling can carry anything.
+ */
+export function describeUsage(
+  root: UsageCommand,
+  own: readonly string[],
+  childArgumentCount = 0,
+  declared: ReadonlySet<string> = new Set(),
+): InvocationUsage {
   const result: InvocationUsage = { command: [], arguments: [], childArgumentCount };
   const definitions: Record<string, ArgDefinition> = {
     help: { type: "boolean", alias: "h" },
@@ -77,8 +87,7 @@ export function describeUsage(root: UsageCommand, own: readonly string[], childA
     Object.assign(definitions, scanArgs);
     const index = findCittyTopLevelCommandIndex(own.slice(offset), definitions);
     const token = index < 0 ? undefined : own[offset + index];
-    const sub =
-      token !== undefined && Object.hasOwn(command.subCommands ?? {}, token) ? command.subCommands?.[token] : undefined;
+    const sub = token === undefined ? undefined : subCommandOf(command, token);
     if (!sub) {
       if (
         token !== undefined &&
@@ -176,7 +185,9 @@ export function describeUsage(root: UsageCommand, own: readonly string[], childA
         name: name ?? "[unknown]",
         spelling: name
           ? `-${token.startsWith("--") ? "-" : ""}${spelling}`
-          : unknownFlagSpelling(root, spelling, dynamicInputs),
+          : !dynamicInputs && declared.has(spelling)
+            ? `--${spelling}`
+            : "[redacted]",
         kind: def?.type ?? (dynamicInputs ? "asset-input" : "unknown"),
         explicit: true,
         negated,
@@ -207,9 +218,17 @@ export function describeUsage(root: UsageCommand, own: readonly string[], childA
   return result;
 }
 
-let activeResolution: ((type: string, executor?: UsageCommand) => void) | undefined;
-export function setResolvedUsageAssetType(type: string, executor?: UsageCommand): void {
-  if (isKnownType(type)) activeResolution?.(type, executor);
+/** {@link describeUsage}, importing every command when an unknown flag was typed: only they say whether akm declares it. */
+async function describeTypedUsage(root: UsageCommand, own: readonly string[], childArgumentCount: number) {
+  const usage = describeUsage(root, own, childArgumentCount);
+  if (!usage.arguments.some(({ kind }) => kind === "unknown")) return usage;
+  await loadSubCommands(root);
+  return describeUsage(root, own, childArgumentCount, declaredFlags(root));
+}
+
+let activeResolution: ((type: string, executor?: UsageCommand) => Promise<void>) | undefined;
+export async function setResolvedUsageAssetType(type: string, executor?: UsageCommand): Promise<void> {
+  if (isKnownType(type)) await activeResolution?.(type, executor);
 }
 
 /** `usage.capture: false` in the config file turns capture off; anything else, or an unreadable file, leaves it on. */
@@ -230,108 +249,114 @@ export function usageCaptureOff(root: UsageCommand, own: readonly string[]): boo
   }
 }
 
-export function startUsage(
+/**
+ * Record that this invocation started. The returned function records how it ended and says whether today's usage
+ * report is still to be sent. Both use the one connection to the usage store that this opens.
+ */
+export async function startUsage(
   root: UsageCommand,
   own: readonly string[],
   childArgumentCount: number,
   version: string,
-): () => void {
+): Promise<() => boolean> {
   const started = Date.now();
   const id = randomUUID();
   let done = false;
-  let attempt: (ReturnType<typeof recordUsageAttempt> & { filename: string }) | undefined;
+  let store: Database | undefined;
+  let attempt: ReturnType<typeof recordUsageAttempt> | undefined;
   let signal: string | undefined;
   let resolvedAssetType: string | undefined;
-  let selectedExecutor: UsageCommand | undefined;
+  let checkpoint: Parameters<typeof checkpointUsage>[3] | undefined;
   const harness = resolveAgentIdentity(process.env).harness;
   const harnessField = harness ? { harness } : {};
   try {
-    const usage = describeUsage(root, own, childArgumentCount);
+    const usage = await describeTypedUsage(root, own, childArgumentCount);
     const source = resolveCliUsageSource(process.env, Boolean(isTerminal(0) || isTerminal(1)), usage);
     // `--read-only` promises no writes, and the config key turns capture off.
     // Either way nothing is opened, written or finalized.
-    if (readOnlyRequested(usage)) return () => {};
-    if (captureDisabledByConfig()) return () => {};
-    const filename = usagePath();
-    const recorded = recordUsageAttempt(filename, (instance) => {
+    if (readOnlyRequested(usage)) return () => false;
+    if (captureDisabledByConfig()) return () => false;
+    store = openUsage();
+    attempt = recordUsageAttempt(store, (instance) => {
       const ts = new Date(started).toISOString();
       const dimensions = { day: ts.slice(0, 10), version, source, ...harnessField, instance, ...usage };
       const detail = detailOnly(root, usage, process.env);
       const data = { schemaVersion: 1, id, ts, version, source, ...harnessField, instance, ...usage, ...detail };
       return { id, ts, dimensions, data };
     });
-    attempt = { ...recorded, filename };
   } catch {
     /* Collection never changes command behavior or prints user data. */
   }
   // A run's union schema cannot identify which flags are asset inputs. Once
   // dispatch selects an executor, move its pending attempt and aggregate count
   // together, retaining the same invocation id and redacted original argv.
-  const describeCheckpoint = (
-    { dimensions, data }: NonNullable<typeof attempt>,
-    assetType: string,
-    executor?: UsageCommand,
-  ) => {
-    const usage = executor
-      ? describeUsage(
-          { ...root, subCommands: { ...root.subCommands, run: { ...root.subCommands?.run, ...executor } } },
-          own,
-          childArgumentCount,
-        )
-      : undefined;
-    return {
-      nextKey: JSON.stringify(usage ? { ...dimensions, ...usage } : dimensions),
-      data: JSON.stringify(usage ? { ...data, ...usage } : data),
-      assetType,
-    };
-  };
-  const resolve = (type: string, executor?: UsageCommand) => {
+  const resolve = async (type: string, executor?: UsageCommand) => {
     resolvedAssetType = type;
-    selectedExecutor = executor;
-    if (!attempt) return;
+    if (!attempt || !store) return;
     try {
-      attempt.key = checkpointUsage(attempt.filename, id, attempt.key, describeCheckpoint(attempt, type, executor));
+      const { dimensions, data } = attempt;
+      const usage = executor
+        ? await describeTypedUsage(
+            { ...root, subCommands: { ...root.subCommands, run: { ...root.subCommands?.run, ...executor } } },
+            own,
+            childArgumentCount,
+          )
+        : undefined;
+      checkpoint = {
+        nextKey: JSON.stringify(usage ? { ...dimensions, ...usage } : dimensions),
+        data: JSON.stringify(usage ? { ...data, ...usage } : data),
+        assetType: type,
+      };
+      attempt.key = checkpointUsage(store, id, attempt.key, checkpoint);
     } catch {
       // Finalization retries a contended checkpoint before recording outcome.
     }
   };
   activeResolution = resolve;
   takeUsageOutcome(); // what an earlier command in this process left
-  const finish = () => {
-    if (done) return;
+  const finish = (): boolean => {
+    if (done) return false;
     done = true;
     if (activeResolution === resolve) activeResolution = undefined;
     process.removeListener("exit", onExit);
     stopInt();
     stopTerm();
-    if (!attempt) return;
+    if (!store) return false;
+    try {
+      if (attempt) complete(store, attempt);
+    } catch {
+      /* The pending attempt is a visible completion gap. */
+    }
+    try {
+      return usageReportDue(store, "cli", new Date().toISOString().slice(0, 10)) !== undefined;
+    } catch {
+      return false; // An unreadable store has no report to send.
+    } finally {
+      store.close();
+    }
+  };
+  const complete = (db: Database, attempt: ReturnType<typeof recordUsageAttempt>) => {
     const duration = Math.max(0, Date.now() - started);
     const exitCode = signal ? (signal === "SIGINT" ? 130 : 143) : Number(process.exitCode ?? 0);
     const { category, code, notes } = takeUsageOutcome(exitCode, signal);
     const failed = isFailureCategory(category) ? 1 : 0;
     const errorPatch = JSON.stringify({ errorCode: code });
-    try {
-      const checkpoint =
-        resolvedAssetType === undefined ? undefined : describeCheckpoint(attempt, resolvedAssetType, selectedExecutor);
-      completeUsage(
-        attempt.filename,
-        {
-          id,
-          key: attempt.key,
-          duration,
-          exitCode,
-          category,
-          assetType: resolvedAssetType ?? null,
-          signal: signal ?? null,
-          errorPatch,
-          failed,
-          outcome: outcomeKey(category, exitCode, resolvedAssetType ?? "unresolved", code, notes),
-        },
-        checkpoint,
-      );
-    } catch {
-      /* The pending attempt is a visible completion gap. */
-    }
+    completeUsage(
+      db,
+      {
+        id,
+        key: attempt.key,
+        duration,
+        exitCode,
+        category,
+        assetType: resolvedAssetType ?? null,
+        signal: signal ?? null,
+        errorPatch,
+        failed,
+        outcome: outcomeKey(category, exitCode, resolvedAssetType ?? "unresolved", code, notes),
+      },
+      checkpoint,
+    );
   };
   const onExit = (code: number) => {
     if (!signal) process.exitCode = code;

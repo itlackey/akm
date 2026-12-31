@@ -112,6 +112,22 @@ describe("upgrading a bundle that has files outside their type folder", () => {
     expect(fs.existsSync(getStateDbPath())).toBe(true);
   });
 
+  test("the history follows the file when another file has the old ref now", async () => {
+    write("reports/x.md", "quarterly report");
+    await akmIndex({ stashDir: storage.stashDir, full: true });
+    leaveOldSpelling("reports/x", "knowledge/reports/x");
+    write("knowledge/reports/x.md", "another report");
+
+    await akmIndex({ stashDir: storage.stashDir, full: true });
+
+    expect(entryRows().map((row) => row.item_ref)).toContain("stash//knowledge/reports/x");
+    expect(stateRefs()).toEqual({
+      usage: ["stash//reports/x"],
+      events: ["stash//reports/x"],
+      salience: ["stash//reports/x"],
+    });
+  });
+
   test("the history carries over when the old index row is already gone, and a second index changes nothing", async () => {
     write("WORK/note.md", "a note");
     await akmIndex({ stashDir: storage.stashDir, full: true });

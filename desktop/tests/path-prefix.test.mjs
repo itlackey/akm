@@ -12,7 +12,7 @@ import http from "node:http";
 import path from "node:path";
 import test from "node:test";
 import { chromium, expect } from "@playwright/test";
-import { akm, answered, launchFixture, withFreePort } from "./support.mjs";
+import { akm, answered, documentEditor, launchFixture, withFreePort } from "./support.mjs";
 
 const PREFIX = "/akm";
 const FRAME_HOST = "/frame-host.html"; // a page of the proxy's own origin (the "app"), not part of the UI
@@ -159,7 +159,7 @@ test("the UI works under a path prefix that the proxy removes", { timeout: 18000
     await expect(page).toHaveURL(/\/akm\/settings\//);
     await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
     // The title and the current section come from the address without the prefix.
-    await expect(page).toHaveTitle("Bundles & index · Settings · AKM Desktop");
+    await expect(page).toHaveTitle("Bundles · Settings · AKM Desktop");
     await expect(nav("Settings")).toHaveAttribute("aria-current", "page");
   });
 
@@ -179,15 +179,13 @@ test("the UI works under a path prefix that the proxy removes", { timeout: 18000
   });
 
   await t.test("an API read, then an edit and save (a write), then the saved text on reload", async () => {
-    await page.goto(at(`/library/edit?${new URLSearchParams({ ref: server.refs.document })}`));
-    const editor = page.getByRole("textbox", { name: /^Markdown (body|source, including optional frontmatter)$/ });
-    const draft = `${await editor.inputValue()}\nEdited through the prefix.\n`;
-    await editor.fill(draft);
+    await page.goto(at(`/library/asset?${new URLSearchParams({ ref: server.refs.document, view: "edit" })}`));
+    await documentEditor(page).type("Edited through the prefix.");
     await Promise.all([
       answered(page, `${PREFIX}/api/desktop/file/save`),
       page.getByRole("button", { name: "Save changes", exact: true }).click(),
     ]);
-    await expect(page.getByRole("status").filter({ hasText: "Changes saved." })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Changes saved" })).toBeVisible();
     assert.match(await readFile(server.documentPath, "utf8"), /Edited through the prefix\./);
     await page.reload();
     await expect(page.locator(".document-body, .markdown").first()).toContainText("Edited through the prefix.");
@@ -199,7 +197,7 @@ test("the UI works under a path prefix that the proxy removes", { timeout: 18000
       for (const route of [
         "/settings/connections",
         "/library/files?bundle=personal&path=knowledge",
-        "/activity/overview",
+        "/activity/health",
       ]) {
         const before = proxy.requests.length;
         await page.goto(at(route));
@@ -257,8 +255,8 @@ test("two framed instances on one origin keep drafts of the same document separa
   const page = await browser.newPage();
   await page.goto(`${first.origin}${FRAME_HOST}`);
   const frame = page.frameLocator("#akm");
-  const editor = frame.getByRole("textbox", { name: /^Markdown (body|source, including optional frontmatter)$/ });
-  const route = `/library/edit?${new URLSearchParams({ ref: first.server.refs.document })}`;
+  const editor = documentEditor(frame);
+  const route = `/library/asset?${new URLSearchParams({ ref: first.server.refs.document, view: "edit" })}`;
   // Replace the iframe as a host would when switching instances, keeping the same tab.
   async function open(instance) {
     await page.locator("#akm").evaluate((old, src) => {
@@ -266,22 +264,21 @@ test("two framed instances on one origin keep drafts of the same document separa
       next.src = src;
       old.replaceWith(next);
     }, instance.at(route));
-    await expect(editor).toBeVisible();
+    await expect(editor.body).toBeVisible();
   }
 
   await open(first);
-  const original = await editor.inputValue();
-  await editor.fill("First draft");
+  await editor.type("First draft");
   await open(second);
-  await expect(editor).toHaveValue(original);
-  await editor.fill("Second draft");
+  await expect(editor.body).not.toContainText("draft");
+  await editor.type("Second draft");
   await open(first);
-  await expect(editor).toHaveValue("First draft");
+  await expect(editor.body).toContainText("First draft");
   await frame.getByRole("button", { name: "Discard draft…", exact: true }).click();
   await frame.getByRole("button", { name: "Discard draft", exact: true }).click();
-  await expect(editor).toHaveValue(original);
+  await expect(editor.body).not.toContainText("draft");
   await open(second);
-  await expect(editor).toHaveValue("Second draft");
+  await expect(editor.body).toContainText("Second draft");
 });
 
 test("the UI works under a path prefix in a frame, as served", { timeout: 120000 }, async (t) => {
@@ -315,15 +312,15 @@ test("a person logs in through the proxy under the prefix, by the form and by a 
   page.setDefaultTimeout(8000);
   const nav = page.getByRole("navigation", { name: "Primary navigation" });
   await page.goto(proxy.at("/settings/bundles"));
-  await expect(page.getByLabel("Secret")).toBeVisible();
-  await page.getByLabel("Secret").fill("x".repeat(40));
+  await expect(page.getByLabel("Access secret")).toBeVisible();
+  await page.getByLabel("Access secret").fill("x".repeat(40));
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(page.getByRole("alert")).toBeVisible();
   await expect(page).toHaveURL(proxy.at("/api/session"));
-  await page.getByLabel("Secret").fill(server.secret);
+  await page.getByLabel("Access secret").fill(server.secret);
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(nav).toBeVisible();
-  await expect(page).toHaveURL(proxy.at("/"));
+  await expect(page, "back at the address the form stood at").toHaveURL(proxy.at("/settings/bundles"));
 
   // A login link: a program asks the server for it (with the header and the public Origin); the app puts its own
   // prefix in front of the address it gets back, and the person opens that through the proxy.
@@ -342,8 +339,8 @@ test("a person logs in through the proxy under the prefix, by the form and by a 
 
   // Log out: the API call goes under the prefix and the reload shows the form there.
   await page.getByRole("button", { name: "Log out" }).click();
-  await expect(page.getByLabel("Secret")).toBeVisible();
-  await expect(page).toHaveURL(proxy.at("/"));
+  await expect(page.getByLabel("Access secret")).toBeVisible();
+  await expect(page).toHaveURL(proxy.at("/settings/bundles"));
   assert.deepEqual(proxy.outside(), []);
 });
 
@@ -355,11 +352,7 @@ test("a person logs in through the proxy under the prefix, by the form and by a 
 // the browser tests above follow those.
 test("no source file uses a root-absolute address without appHref", async () => {
   const files = (await readdir(new URL("../src", import.meta.url), { recursive: true })).filter(
-    (name) =>
-      /\.(svelte|ts|js|css)$/.test(name) &&
-      !name.startsWith("lib/server") &&
-      name !== "hooks.server.ts" &&
-      name !== "lib/ui/echarts.js",
+    (name) => /\.(svelte|ts|js|css)$/.test(name) && !name.startsWith("lib/server") && name !== "hooks.server.ts",
   );
   const root = String.raw`["'\`]\/(?!\/)`;
   const bare = new RegExp(

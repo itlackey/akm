@@ -8,15 +8,18 @@ import fs from "node:fs";
 import os from "node:os";
 import { countDesktopUse } from "../cli/desktop-usage";
 import { reportUsageIfDue } from "../cli/usage-report";
-import { akmHealth, parseHealthSince } from "../commands/health";
+import { parseHealthSince } from "../commands/health";
+import type { AkmHealthResult } from "../commands/health/types";
 import { buildTasks } from "../commands/metrics/collect";
-import { akmMetrics, metricsWindow, readUsageRows } from "../commands/metrics/metrics";
+import { akmMetrics, metricsWindow, readSearchRows, readUsageRows } from "../commands/metrics/metrics";
 import { NotFoundError, UsageError } from "../core/errors";
 import { openDatabase } from "../storage/database";
 import { buildTaskRunId, getLogsDbPath, queryTaskLogs } from "../storage/logs-db";
 import {
   getImproveRunById,
+  type ImproveRunMetrics,
   type ImproveRunRow,
+  listImproveRunOutcomes,
   listRecentImproveRuns,
 } from "../storage/repositories/improve-runs-repository";
 import {
@@ -26,12 +29,14 @@ import {
 } from "../storage/repositories/task-history-repository";
 import { WorkflowRunsRepository } from "../storage/repositories/workflow-runs-repository";
 import { applyReadonlyPragmas } from "../storage/sqlite-pragmas";
+import { classifyAttempt, hereNow } from "../tasks/run/attempt-liveness";
 import { pkgVersion } from "../version";
 import { listWorkflowRunSummaries, readWorkflowStatus } from "../workflows/runtime/runs";
+import { InvalidCommandResponse, runCli } from "./cli-child";
 import { pChart, rollingSearch, weekRange } from "./derive";
 import { filledActivity, retrievalSeries } from "./metrics";
 import { isUserEvent } from "./misses";
-import { clampLimit, section, stateDbUnavailable, withReadonlyStateDb } from "./readers";
+import { clampLimit, hasStateDb, section, stateDbUnavailable, withReadonlyStateDb } from "./readers";
 import { weekDays } from "./stats";
 
 export { hostVersion } from "./host-version";
@@ -39,10 +44,59 @@ export { improveImpact } from "./impact";
 export { overviewPulse as pulse } from "./pulse";
 
 const IMPROVE_RUNS_SHOWN = 10;
+/** The checks take seconds. One that hangs, on a dead network mount for instance, must not hold every later report. */
+const HEALTH_TIMEOUT_MS = 120_000;
 
-/** Health alone, so the overview can run the network probes when asked without reloading its metrics. */
-export function health(input: { probe?: boolean } = {}) {
-  return akmHealth({ since: "24h", groupBy: "run", probe: input.probe === true, readOnly: true });
+/** The fields every health report has. */
+const HEALTH_FIELDS: Record<Exclude<keyof AkmHealthResult, "runs" | "windows" | "deltas" | "report">, true> = {
+  schemaVersion: true,
+  ok: true,
+  status: true,
+  since: true,
+  hardChecks: true,
+  advisories: true,
+  metrics: true,
+  improve: true,
+};
+const isHealthReport = (report: object): report is AkmHealthResult =>
+  Object.keys(HEALTH_FIELDS).every((field) => field in report);
+
+/**
+ * What `akm doctor --read-only` finds, without the scheduler report it adds for a person, run by the bundled CLI in
+ * a process of its own: the checks start programs, walk akm's folders and read all of state.db, and the host answers
+ * its other requests meanwhile. Where akm has not recorded anything yet there is nothing to check, which is no
+ * failure to show a person; the command itself still fails there, for a script that expects a state.db.
+ */
+export async function health({
+  probe = false,
+  windowCompare,
+  signal,
+}: {
+  probe?: boolean;
+  windowCompare?: string;
+  signal?: AbortSignal | undefined;
+} = {}): Promise<AkmHealthResult> {
+  const report: object = await runCli(
+    [
+      "doctor",
+      "--read-only",
+      "--no-scheduler",
+      "--group-by=run",
+      "--detail=full",
+      ...(probe ? [] : ["--no-probe"]),
+      ...(windowCompare ? [`--window-compare=${windowCompare}`] : []),
+    ],
+    { report: true, signal, timeout: HEALTH_TIMEOUT_MS },
+  );
+  if (!isHealthReport(report)) throw new InvalidCommandResponse();
+  if (hasStateDb()) return report;
+  const hardChecks = report.hardChecks.map((check) => ({
+    ...check,
+    status: "unknown" as const,
+    reason: "idle" as const,
+    message: "akm has not recorded anything yet.",
+  }));
+  return { ...report, ok: true, status: "pass", hardChecks };
 }
 
 export function meta() {
@@ -160,18 +214,8 @@ function failingTasks(rows: TaskHistoryRow[]) {
 
 export async function overview(input: { probe?: boolean; metricsSince?: string } = {}) {
   const errors: Record<string, string> = {};
-  const health = await section(errors, "health", () =>
-    akmHealth({
-      since: "24h",
-      groupBy: "run",
-      windowCompare: "24h",
-      probe: input.probe === true,
-      readOnly: true,
-    }),
-  );
-  const metrics = await section(errors, "metrics", () =>
-    akmMetrics({ since: input.metricsSince || "30d", indexSnapshot: false }),
-  );
+  const report = await section(errors, "health", () => health({ probe: input.probe === true, windowCompare: "24h" }));
+  const metrics = await section(errors, "metrics", () => akmMetrics({ since: input.metricsSince || "30d" }));
   const stateReads = await section(errors, "state", () =>
     withReadonlyStateDb(
       (db) => ({
@@ -182,10 +226,9 @@ export async function overview(input: { probe?: boolean; metricsSince?: string }
       null,
     ),
   );
-  if (stateReads === null && !errors.state)
-    errors.state = `The state database is ${stateDbUnavailable().reason === "absent" ? "absent" : "behind on migrations"}.`;
+  if (stateReads === null && !errors.state) errors.state = "The state database is behind on migrations.";
   return {
-    health,
+    health: report,
     metrics: metrics
       ? {
           ...metrics,
@@ -196,6 +239,50 @@ export async function overview(input: { probe?: boolean; metricsSince?: string }
     taskFailures: stateReads?.taskFailures ?? null,
     ...(Object.keys(errors).length > 0 ? { errors } : {}),
   };
+}
+
+/** `acceptedCount` of an improve run's stored metrics: the actions that wrote a change. */
+function changesOf(metrics: string | null): number | null {
+  try {
+    const count = (JSON.parse(metrics ?? "null") as Partial<ImproveRunMetrics> | null)?.acceptedCount;
+    return typeof count === "number" ? count : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The improve runs that started in the window, newest first, as a list shows them: when, how long, the outcome, and for
+ * a run that did not succeed why it stopped or the first error it recorded. `changes` is how many assets it wrote a
+ * change for, or `null` when that was not recorded. `improveRun` has one run in full.
+ */
+export function improveRuns(input: { since?: string } = {}) {
+  const window = windowOf(input.since, "30d");
+  const result = withReadonlyStateDb(
+    (db) => ({
+      available: true as const,
+      window,
+      runs: listImproveRunOutcomes(db, window.since).map((row) => {
+        const run = summarizeImproveRun(row);
+        const { id, startedAt, completedAt, ok, durationMs, strategy, scope, terminated } = run;
+        const error = terminated?.errorMessage ?? run.errors.shown[0]?.error ?? null;
+        return {
+          id,
+          startedAt,
+          completedAt,
+          ok,
+          durationMs,
+          strategy,
+          scope,
+          terminated: terminated !== null,
+          error,
+          changes: changesOf(row.metrics_json),
+        };
+      }),
+    }),
+    null,
+  );
+  return result ?? { ...stateDbUnavailable(), window, runs: [] };
 }
 
 /** One improve run by id, however old (the overview lists only the latest 10). Same shape as an `improveRuns` entry. */
@@ -210,16 +297,29 @@ export function improveRun(input: { id: string }) {
   return read;
 }
 
-export function taskHistory(input: { taskId?: string; since?: string; limit?: number }) {
+/** A run's status, with an attempt whose process is gone as `interrupted`: the rule `akm task history` uses. */
+function runStatus(rows: TaskHistoryRow[]): (row: TaskHistoryRow) => string {
+  const here = rows.some((row) => row.status === "active") ? hereNow() : undefined;
+  return (row) =>
+    here && row.status === "active" && classifyAttempt(row, here) === "interrupted" ? "interrupted" : row.status;
+}
+
+/** A task's runs that started from `since` to `until`, both included, so a run's own start as both reads that one run. */
+export function taskHistory(input: { taskId?: string; since?: string; until?: string; limit?: number }) {
   const taskId = (input.taskId ?? "").trim();
   if (!taskId) throw new UsageError("A taskId is required.", "MISSING_REQUIRED_ARGUMENT");
-  const window = { since: parseHealthSince(input.since || "30d"), until: new Date().toISOString() };
-  if (Date.parse(window.since) >= Date.parse(window.until))
-    throw new UsageError("since must be earlier than now.", "INVALID_FLAG_VALUE");
+  const now = new Date().toISOString();
+  const window = {
+    since: parseHealthSince(input.since || "30d"),
+    until: input.until ? parseHealthSince(input.until) : now,
+  };
+  if (Date.parse(window.since) >= Date.parse(now) || window.since > window.until)
+    throw new UsageError("since must be earlier than until and than now.", "INVALID_FLAG_VALUE");
   const limit = clampLimit(input.limit);
   return withReadonlyStateDb(
     (db) => {
       const rows = queryTaskHistory(db, { ...window, taskId });
+      const status = runStatus(rows);
       const runs = rows.slice(0, limit).map((row) => {
         let metadata: ReturnType<typeof decodeTaskHistoryMetadata> | null = null;
         try {
@@ -228,13 +328,14 @@ export function taskHistory(input: { taskId?: string; since?: string; limit?: nu
           /* Unknown historical detail stays unknown. */
         }
         return {
-          status: row.status,
+          status: status(row),
           startedAt: row.started_at,
           durationMs: metadata?.durationMs ?? null,
           trigger: metadata?.trigger ?? null,
           targetKind: row.target_kind ?? null,
           targetRef: row.target_ref ?? null,
           engine: metadata?.engine ?? null,
+          bundle: metadata?.bundle ?? null,
           detail: metadata?.detail ?? null,
           // A steps task (Experimental): each step without its stored result, which can be large.
           steps: metadata?.steps?.map(({ result: _result, ...step }) => step) ?? null,
@@ -278,7 +379,7 @@ export function taskRunLog(input: { taskId?: string; startedAt?: string }) {
 /** The per-day search series over a longer window than the Overview's, for the Improve impact trend. */
 export function retrievalTrend(input: { since?: string } = {}) {
   const window = metricsWindow(input.since || "90d");
-  const rows = withReadonlyStateDb((db) => readUsageRows(db, window), null);
+  const rows = withReadonlyStateDb((db) => readSearchRows(db, window), null);
   if (!rows) return stateDbUnavailable();
   const series = retrievalSeries(rows, window);
   // The same days by ISO week, for a p-chart of the share that found nothing.
@@ -316,14 +417,15 @@ function windowOf(since: string | undefined, fallback: string) {
 
 /**
  * Every scheduled-task run that started in the window, for all tasks, newest first: what started it (`schedule`,
- * `manual`, or `null` when not recorded), its outcome and how long it took. `taskHistory` has one task's runs with
- * their detail.
+ * `manual`, or `null` when not recorded), its outcome, how long it took, and the recorded failure. `taskHistory` has one
+ * task's runs with their engine and steps.
  */
 export function taskRuns(input: { since?: string } = {}) {
   const window = windowOf(input.since, "30d");
   const result = withReadonlyStateDb((db) => {
     // Newest first, so the cut drops the oldest runs.
     const rows = queryTaskHistory(db, { ...window, limit: WINDOW_ROWS_MAX + 1 });
+    const status = runStatus(rows);
     const runs = rows.slice(0, WINDOW_ROWS_MAX).map((row) => {
       let metadata: ReturnType<typeof decodeTaskHistoryMetadata> | null = null;
       try {
@@ -333,13 +435,14 @@ export function taskRuns(input: { since?: string } = {}) {
       }
       return {
         taskId: row.task_id,
-        status: row.status,
+        status: status(row),
         startedAt: row.started_at,
         finishedAt: row.completed_at ?? row.failed_at ?? null,
         durationMs: metadata?.durationMs ?? null,
         trigger: metadata?.trigger ?? null,
         targetKind: row.target_kind ?? null,
         targetRef: row.target_ref ?? null,
+        detail: metadata?.detail ?? null,
       };
     });
     return { available: true as const, window, truncated: rows.length > runs.length, runs };
@@ -350,17 +453,18 @@ export function taskRuns(input: { since?: string } = {}) {
 /**
  * The workflow runs created in the window, or still active, newest first: what `akm workflow list` lists, with the
  * agent harness and session that started each when it was recorded. Child runs are part of their parent's trace. Read
- * on the read-only state connection: an absent or not yet migrated state.db is `available: false`, and nothing is
- * created or migrated.
+ * on the read-only state connection: a not yet migrated state.db is `available: false`, and nothing is created or
+ * migrated.
  */
 export function workflowRuns(input: { since?: string } = {}) {
   const window = windowOf(input.since, "30d");
   const since = Date.parse(window.since);
-  const result = withReadonlyStateDb(
-    (db) => ({
+  const result = withReadonlyStateDb((db) => {
+    const repo = new WorkflowRunsRepository(db);
+    return {
       available: true as const,
       window,
-      runs: listWorkflowRunSummaries(new WorkflowRunsRepository(db))
+      runs: listWorkflowRunSummaries(repo)
         .filter((run) => run.status === "active" || Date.parse(run.createdAt) >= since)
         .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
         .map((run) => ({
@@ -371,20 +475,27 @@ export function workflowRuns(input: { since?: string } = {}) {
           createdAt: run.createdAt,
           updatedAt: run.updatedAt,
           completedAt: run.completedAt ?? null,
+          failureReason: run.status === "failed" ? failureReasonOf(repo, run.id) : null,
           harness: run.agentHarness ?? null,
           session: run.agentSessionId ?? null,
         })),
-    }),
-    null,
-  );
+    };
+  }, null);
   return result ?? { ...stateDbUnavailable(), window, runs: [] };
+}
+
+/** Why a run failed: the reason recorded for the first unit that failed in its failed step; null when there is none. */
+function failureReasonOf(repo: WorkflowRunsRepository, runId: string): string | null {
+  const step = repo.getStepsForRun(runId).find((one) => one.status === "failed")?.step_id;
+  const failed = repo.getUnitsForRun(runId).filter((unit) => unit.status === "failed");
+  return (failed.find((unit) => unit.step_id === step) ?? failed[0])?.failure_reason ?? null;
 }
 
 /**
  * One workflow run as `akm workflow status --units` reads it, for a trace: the run (without its params), its steps in
  * order, every unit with each of its attempts (start, finish, status, tokens, failure), and its child runs. A step has
- * no start time of its own; its units' times give its span. Read on the read-only state connection; an absent or not
- * yet migrated state.db has no run to show.
+ * no start time of its own; its units' times give its span. Read on the read-only state connection; a not yet
+ * migrated state.db has no run to show.
  */
 export function workflowRun(input: { id: string }) {
   const id = typeof input?.id === "string" ? input.id.trim() : "";
@@ -407,10 +518,7 @@ export function workflowRun(input: { id: string }) {
     return { detail, units, attempts };
   }, null);
   if (!read)
-    throw new NotFoundError(
-      `Workflow run "${id}" cannot be read: state.db is absent or needs a migration.`,
-      "WORKFLOW_NOT_FOUND",
-    );
+    throw new NotFoundError(`Workflow run "${id}" cannot be read: state.db needs a migration.`, "WORKFLOW_NOT_FOUND");
   const { detail, units, attempts } = read;
   const { params: _params, ...run } = detail.run;
   return {

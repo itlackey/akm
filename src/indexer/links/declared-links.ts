@@ -21,8 +21,9 @@
  *   - `belief_peer`     — `currentBeliefRefs:`
  *   - `derived_from`    — a `.derived` memory's parent (`source:` / `derivedFrom:`)
  *   - `cites`           — `sources:` entries that name an asset (wiki raw sources)
- *   - `links_to`        — the resolved `links` an llm-wiki or OKF adapter reads from a page
  *   - `uses`            — a workflow step's or a task's target asset
+ *   - `links_to`        — the `links` in the asset's text, which its adapter resolved to refs; not one that names an
+ *                         asset the asset declares in another way too
  */
 
 import type { IndexDocument } from "../../core/adapter/types";
@@ -69,8 +70,8 @@ const CHANNELS: readonly Channel[] = [
   { kind: "belief_peer", read: (doc) => doc.currentBeliefRefs, key: "currentBeliefRefs" },
   { kind: "derived_from", read: (doc) => doc.derivedFrom },
   { kind: "cites", read: (doc) => doc.sources, key: "sources" },
-  { kind: "links_to", read: (doc) => doc.links },
   { kind: "uses", read: (doc) => doc.uses },
+  { kind: "links_to", read: (doc) => doc.links },
 ];
 
 /** The frontmatter keys whose entries are refs to assets: what an asset declares, whatever folder the target is in. */
@@ -84,13 +85,14 @@ export function declaredLinks(doc: IndexDocument, owner: DeclaredLinkOwner): Dec
   const seen = new Set<string>();
   for (const { kind, read } of CHANNELS) {
     for (const raw of stringValues(read(doc))) {
-      const target = declaredLinkTarget(raw, owner.conceptId);
+      const target = kind === "links_to" ? refTarget(raw) : declaredLinkTarget(raw, owner.conceptId);
       if (!target) continue;
       const bundle = target.bundle ?? owner.bundleId;
       if (bundle === owner.bundleId && target.conceptId === owner.conceptId) continue;
-      const key = `${kind}\0${bundle}\0${target.conceptId}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
+      const place = `${bundle}\0${target.conceptId}`;
+      const key = `${kind}\0${place}`;
+      if (seen.has(key) || (kind === "links_to" && seen.has(place))) continue;
+      seen.add(key).add(place);
       links.push({ kind, raw, ...target });
     }
   }
@@ -125,8 +127,15 @@ export function declaredLinkTarget(
   }
   const conceptId = legacyConceptId(body.split("#", 1)[0] ?? "", ownerConceptId);
   if (conceptId === undefined || conceptId.length <= 1 || conceptId.includes("//")) return;
+  const target = refTarget(conceptId);
+  return target && { ...(bundle ? { bundle } : {}), conceptId: target.conceptId };
+}
+
+/** The bundle and concept id of a ref; `undefined` when it is not one. */
+function refTarget(ref: string): { bundle?: string; conceptId: string } | undefined {
   try {
-    return { ...(bundle ? { bundle } : {}), conceptId: parseBundleRef(conceptId).conceptId };
+    const { bundle, conceptId } = parseBundleRef(ref);
+    return { ...(bundle ? { bundle } : {}), conceptId };
   } catch {
     return;
   }

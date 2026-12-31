@@ -49,7 +49,7 @@ async function hostFixture({
   installerVersion,
   latestVersion = "0.10.261105",
   checkFails = false,
-  currentChannel = "latest",
+  cliVersion = "0.10.261104",
   upgradeResult,
   marketplace = false,
   extra,
@@ -61,7 +61,6 @@ async function hostFixture({
     installed = new Set(),
     configured = new Set(marketplace ? ["claude", "codex"] : []);
   let cli = !absent;
-  let cliVersion = "0.10.261104";
   let hasBun = bun;
   const env = {
     HOME: home,
@@ -109,10 +108,10 @@ async function hostFixture({
             stderr: `${"x".repeat(900)}CAUSE-SENTINEL\n`,
           });
         return JSON.stringify({
-          currentVersion: "0.10.261104",
+          currentVersion: cliVersion,
           latestVersion,
           updateAvailable: true,
-          currentChannel,
+          currentChannel: cliVersion.includes("-") ? "next" : "latest",
           plugins: [],
           migration: { status: "current" },
         });
@@ -180,7 +179,7 @@ test("host checks are read-only and upgrades invoke the existing CLI, not the bu
     ),
   );
   assert.ok(!f.calls.some((call) => call.args.includes("--allow-downgrade") || call.args.includes("--next")));
-  assert.match(f.manager.snapshot().receipt, /bundled desktop engine is unchanged/);
+  assert.match(f.manager.snapshot().receipt, /akm and its plugins are updated/);
   assert.deepEqual(
     summarizeUpgrade({ latestVersion: "1.0.0", credentials: "secret", migration: { files: ["private"] } }),
     { latestVersion: "1.0.0" },
@@ -229,13 +228,13 @@ test("each entry of akm's plan reads in words from akm's fields alone: the plan,
   assert.deepEqual(plugins.map(planText), [
     "Update installs 0.10.261131-beta (would configure channel latest → next).",
     "Up to date.",
-    "Deferred. Close the harness, then update again (OpenCode is running).",
-    "Not checked; Update refreshes it.",
+    "Waiting. Close the agent, then update again (OpenCode is running).",
+    "Not checked.",
     "Not checked (the newest release could not be read).",
   ]);
   assert.equal(
     upgradeOutcomeText(plugins[0]),
-    "Claude Code plugin, on the stable channel: Update installs 0.10.261131-beta (would configure channel latest → next).",
+    "Claude Code plugin, on stable releases: Update installs 0.10.261131-beta (would configure channel latest → next).",
   );
 });
 
@@ -250,7 +249,10 @@ test("missing CLI uses official user-local installer and verifies the result", a
   assert.equal(f.calls.filter((call) => call.file === "/bin/bash").length, 1);
   f.manager.start("install-cli");
   await f.manager.pending;
-  assert.match(f.manager.snapshot().error, /installer that owns it/);
+  assert.match(
+    f.manager.snapshot().error,
+    /was installed another way, such as by a package manager\. Update it the same way/,
+  );
   assert.deepEqual(f.installerUrls, ["https://github.com/itlackey/akm/releases/latest/download/install.sh"]);
 });
 
@@ -300,7 +302,7 @@ test("all three harnesses use standard native installation commands and verify a
   const count = commands.length;
   f.manager.start("install-plugin", "codex");
   await f.manager.pending;
-  assert.match(f.manager.snapshot().error, /already present/);
+  assert.match(f.manager.snapshot().error, /Nothing was changed\. The plugin is already there/);
   assert.ok(
     f.calls
       .slice(count)
@@ -409,8 +411,7 @@ test("the CLI upgrade asks akm for its target right before it runs and refuses o
   ok.manager.start("upgrade-cli", undefined, undefined, { checkUpgrade });
   await ok.manager.pending;
   const order = ok.calls.filter((call) => call.args[0] === "upgrade").map((call) => call.args.join(" "));
-  assert.deepEqual(order.slice(0, 3), [
-    "upgrade --check --format json",
+  assert.deepEqual(order.slice(0, 2), [
     "upgrade --check --channel latest --format json",
     "upgrade --channel latest --format json",
   ]);
@@ -425,7 +426,7 @@ test("the CLI upgrade asks akm for its target right before it runs and refuses o
   const offline = await hostFixture({ checkFails: true });
   offline.manager.start("upgrade-cli", undefined, "latest", { checkUpgrade });
   await offline.manager.pending;
-  assert.match(offline.manager.snapshot().error, /nothing was changed/);
+  assert.match(offline.manager.snapshot().error, /^Nothing was changed/);
   assert.ok(!offline.calls.some((call) => call.args.join(" ") === "upgrade --channel latest --format json"));
   // A target that is not a version cannot be verified either.
   const odd = await hostFixture({ latestVersion: "soon" });
@@ -500,8 +501,8 @@ test("a nonzero upgrade with no failed step shows what akm reported as not done"
   const snapshot = f.manager.snapshot();
   assert.equal(
     snapshot.error,
-    "AKM's upgrade exited with an error. akm reported: akm v0.10.261104 is already the latest version; " +
-      "the opencode plugin was deferred (OpenCode is running). The versions shown are what is installed now.",
+    "The update did not finish. akm reported: akm v0.10.261104 is already the latest version; " +
+      "the opencode plugin was deferred (OpenCode is running). The versions shown are the ones installed now.",
   );
   assert.equal(snapshot.action.upgrade.plugins[1].outcome, "deferred");
 });
@@ -512,7 +513,7 @@ test("a nonzero upgrade that reports nothing unfinished says akm gave no reason"
   });
   f.manager.start("upgrade-cli");
   await f.manager.pending;
-  assert.match(f.manager.snapshot().error, /exited with an error and reported no reason/);
+  assert.match(f.manager.snapshot().error, /did not finish, and akm gave no reason/);
 });
 
 test("deferred plugins keep their reasons, apart from the check that follows (#1609-7)", async () => {
@@ -537,7 +538,7 @@ test("deferred plugins keep their reasons, apart from the check that follows (#1
     "akm upgrade --channel latest --format json",
     "the check does not replace the action's command",
   );
-  assert.match(snapshot.receipt, /upgrade completed/);
+  assert.match(snapshot.receipt, /akm and its plugins are updated/);
   // The follow-up check fails after the action went through: a partial outcome, the receipt stays.
   const g = await hostFixture({
     extra: (args) => {
@@ -549,8 +550,8 @@ test("deferred plugins keep their reasons, apart from the check that follows (#1
   g.manager.start("upgrade-cli");
   await g.manager.pending;
   snapshot = g.manager.snapshot();
-  assert.match(snapshot.receipt, /upgrade completed/);
-  assert.match(snapshot.error, /change completed, but checking the result afterwards failed/);
+  assert.match(snapshot.receipt, /akm and its plugins are updated/);
+  assert.match(snapshot.error, /change was made, but the check after it failed/);
   assert.equal(snapshot.command, "akm upgrade --channel latest --format json");
 });
 
@@ -599,7 +600,7 @@ test("a prerelease choice is not silently dropped when akm-plugins already exist
   f.manager.start("install-plugin", "claude", "next");
   await f.manager.pending;
   const stopped = f.manager.snapshot();
-  assert.match(stopped.error, /already set up and keeps the channel/);
+  assert.match(stopped.error, /already set up and keeps its own release channel/);
   assert.equal(stopped.consent, "claude");
   assert.ok(!f.calls.some((call) => call.args.includes("install") || call.args.includes("add")), "nothing was changed");
   f.manager.start("install-plugin", "claude", "next", { consent: true });
@@ -640,40 +641,40 @@ test("Check and Update run akm's one plan for the chosen channel: --check --chan
   assert.throws(() => f.manager.start("upgrade-cli", undefined, "beta"), /Invalid software action/);
 });
 
-test("with no saved choice the channel is the one akm reports the CLI follows, learned by a check that names none", async () => {
+test("with no saved choice the channel is the one the installed akm follows, and no command is run to learn it", async () => {
   const calls = (f) => f.calls.filter((call) => call.args[0] === "upgrade").map((call) => call.args.join(" "));
-  const f = await hostFixture({ currentChannel: "next" });
+  const f = await hostFixture({ cliVersion: "0.10.261104-beta" });
   f.manager.start("check");
   await f.manager.pending;
-  assert.deepEqual(calls(f), ["upgrade --check --format json", "upgrade --check --channel next --format json"]);
+  assert.deepEqual(calls(f), ["upgrade --check --channel next --format json"]);
   f.calls.length = 0;
   f.manager.start("upgrade-cli");
   await f.manager.pending;
-  assert.deepEqual(calls(f), [
-    "upgrade --check --format json",
-    "upgrade --channel next --format json",
-    "upgrade --check --channel next --format json",
-  ]);
+  assert.deepEqual(calls(f), ["upgrade --channel next --format json", "upgrade --check --channel next --format json"]);
   // A stable CLI is followed the same way.
-  const stable = await hostFixture({ currentChannel: "latest" });
+  const stable = await hostFixture();
   stable.manager.start("check");
   await stable.manager.pending;
-  assert.deepEqual(calls(stable), ["upgrade --check --format json", "upgrade --check --channel latest --format json"]);
-  // No host CLI: there is nothing to ask and nothing to install a plugin into, so no akm command runs.
+  assert.deepEqual(calls(stable), ["upgrade --check --channel latest --format json"]);
+  // No host CLI: there is nothing to follow and nothing to install a plugin into, so no akm command runs.
   const bare = await hostFixture({ absent: true });
   bare.manager.start("install-plugin", "claude");
   await bare.manager.pending;
-  assert.match(bare.manager.snapshot().error, /Install AKM and the harness first/);
+  assert.match(bare.manager.snapshot().error, /Install akm and the agent first/);
   assert.deepEqual(calls(bare), []);
-  // Installing the CLI makes it a host CLI to ask, so the check that follows uses the channel akm reports for it.
+  // Installing the CLI makes it a host CLI to follow, so the check after it is for the channel of the new one.
   bare.manager.start("install-cli");
   await bare.manager.pending;
-  assert.deepEqual(calls(bare), ["upgrade --check --format json", "upgrade --check --channel latest --format json"]);
-  // A CLI that does not say which channel it follows leaves nothing to choose from.
-  const silent = await hostFixture({ extra: (args) => (args[0] === "upgrade" ? "{}" : undefined) });
-  silent.manager.start("check");
-  await silent.manager.pending;
-  assert.match(silent.manager.snapshot().error, /did not report which channel the CLI follows/);
+  assert.deepEqual(calls(bare), ["upgrade --check --channel latest --format json"]);
+});
+
+test("a check runs each program once", async () => {
+  const f = await hostFixture();
+  f.manager.start("check");
+  await f.manager.pending;
+  const run = f.calls.map((call) => [path.basename(call.file), ...call.args].join(" "));
+  assert.deepEqual(run, [...new Set(run)], "no program is asked the same thing twice");
+  assert.equal(run.filter((call) => call.startsWith("akm upgrade")).length, 1);
 });
 
 test("a prerelease CLI with Claude and Codex on stable and the channel on Prerelease: the plan shows both moving, and Update runs --channel next", async () => {
@@ -775,10 +776,7 @@ test("a CLI that does not run is repaired only with consent and only where Deskt
   const other = await hostFixture();
   other.manager.start("install-cli", undefined, undefined, { consent: true });
   await other.manager.pending;
-  assert.match(
-    other.manager.snapshot().error,
-    /\/fixture\/bin\/akm, not as a standalone binary Desktop put in ~\/\.local\/bin/,
-  );
+  assert.match(other.manager.snapshot().error, /akm at \/fixture\/bin\/akm was installed another way/);
   assert.ok(!other.calls.some((call) => path.basename(call.file) === "bash"));
 });
 
@@ -806,7 +804,10 @@ test("a link in the install directory is another installer's: never Desktop's to
   manager.start("install-cli", undefined, undefined, { consent: true });
   await manager.pending;
   assert.equal(manager.snapshot().cliManaged, false);
-  assert.match(manager.snapshot().error, /installer that owns it/);
+  assert.match(
+    manager.snapshot().error,
+    /was installed another way, such as by a package manager\. Update it the same way/,
+  );
   assert.ok(!calls.some((call) => path.basename(call[0]) === "bash"));
   // A regular file that akm itself reports as a package-manager install is not Desktop's either.
   const regular = await hostFixture();

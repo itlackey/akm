@@ -5,34 +5,48 @@
 -->
 
 <script lang="ts">
-  import { onMount, onDestroy } from "svelte";
+  import { onMount, onDestroy, tick } from "svelte";
   import { afterNavigate } from "$app/navigation";
-  import { api, apiPost, appHref } from "./client";
+  import { api, apiPost } from "./client";
+  import { navigate } from "./navigation";
+  import { explain } from "./messages";
+  import { filesChanged, gitOf } from "./state/library.svelte";
+  import { showToast } from "./state/toasts.svelte";
   import SensitiveEditor from "./SensitiveEditor.svelte";
   import Icon from "./Icon.svelte";
+  import BundleChanges from "./BundleChanges.svelte";
+  import ConfirmDialog from "./ui/ConfirmDialog.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Loading from "./ui/Loading.svelte";
+  import PageHeader from "./ui/PageHeader.svelte";
   import type { SensitiveInfo, SensitiveValue } from "./types";
   let {
     ref = "",
     bundle = "",
     file = "",
-    onChanged,
+    level = 2,
+    editing = $bindable(false),
+    lost,
   }: {
     ref?: string;
     bundle?: string;
     file?: string;
-    /** The file was rewritten or deleted. */
-    onChanged?: () => void;
+    /** 1 where the file is the page, 2 in the Files pane. */
+    level?: 1 | 2;
+    /** Its editor is open: what is typed there is kept nowhere else, so the page stays whatever becomes of the file. */
+    editing?: boolean;
+    /** Why the file cannot be read any more. */
+    lost?: unknown;
   } = $props();
-  let info = $state<SensitiveInfo | null>(null);
+  let info = $state<SensitiveInfo | null>(null),
+    git = $state.raw<ReturnType<typeof gitOf>>();
   let content = $state<string | null>(null),
     busy = $state(false),
     error = $state(""),
     generation = 0;
-  let editing = $state(false),
-    deleting = $state(false),
-    deleted = $state(false),
-    notice = $state(""),
-    warnings = $state<string[]>([]);
+  let deleting = $state(false),
+    warnings = $state<string[]>([]),
+    heading = $state<HTMLElement>();
   const selector = (): Record<string, string> => (ref ? { ref } : { bundle, file });
   function hide() {
     generation++;
@@ -48,38 +62,38 @@
   async function load() {
     try {
       info = await api("/desktop/sensitive", selector());
+      git = gitOf(info.bundle);
     } catch (cause) {
       error = (cause as Error).message;
     }
+    await tick();
+    heading?.focus({ preventScroll: true });
   }
   onMount(load);
   async function remove() {
     if (!info) return;
-    busy = true;
-    error = "";
-    try {
-      const result = await apiPost("/desktop/sensitive/delete", {
-        bundle: info.bundle,
-        file: info.location.path,
-        revision: info.revision,
-      });
-      hide();
-      deleted = true;
-      warnings = result.warnings;
-      onChanged?.();
-    } catch (cause) {
-      error = (cause as Error).message;
-    } finally {
-      busy = false;
-    }
+    const result = await apiPost("/desktop/sensitive/delete", {
+      bundle: info.bundle,
+      file: info.location.path,
+      revision: info.revision,
+    });
+    hide();
+    showToast({
+      title: `${info.name} deleted`,
+      ...(result.warnings.length ? { kind: "warning", detail: result.warnings.join(" ") } : {}),
+    });
+    deleting = false;
+    await tick();
+    void filesChanged(info.bundle);
+    await navigate("/library/files?" + new URLSearchParams({ bundle: info.bundle, path: info.location.parent }));
   }
   async function saved(result: { warnings: string[] }) {
     editing = false;
     hide();
-    notice = "Changes saved.";
+    showToast({ title: "Changes saved" });
     warnings = result.warnings;
     await load();
-    onChanged?.();
+    void filesChanged(info?.bundle);
   }
   async function show() {
     const request = ++generation;
@@ -97,14 +111,11 @@
 </script>
 
 <section class="sensitive-reader" aria-label="Protected file">
-  {#if deleted && info}<h1>File deleted</h1>
-    <p class="muted">{info.location.path}</p>
-    <a
-      class="btn btn-secondary"
-      href={appHref("/library/files?" + new URLSearchParams({ bundle: info.bundle, path: info.location.parent }))}
-      >Back to folder</a
-    >
-  {:else if editing && info}<SensitiveEditor
+  {#if editing && lost}<ErrorBlock
+      title="This file could not be read again. Your text is still here."
+      error={lost}
+    />{/if}
+  {#if editing && info}<SensitiveEditor
       bundle={info.bundle}
       file={info.location.path}
       type={info.type}
@@ -115,12 +126,8 @@
       }}
     />
   {:else if info}
-    <header>
-      <div>
-        <h1>{info.name}</h1>
-        <p class="muted small">{info.bundle} · {info.type === "env" ? "Environment file" : "Secret"}</p>
-      </div>
-      <div class="file-actions">
+    <PageHeader {level} title={info.name} bind:heading>
+      {#snippet actions()}
         <button
           class="btn-secondary"
           disabled={busy}
@@ -131,87 +138,66 @@
         <button
           class="btn-secondary"
           disabled={busy}
-          aria-disabled={info.actions.edit.allowed ? undefined : "true"}
-          aria-describedby={info.actions.edit.allowed ? undefined : "protected-reason"}
+          aria-disabled={info?.actions.edit.allowed ? undefined : "true"}
+          aria-describedby={info?.actions.edit.allowed ? undefined : "protected-reason"}
           onclick={() => {
             if (!info?.actions.edit.allowed) return;
             hide();
             editing = true;
-            notice = "";
-          }}><Icon name="edit" size={16} />Edit</button
-        ><button
-          class="btn-secondary"
-          disabled={busy}
-          aria-disabled={info.actions.delete.allowed ? undefined : "true"}
-          aria-describedby={info.actions.delete.allowed ? undefined : "protected-reason"}
+          }}><Icon name="edit" />Edit</button
+        >
+        {#if level === 1 && git}<BundleChanges {git} onDone={() => heading?.focus()} />{/if}
+        {const kept = $derived(!info || info.actions.delete.allowed ? "" : explain(info.actions.delete.reason).message)}
+        <button
+          type="button"
+          class="btn-quiet btn-delete"
+          title={kept || undefined}
+          aria-disabled={kept ? "true" : undefined}
+          aria-describedby={kept ? "protected-delete-reason" : undefined}
           onclick={() => {
-            if (!info?.actions.delete.allowed) return;
+            if (kept) return;
             hide();
             deleting = true;
-          }}>Delete…</button
-        >
-      </div>
-    </header>
-    {#if !info.actions.edit.allowed}<p class="muted small" id="protected-reason">{info.actions.edit.reason}</p>{/if}
-    {#if deleting}<section class="notice" aria-label="Delete file">
-        <h3>Delete this file?</h3>
-        {#if info.path}<p class="mono wrap">{info.path}</p>{/if}
-        <p>This removes the file. There is no Undo; existing Git history is unchanged.</p>
-        <div class="btn-row">
-          <button class="btn-secondary" disabled={busy} onclick={() => (deleting = false)}>Keep file</button><button
-            class="btn-danger"
-            disabled={busy}
-            onclick={remove}>Delete file</button
-          >
-        </div>
-      </section>{/if}
-    {#if notice}<p role="status">{notice}</p>{/if}
-    {#if content === null}<div class="masked" aria-label="Values masked">••••••••</div>
-      <p class="muted small">Values stay hidden until you choose Show.</p>
+          }}><Icon name="trash" />Delete file…</button
+        >{#if kept}<span class="sr-only" id="protected-delete-reason">{kept}</span>{/if}
+      {/snippet}
+      <span>{info.type === "env" ? "Environment file" : "Secret"} in {info.bundle}</span>
+      {#if !info.actions.edit.allowed}<span id="protected-reason">{explain(info.actions.edit.reason).message}</span
+        >{/if}
+    </PageHeader>
+    <ConfirmDialog
+      bind:open={deleting}
+      title={`Delete ${info.name}?`}
+      confirm="Delete file"
+      cancel="Keep file"
+      danger
+      onconfirm={remove}
+    >
+      {#if info.path}<p class="mono wrap">{info.path}</p>{/if}
+      <p>This cannot be undone.</p>
+    </ConfirmDialog>
+    {#if content === null}<div class="masked" aria-label="Values hidden">••••••••</div>
     {:else}<pre class="code secret-content">{content}</pre>{/if}
-  {:else if !error}<p role="status">Opening file…</p>{/if}
-  {#if error}<p class="notice notice-warn" role="alert">{error}</p>{/if}
-  {#each warnings as warning}<p class="notice notice-warn">{warning}</p>{/each}
+  {:else if !error}<Loading label="Opening the file…" />{/if}
+  {#if error}<ErrorBlock title="The file could not open" {error} />{/if}
+  {#each warnings as warning (warning)}<p class="notice notice-warn">{warning}</p>{/each}
 </section>
 
 <style>
   .sensitive-reader {
-    max-width: 960px;
-  }
-  .sensitive-reader header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-5);
-    flex-wrap: wrap;
-    margin-bottom: var(--space-5);
-  }
-  .file-actions {
-    display: flex;
-    gap: var(--space-2);
-    flex-wrap: wrap;
-  }
-  /* The page's heading, with the line height and spacing it had as a second-level heading. */
-  .sensitive-reader h1 {
-    margin: 0;
-    font-size: var(--text-heading);
-    line-height: inherit;
-    letter-spacing: var(--tracking-snug);
-  }
-  .sensitive-reader header p {
-    margin: 10px 0 0;
+    max-inline-size: var(--form-max);
+    margin-inline: auto;
   }
   .masked {
     padding: var(--space-5);
-    background: var(--surface-subtle, var(--bg));
+    background: var(--surface-2);
     border-radius: var(--radius);
-    font-size: var(--text-heading);
-    letter-spacing: 4px;
+    font-size: var(--text-title);
   }
   .secret-content {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     padding: var(--space-5);
-    line-height: 1.6;
+    line-height: var(--leading);
   }
 </style>

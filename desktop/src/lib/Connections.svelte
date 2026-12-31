@@ -5,424 +5,273 @@
 -->
 
 <script lang="ts">
-  import { onMount, tick, untrack } from "svelte";
-  import { api, apiPost, type GetResult, type ApiError, appHref } from "./client";
-  import { navigate } from "./navigation";
-  import { plural } from "./review-model";
+  import { explain } from "./messages";
+  import { tick } from "svelte";
+  import type { Answer } from "./answers.svelte";
+  import { apiPost, appHref } from "./client";
+  import { navigate, stillHere } from "./navigation";
+  import { duration, number, plural } from "./format";
+  import ConnectionCheck from "./ConnectionCheck.svelte";
   import ConnectionForm from "./ConnectionForm.svelte";
   import Icon from "./Icon.svelte";
+  import Beside from "./ui/Beside.svelte";
+  import ConfirmDialog from "./ui/ConfirmDialog.svelte";
+  import Empty from "./ui/Empty.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Notice from "./ui/Notice.svelte";
+  import { formSource } from "./ui/form-source.svelte";
+  import PageHeader from "./ui/PageHeader.svelte";
+  import Unread from "./ui/Unread.svelte";
+  import { rowLinks } from "./ui/row-links";
+  import { learningSettings, type SettingsConfig } from "./settings-presenter";
+  import type { Health } from "./state/health.svelte";
   import { showToast } from "./state/toasts.svelte";
+  import { focusAfterSave } from "./ui/focus";
   import {
     connectionChange,
     defaultFirst,
-    connectionSummary,
     defaultStatement,
     deletionImpact,
     entryOf,
+    keyVariable,
+    modelRows,
+    modelsSummary,
     optionsText,
     requestOptions,
+    usedFor,
     type ConnectionEntry,
     type ConnectionRow,
   } from "./connections-model";
 
-  let { query }: { query: URLSearchParams } = $props();
+  let {
+    query,
+    config: asked,
+    health,
+  }: { query: URLSearchParams; config: Answer<SettingsConfig>; health: Health } = $props();
   const LIST = "/settings/connections";
   const detailHref = (name: string) => `${LIST}?name=${encodeURIComponent(name)}`;
 
-  let config = $state<GetResult<"/config"> | null>(null);
-  let loadError = $state(""),
-    loading = $state(true),
-    busy = $state(false),
-    failure = $state(""),
-    deleting = $state(false),
-    deleteFailure = $state("");
-  let dialog = $state<HTMLDialogElement>(),
-    deleteTrigger: HTMLElement | null = null,
+  let busy = $state(false),
+    removing = $state(false),
     root = $state<HTMLElement>();
 
+  const config = $derived(asked.current);
+  const ready = $derived(config !== undefined);
   const adding = $derived(query.has("add"));
   const name = $derived(query.get("name") ?? "");
-  const editing = $derived(!!name && query.has("edit"));
   const rows = $derived(defaultFirst(config?.connections ?? [], config?.defaultConnection ?? null));
+  let failure = $derived.by((): unknown => (void name, null));
   const names = $derived(rows.map((row) => row.name));
   const row = $derived(rows.find((r) => r.name === name));
-  const view = $derived(adding ? "add" : name ? (editing ? "edit" : "detail") : "list");
+  const source = formSource(() => row);
+  const view = $derived(adding ? "add" : name ? "detail" : "list");
 
-  async function load() {
-    loading = true;
-    loadError = "";
-    try {
-      config = await api("/config");
-    } catch (cause) {
-      loadError = (cause as Error).message;
-    } finally {
-      loading = false;
-    }
-  }
-  onMount(load);
   // In-section moves (list, detail, form) put keyboard focus on the new heading.
   $effect(() => {
     void view;
     void name;
-    void loading;
-    if (!loading)
-      untrack(
-        () => void tick().then(() => root?.querySelector<HTMLElement>("h2.conn-title")?.focus({ preventScroll: true })),
-      );
+    if (ready) void tick().then(() => root?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true }));
   });
 
-  async function save(connection: string, entry: ConnectionEntry): Promise<boolean> {
+  async function save(connection: string, entry: ConnectionEntry) {
     busy = true;
-    failure = "";
-    const creating = adding;
+    failure = null;
+    const [creating, here, answer] = [adding, stillHere(), asked];
     try {
       const result = await apiPost("/config/connections/save", connectionChange(connection, entry));
-      await load();
       showToast(
         result.saved === false
-          ? { kind: "info", title: "No changes to save." }
+          ? { kind: "info", title: "No changes to save" }
           : {
-              title: `${creating ? "Added" : "Saved"} connection “${connection}”`,
-              detail: "Desktop does not test connections. Saving only checks the configuration.",
+              title: `Connection “${connection}” ${creating ? "added" : "saved"}`,
             },
       );
-      await navigate(detailHref(connection), true);
-      return true;
+      answer.take(result.config);
+      if (creating && here()) await navigate(detailHref(connection), true);
     } catch (cause) {
-      failure = (cause as ApiError).message;
-      return false;
+      if (here()) failure = cause;
+      else showToast({ kind: "error", title: `Connection “${connection}” not saved`, detail: explain(cause).message });
     } finally {
       busy = false;
     }
+    await focusAfterSave(() => root?.querySelector<HTMLElement>("h2"));
   }
-  function askDelete(event: Event) {
-    deleteTrigger = event.currentTarget as HTMLElement;
-    deleteFailure = "";
-    dialog?.showModal();
-  }
-  function closeDialog() {
-    dialog?.close();
-    deleteTrigger?.focus();
-  }
-  async function confirmDelete() {
+  async function remove() {
     if (!row) return;
     const removed = row.name;
-    deleting = true;
-    deleteFailure = "";
-    try {
-      const result = await apiPost("/config/connections/remove", { name: removed });
-      dialog?.close();
-      await load();
-      showToast(
-        result.references.length
-          ? {
-              kind: "warning",
-              title: `Deleted connection “${removed}”`,
-              detail: `${plural(result.references.length, "setting still names it", "settings still name it")} and will fail until changed: ${result.references.join(", ")}.`,
-              action: { label: "Open Advanced", run: () => navigate("/settings/config?section=advanced-settings") },
-            }
-          : { title: `Deleted connection “${removed}”` },
-      );
-      await navigate(LIST, true);
-    } catch (cause) {
-      deleteFailure = (cause as Error).message;
-    } finally {
-      deleting = false;
-    }
+    const [here, answer] = [stillHere(), asked];
+    const result = await apiPost("/config/connections/remove", { name: removed });
+    if (here()) await navigate(LIST, true);
+    answer.take(result.config);
+    showToast(
+      result.references.length
+        ? {
+            kind: "warning",
+            title: `Connection “${removed}” removed`,
+            detail: `${plural(result.references.length, "setting still names it", "settings still name it")} and will fail until changed: ${result.references.join(", ")}.`,
+            action: { label: "Choose another", run: () => navigate(learningSettings) },
+          }
+        : { title: `Connection “${removed}” removed` },
+    );
   }
   const status = $derived(defaultStatement(names, config?.defaultConnection ?? null));
   const impact = $derived(row ? deletionImpact(row, names, config?.defaultConnection ?? null) : null);
+  /** A connection named “default” says so already. */
+  const marksDefault = (r: ConnectionRow) => config?.defaultConnection === r.name && r.name !== "default";
+  const users = (r: ConnectionRow) => {
+    const work = (r.usedBy ?? []).map((key) => usedFor(key) || key);
+    if (config?.defaultConnection === r.name) work.unshift("Work that names no connection");
+    return work.join(", ") || "Not used";
+  };
+  const usersOf = (r: ConnectionRow) => (users(r) === "Not used" ? "Not used" : `Used by: ${users(r)}`);
   /** The config this one extends that defines it, as AKM reports it (`extends:<ref>`). */
   const inheritedFrom = (r: ConnectionRow) =>
     r.source?.startsWith("extends:") ? r.source.slice("extends:".length) : "a config this one extends";
-  const provenanceOf = (r: ConnectionRow) => (r.inherited ? "Inherited" : "This computer");
-  const number = (value: unknown, fallback: string, unit = "") =>
-    typeof value === "number" ? `${value.toLocaleString("en-US")}${unit}` : fallback;
+  const all = [{ label: "Connections", href: appHref(LIST) }];
+  // The title and the way back do not wait for the config, so they keep their place when it arrives.
+  const heading = $derived({
+    level: 2 as const,
+    titleHidden: !adding && !name,
+    title: adding ? "Add a connection" : name || "Connections",
+    crumbs: adding || name ? all : [],
+  });
 </script>
 
-<div class="connections" bind:this={root}>
-  {#if loading && !config}<p role="status">Loading connections…</p>
-  {:else if loadError && !config}<div class="notice notice-fail" role="alert">
-      Connections could not load: {loadError} <button class="btn-secondary" onclick={load}>Retry</button>
-    </div>
-  {:else if view === "add"}
-    <h2 class="conn-title" tabindex="-1">Add a connection</h2>
-    <ConnectionForm
-      name=""
-      original={null}
-      existing={names}
-      inherited={false}
-      {busy}
-      {failure}
-      cancelHref={LIST}
-      {save}
-    />
-  {:else if row && config?.connectionWarnings?.[row.name]}
-    <nav class="crumbs" aria-label="Breadcrumb">
-      <a href={appHref(LIST)}>Connections</a> › <span aria-current="page">{row.name}</span>
-    </nav>
-    <h2 class="conn-title" tabindex="-1">{row.name}</h2>
-    <p class="notice notice-warn" role="alert">{config.connectionWarnings[row.name]}</p>
-    <p>{row.inherited ? `Inherited from ${inheritedFrom(row)}` : config.path}</p>
-  {:else if view === "edit" && row}
-    <nav class="crumbs" aria-label="Breadcrumb">
-      <a href={appHref(LIST)}>Connections</a> › <a href={appHref(detailHref(row.name))}>{row.name}</a> ›
-      <span aria-current="page">Edit</span>
-    </nav>
-    <h2 class="conn-title" tabindex="-1">Edit {row.name}</h2>
-    {#key row.name}<ConnectionForm
-        name={row.name}
-        original={entryOf(row)}
-        existing={names}
-        inherited={!!row.inherited}
-        {busy}
-        {failure}
-        cancelHref={detailHref(row.name)}
-        {save}
-      />{/key}
-  {:else if view === "detail" && row}
-    <nav class="crumbs" aria-label="Breadcrumb">
-      <a href={appHref(LIST)}>Connections</a> › <span aria-current="page">{row.name}</span>
-    </nav>
-    <div class="conn-head">
-      <h2 class="conn-title" tabindex="-1">{row.name}</h2>
-      {#if config?.defaultConnection === row.name}<span class="badge accent">Default</span>{/if}
-      <span class="badge">{provenanceOf(row)}</span>
-      <div class="btn-row conn-actions">
-        <a class="btn btn-secondary" href={appHref(`${detailHref(row.name)}&edit`)}
-          ><Icon name="edit" size={16} /> Edit</a
-        >
-        {#if !row.inherited}<button class="btn-secondary danger" onclick={askDelete}>Delete…</button>{/if}
-      </div>
-    </div>
-    {#if row.inherited}<p class="muted small">Inherited from {inheritedFrom(row)}. Delete it there.</p>{/if}
-    <dl class="kv conn-facts">
-      <dt>Endpoint</dt>
-      <dd class="mono wrap">{row.endpoint ?? "Not set"}</dd>
-      <dt>API key</dt>
-      <dd>
-        {#if row.apiKey}<span class="mono">{row.apiKey}</span>
-          <span class="muted">(environment variable reference)</span>{:else}No key{/if}
-      </dd>
-      <dt>Models</dt>
-      <dd>
-        {#if Object.keys(row.models ?? {}).length}<table class="models-table">
-            <thead><tr><th>Alias</th><th>Model</th><th>Request options</th></tr></thead>
-            <tbody>
-              {#each Object.entries(row.models ?? {}) as [alias, value]}<tr>
-                  <th scope="row">{alias}</th>
-                  <td class="mono wrap">{typeof value === "string" ? value : value.model}</td>
-                  <td class="mono wrap"
-                    >{typeof value === "string"
-                      ? "—"
-                      : optionsText(Object.fromEntries(Object.entries(value).filter(([k]) => k !== "model"))) ||
-                        "—"}</td
+<div bind:this={root}>
+  {#if config && asked.error}<ErrorBlock
+      title="Connections could not load"
+      error={asked.error}
+      retry={() => asked.refresh()}
+    />{/if}
+  {#if !config}
+    <PageHeader {...heading} />
+    <Unread answer={asked} title="Connections could not load" label="Loading connections…" rows={4} />
+  {:else if view === "list"}
+    <PageHeader level={2} titleHidden title="Connections" />
+    {#if status.kind === "ambiguous"}<Notice tone="warn" title="No default connection"
+        ><p>Name one connection “default”. akm uses it for work that names no connection.</p></Notice
+      >{/if}
+    {#if !rows.length}<Empty text="No connections yet."
+        ><a class="btn" href={appHref(`${LIST}?add`)}><Icon name="plus" /> Add connection</a></Empty
+      >{:else}<div class="table-wrap">
+        <table class="one-line" {@attach rowLinks}>
+          <caption>Connections</caption>
+          <thead
+            ><tr
+              ><th scope="col">Connection</th><th scope="col" class="wide">Endpoint</th><th scope="col">Models</th><th
+                scope="col"
+                class="wide">Used by</th
+              ></tr
+            ></thead
+          >
+          <tbody>
+            {#each rows as r (r.name)}<tr>
+                <th scope="row">
+                  <span class="badges"
+                    ><a href={appHref(detailHref(r.name))}>{r.name}</a>
+                    {#if marksDefault(r)}<span class="badge">Default</span>{/if}
+                    {#if r.inherited}<span class="badge">Inherited</span>{/if}
+                    {#if config?.connectionWarnings?.[r.name]}<span class="badge" data-tone="fail">Cannot be used</span
+                      >{/if}
+                    {#if keyVariable(r)}<span class="badge" data-tone="warn" title="{keyVariable(r)} is not set"
+                        >No key</span
+                      >{/if}</span
                   >
-                </tr>{/each}
-            </tbody>
-          </table>{:else}None{/if}
-      </dd>
-      <dt>Context length</dt>
-      <dd>{number(row.contextLength, "Not set", " tokens")}</dd>
-      <dt>Timeout</dt>
-      <dd>{row.timeoutMs === null ? "No timeout" : number(row.timeoutMs, "AKM default", " ms")}</dd>
-      <dt>Concurrency</dt>
-      <dd>{number(row.concurrency, "Not set")}</dd>
-      <dt>Request options</dt>
-      <dd class="mono wrap">
-        {Object.keys(requestOptions(entryOf(row))).length ? optionsText(requestOptions(entryOf(row))) : "None"}
-      </dd>
-      <dt>Used by</dt>
-      <dd class="mono wrap">
-        {#if (row.usedBy?.length ?? 0) || config?.defaultConnection === row.name}{[
-            ...(row.usedBy ?? []),
-            ...(config?.defaultConnection === row.name ? ["model work (default connection)"] : []),
-          ].join(" · ")}{:else}<span class="sans">Nothing names this connection.</span>{/if}
-      </dd>
-      <dt>Source</dt>
-      <dd class="mono wrap">{row.inherited ? inheritedFrom(row) : config?.path}</dd>
-    </dl>
-    <p class="muted small">Desktop does not test connections. Saving only checks the configuration.</p>
-    <dialog
-      class="leave-editor-dialog"
-      bind:this={dialog}
-      aria-labelledby="delete-title"
-      oncancel={() => deleteTrigger?.focus()}
+                  <span class="row-more mono under">{r.endpoint ?? ""}</span>
+                </th>
+                <td class="muted mono wide">{r.endpoint ?? "Not recorded"}</td>
+                <td class="muted">{modelsSummary(entryOf(r))}</td>
+                <td class="muted wide">{users(r)}</td>
+              </tr>{/each}
+          </tbody>
+        </table>
+      </div>{/if}
+  {:else}<Beside
+      label="Connections"
+      roomy
+      items={rows.map((r) => ({
+        href: appHref(detailHref(r.name)),
+        title: r.name,
+        note: modelsSummary(entryOf(r)),
+        current: r.name === name,
+      }))}
     >
-      <h2 id="delete-title">Delete connection “{row.name}”?</h2>
-      <p>Removes it from this computer's config.json. Other settings are not changed.</p>
-      {#if impact?.references.length}<p>
-          These settings name it. A connection named in a setting is never replaced by another, so they fail with
-          “Connection is not configured” until you change them:
-        </p>
-        <ul class="mono">
-          {#each impact.references as key}<li>{key}</li>{/each}
-        </ul>{:else if !impact?.defaultLine}<p>Nothing names this connection.</p>{/if}
-      {#if impact?.defaultLine}<p>{impact.defaultLine}</p>{/if}
-      {#if deleteFailure}<p class="notice notice-fail" role="alert">
-          <strong>The connection was not deleted.</strong>
-          {deleteFailure}
-        </p>{/if}
-      <div class="btn-row dialog-actions">
-        <button class="btn-secondary" disabled={deleting} onclick={closeDialog}>Cancel</button><button
-          class="btn-danger"
-          disabled={deleting}
-          onclick={confirmDelete}
-          >{#if deleting}<span class="spinner" aria-hidden="true"></span> Deleting…{:else}Delete connection{/if}</button
+      {#if view === "add"}
+        <PageHeader {...heading} />
+        <ConnectionForm name="" original={null} existing={names} inherited={false} {busy} {failure} {save} />
+      {:else if row && config?.connectionWarnings?.[row.name]}
+        <PageHeader level={2} title={row.name} crumbs={all} />
+        <Notice tone="warn" title="akm cannot use this connection"><p>{config.connectionWarnings[row.name]}</p></Notice>
+        <p>It is defined in <span class="mono wrap">{row.inherited ? inheritedFrom(row) : config.path}</span>.</p>
+      {:else if row}
+        <PageHeader level={2} title={row.name} crumbs={all}>
+          {#snippet actions()}
+            <button
+              type="button"
+              class="btn-quiet btn-delete"
+              aria-disabled={!!row.inherited}
+              aria-describedby={row.inherited ? "connection-remove-reason" : undefined}
+              onclick={() => !row.inherited && (removing = true)}><Icon name="trash" />Remove connection…</button
+            >
+          {/snippet}
+          {#if marksDefault(row)}<span class="badge">Default</span>{/if}
+          <span>{usersOf(row)}</span>
+          {#if row.inherited}<span id="connection-remove-reason"
+              >From {inheritedFrom(row)}, which is where it can be removed</span
+            >{/if}
+        </PageHeader>
+        {#key row.name}<ConnectionCheck {row} {health} />{/key}
+        {#if !modelRows(entryOf(row)).length}<Notice tone="warn" title="This connection has no model">
+            <p>Work that does not name an exact model fails. Add one below.</p>
+          </Notice>{/if}
+        {#key source.value}{#if source.value}<ConnectionForm
+              name={source.value.name}
+              original={entryOf(source.value)}
+              existing={names}
+              inherited={!!source.value.inherited}
+              {busy}
+              {failure}
+              {save}
+            />{/if}{/key}
+        <ConfirmDialog
+          bind:open={removing}
+          title={`Remove connection “${row.name}”?`}
+          confirm="Remove connection"
+          danger
+          onconfirm={remove}
         >
-      </div>
-    </dialog>
-  {:else if name}
-    <div class="state">
-      <h2 class="conn-title" tabindex="-1">Connection not found</h2>
-      <p>No connection named “{name}” is configured. It may have been deleted.</p>
-      <a class="btn" href={appHref(LIST)}>View connections</a>
-    </div>
-  {:else}
-    <div class="conn-head">
-      <h2 class="conn-title" tabindex="-1">Connections</h2>
-      <a class="btn conn-actions" href={appHref(`${LIST}?add`)}><Icon name="plus" size={16} /> Add connection</a>
-    </div>
-    <p class="muted">OpenAI-compatible endpoints akm sends its model work to.</p>
-    {#if status.kind === "named"}<p>Default connection: <strong>default</strong> (named “default”).</p>
-    {:else if status.kind === "only"}<p>Default connection: <strong>{status.name}</strong> (the only connection).</p>
-    {:else if status.kind === "ambiguous"}<p class="notice notice-warn">
-        No default connection. With more than one connection, akm uses the one named “default”. Model work without a
-        named connection runs on the default harness, if one is set.
-      </p>{/if}
-    {#if !rows.length}<div class="state">
-        <h2>No connections</h2>
-        <p>A connection is an OpenAI-compatible endpoint akm uses for model work such as improve.</p>
-        <a class="btn" href={appHref(`${LIST}?add`)}>Add connection</a>
-      </div>{:else}<ul class="conn-list">
-        {#each rows as r (r.name)}<li>
-            <a href={appHref(detailHref(r.name))}>
-              <span class="row-main"
-                ><strong>{r.name}</strong>{#if config?.defaultConnection === r.name}<span class="badge accent"
-                    >Default</span
-                  >{/if}<span class="muted small provenance">{provenanceOf(r)}</span></span
-              >
-              {#if config?.connectionWarnings?.[r.name]}<span class="muted small"
-                  >{config.connectionWarnings[r.name]}</span
-                >
-              {:else}<span class="mono small endpoint" title={r.endpoint}>{r.endpoint ?? "No endpoint"}</span>
-                <span class="muted small">{connectionSummary(r)}</span>{/if}
-            </a>
-          </li>{/each}
-      </ul>{/if}
+          {#if impact?.references.length}<p>These settings use it, and fail until you change them:</p>
+            <ul>
+              {#each impact.references as key}<li>{usedFor(key)} <span class="mono muted">{key}</span></li>{/each}
+            </ul>{:else if !impact?.defaultLine}<p>No setting uses it.</p>{/if}
+          {#if impact?.defaultLine}<p>{impact.defaultLine}</p>{/if}
+        </ConfirmDialog>
+      {:else if name}
+        <PageHeader level={2} title="Connection not found" crumbs={all} />
+        <Empty text={`There is no connection named “${name}”. It may have been removed.`} />
+      {/if}
+    </Beside>
   {/if}
 </div>
 
 <style>
-  .conn-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2) var(--space-3);
-    margin-block: var(--space-3);
+  table {
+    table-layout: fixed;
   }
-  .conn-title {
-    margin: 0;
-    font-size: var(--text-xl);
-    scroll-margin-top: calc(var(--top-inset) + 8px);
+  .wide {
+    display: none;
   }
-  .conn-actions {
-    margin-inline-start: auto;
-  }
-  .conn-list {
-    list-style: none;
-    margin: var(--space-4) 0;
-    padding: 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    overflow: hidden;
-  }
-  .conn-list li + li {
-    border-top: 1px solid var(--border);
-  }
-  .conn-list a {
-    display: grid;
-    gap: var(--space-1);
-    padding: var(--space-3) var(--space-4);
-    color: inherit;
-    text-decoration: none;
-    background: var(--surface);
-  }
-  .conn-list a:hover {
-    background: var(--surface-2);
-  }
-  .conn-list a:focus-visible {
-    outline: none;
-    box-shadow: var(--focus-halo) inset;
-  }
-  .row-main {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-  }
-  .provenance {
-    margin-inline-start: auto;
-  }
-  .endpoint {
+  .under {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .badge.accent {
-    background: var(--accent-bg);
-    color: var(--accent);
-  }
-  .danger {
-    color: var(--fail);
-  }
-  .conn-facts {
-    margin-block: var(--space-4);
-  }
-  .models-table {
-    border-collapse: collapse;
-    font-size: var(--text-s);
-    width: 100%;
-  }
-  .models-table th,
-  .models-table td {
-    text-align: left;
-    padding: var(--space-1) var(--space-3) var(--space-1) 0;
-    vertical-align: top;
-  }
-  .sans {
-    font-family: var(--font);
-  }
-  .wrap {
-    overflow-wrap: anywhere;
-  }
-  .dialog-actions {
-    justify-content: flex-end;
-    margin-block-start: var(--space-4);
-  }
-  dialog ul {
-    margin-block: var(--space-2);
-    padding-inline-start: var(--space-5);
-  }
-  @media (max-width: 600px) {
-    .conn-facts :global(dt) {
-      display: block;
+  @container page (width >= 60rem) {
+    .under {
+      display: none;
     }
-    .models-table thead {
-      position: absolute;
-      inline-size: 1px;
-      block-size: 1px;
-      overflow: hidden;
-    }
-    .models-table tr {
-      display: block;
-      margin-block-end: var(--space-2);
-    }
-    .models-table th,
-    .models-table td {
-      display: block;
-    }
-    .models-table th {
-      font-weight: 600;
+    .wide {
+      display: table-cell;
     }
   }
 </style>

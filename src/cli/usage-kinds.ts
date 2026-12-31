@@ -12,6 +12,7 @@ import os from "node:os";
 import { AKM_ERROR_CODES, AkmError } from "../core/errors";
 import { resolveAgentIdentity } from "../integrations/harnesses/agent-identity";
 import { PLUGIN_HARNESSES, type PluginUpgradeEntry, type UpgradeResponse } from "../sources/types";
+import { subCommandOf, subCommandsOf } from "./command-traits";
 import type { ArgDefinition, ArgumentUsage, InvocationUsage, UsageCommand } from "./usage";
 
 /** What an outcome calls an exit code. Any other code is "failure", a signal is "cancelled" and a program's is "child". */
@@ -152,8 +153,8 @@ export function outcomeKey(category: string, exitCode: number, type: string, cod
   return added.length ? `${key}:${added.join("+")}` : key;
 }
 
-/** Every flag name akm declares anywhere in its command tree, aliases included. */
 const declaredFlagCache = new WeakMap<UsageCommand, ReadonlySet<string>>();
+/** Every flag name akm declares anywhere in its command tree, aliases included. Reads every command, so all must have been imported. */
 export function declaredFlags(root: UsageCommand): ReadonlySet<string> {
   const cached = declaredFlagCache.get(root);
   if (cached) return cached;
@@ -164,20 +165,11 @@ export function declaredFlags(root: UsageCommand): ReadonlySet<string> {
       names.add(name);
       for (const alias of [definition.alias ?? []].flat()) names.add(alias);
     }
-    for (const sub of Object.values(node.subCommands ?? {})) walk(sub);
+    for (const [, sub] of subCommandsOf(node)) walk(sub);
   };
   walk(root);
   declaredFlagCache.set(root, names);
   return names;
-}
-
-/**
- * How an unknown long flag is spelled in the usage record: `--<name>` when akm declares a flag of that name on some
- * other command (typed on the wrong one), else `[redacted]`, since an unknown spelling can carry anything. An
- * `assetInput` (a flag after `akm run <ref>` and the like) is the asset's own input, never named.
- */
-export function unknownFlagSpelling(root: UsageCommand, spelling: string, assetInput: boolean): string {
-  return !assetInput && declaredFlags(root).has(spelling) ? `--${spelling}` : "[redacted]";
 }
 
 /**
@@ -234,7 +226,7 @@ export function deprecatedUse(
   let command = false;
   let node = root;
   for (const token of typed) {
-    const next = Object.hasOwn(node.subCommands ?? {}, token) ? node.subCommands?.[token] : undefined;
+    const next = subCommandOf(node, token);
     if (!next) break;
     node = next;
     command ||= markedDeprecated((node.meta as { description?: unknown } | undefined)?.description);

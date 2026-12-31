@@ -17,7 +17,7 @@ import { BUNDLE_ID_COLUMNS } from "../../../src/storage/bundle-id-columns";
 import { openDatabase } from "../../../src/storage/database";
 import { runMigrations } from "../../../src/storage/sqlite-migrations";
 import { STATE_MIGRATIONS } from "../../../src/storage/state/migrations";
-import { openStateDatabase, openStateReadSnapshot } from "../../../src/storage/state-db";
+import { openStateDatabase, openStateForReading } from "../../../src/storage/state-db";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 
 const MIGRATION_ID = "031-bundle-id-columns";
@@ -226,7 +226,7 @@ describe("migration 031-bundle-id-columns", () => {
     resetConfigCache();
     seedPre031({ proposal: storage.stashDir, run: storage.stashDir, ledger: storage.stashDir });
 
-    const snapshot = openStateReadSnapshot(statePath());
+    const snapshot = openStateForReading(statePath());
     try {
       expect(snapshot?.prepare("SELECT bundle_id FROM proposals").get()).toEqual({ bundle_id: "work" });
       expect(snapshot?.prepare("SELECT bundle_id FROM improve_ledger").get()).toEqual({ bundle_id: "work" });

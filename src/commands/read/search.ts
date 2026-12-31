@@ -27,7 +27,7 @@ import {
   getSearchHitAttribution,
   usageEventAttributionMetadata,
 } from "../../indexer/search/search-attribution";
-import { insertUsageEvent } from "../../indexer/usage/usage-events";
+import { insertUsageEvents } from "../../indexer/usage/usage-events";
 import type {
   AkmSearchType,
   BeliefFilterMode,
@@ -39,13 +39,13 @@ import type {
 } from "../../sources/types";
 import { appendEvent } from "../../storage/events";
 import { TELEMETRY_BUSY_TIMEOUT_MS } from "../../storage/repositories/index-db";
-import type { UsageEventSource } from "../../storage/repositories/usage-events-repository";
+import type { UsageEvent, UsageEventSource } from "../../storage/repositories/usage-events-repository";
 import { withStateDbTelemetry } from "../../storage/state-db";
 import { searchRegistry } from "./registry-search";
 
 const DEFAULT_LIMIT = 20;
 
-function duplicateConceptWarnings(hits: SourceSearchHit[], defaultBundle?: string): string[] {
+export function duplicateConceptWarnings(hits: SourceSearchHit[], defaultBundle?: string): string[] {
   const ownersByConcept = new Map<string, string[]>();
   for (const hit of hits) {
     const displayRef = hit.ref.split("#", 1)[0] ?? hit.ref;
@@ -154,6 +154,8 @@ export async function akmSearch(input: {
    * names none), most shown first, ties by ref. Takes no query; records no usage event; rules are not listed.
    */
   byUsage?: boolean;
+  /** Report `total`: how many matched, for a caller that shows `limit` of them. */
+  countAll?: boolean;
 }): Promise<SearchResponse> {
   const t0 = Date.now();
   const byUsage = input.byUsage === true;
@@ -250,6 +252,7 @@ export async function akmSearch(input: {
           readOnly: input.readOnly,
           project: input.project,
           byUsage,
+          countAll: input.countAll,
         });
   const registryResult =
     source === "local" ? undefined : await searchRegistry(query, { limit, registries: config.registries });
@@ -272,6 +275,7 @@ export async function akmSearch(input: {
       source,
       ...bundlesField(namedSourceNames),
       hits: localHits,
+      ...(input.countAll ? { total: localResult?.total ?? 0 } : {}),
       tip: hasResults ? undefined : localResult?.tip,
       warnings: warnings.length ? warnings : undefined,
       searchMode: localResult?.mode ?? "keyword",
@@ -394,7 +398,7 @@ function logSearchEvent(
   // curates every user prompt) must never reach state.db verbatim — see
   // `redactCredentialPatterns`. Redacted once here so every persistence call
   // below (events.metadata_json via appendEvent, usage_events.query via
-  // insertUsageEvent) gets the same scrubbed text.
+  // insertUsageEvents) gets the same scrubbed text.
   const query = redactCredentialPatterns(rawQuery);
   // Emit a structured event to events.jsonl so workflow-trace consumers
   // detect akm search invocations without relying on stdout scraping.
@@ -417,39 +421,36 @@ function logSearchEvent(
     const resolved = stashHits.slice(0, 50).flatMap((hit) => (hit.itemRef ? [{ ref: hit.itemRef, hit }] : []));
     const stashHitCount = response.hits.length;
     const registryHitCount = Array.isArray(response.registryHits) ? response.registryHits.length : 0;
-    withStateDbTelemetry((stateDb) => {
-      for (const { ref, hit } of resolved) {
-        insertUsageEvent(stateDb, {
-          event_type: "search",
-          query,
-          entry_ref: ref,
-          metadata: usageEventAttributionMetadata(getSearchHitAttribution(hit), ref, attributionProjection),
-          source: eventSource,
-        });
-      }
-      // Count registry hits separately so registry-only searches record a
-      // non-zero resultCount. response.hits is always [] when source="registry".
-      insertUsageEvent(stateDb, {
-        event_type: "search",
-        query,
-        metadata: JSON.stringify({
-          resultCount: stashHitCount + registryHitCount,
-          stashHitCount,
-          registryHitCount,
-          resolvedCount: resolved.length,
-          mode,
-          // Whole-search latency plus the rank/embed phases when the local
-          // search reported them, so `akm metrics` can show timings later.
-          totalMs: response.timing?.totalMs,
-          rankMs: response.timing?.rankMs,
-          embedMs: response.timing?.embedMs,
-        }),
-        source: eventSource,
-      });
-    }, TELEMETRY_BUSY_TIMEOUT_MS);
+    const events: UsageEvent[] = resolved.map(({ ref, hit }) => ({
+      event_type: "search",
+      query,
+      entry_ref: ref,
+      metadata: usageEventAttributionMetadata(getSearchHitAttribution(hit), ref, attributionProjection),
+      source: eventSource,
+    }));
+    // Count registry hits separately so registry-only searches record a
+    // non-zero resultCount. response.hits is always [] when source="registry".
+    events.push({
+      event_type: "search",
+      query,
+      metadata: JSON.stringify({
+        resultCount: stashHitCount + registryHitCount,
+        stashHitCount,
+        registryHitCount,
+        resolvedCount: resolved.length,
+        mode,
+        // Whole-search latency plus the rank/embed phases when the local
+        // search reported them, so `akm metrics` can show timings later.
+        totalMs: response.timing?.totalMs,
+        rankMs: response.timing?.rankMs,
+        embedMs: response.timing?.embedMs,
+      }),
+      source: eventSource,
+    });
+    withStateDbTelemetry((stateDb) => insertUsageEvents(stateDb, events), TELEMETRY_BUSY_TIMEOUT_MS);
     // No live utility_scores write here (#862): a search result is an
     // impression, not a signal that the asset was useful. Retrieval
-    // counts are recorded above via insertUsageEvent (search_count) and
+    // counts are recorded above via insertUsageEvents (search_count) and
     // rolled into utility_scores by the offline `recomputeUtilityScores`
     // pass (`akm index`).
   } catch (err) {

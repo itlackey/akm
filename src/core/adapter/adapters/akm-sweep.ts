@@ -101,17 +101,14 @@ interface BundleInventory {
   types: Map<Asset, string | undefined>;
 }
 
-function inventoryOf(bundle: LintBundle): BundleInventory {
+function inventoryOf(bundle: LintBundle, listed = listBundleAssets(bundle)): BundleInventory {
   // Nothing under `env/` or `secrets/` is read, so nothing there is typed either: typing an asset reads its bytes.
-  const assets = listBundleAssets(bundle).filter((asset) => !underEnvOrSecrets(asset));
+  const assets = listed.filter((asset) => !underEnvOrSecrets(asset));
   return { assets, types: assetTypesByContent(assets) };
 }
 
 function underEnvOrSecrets(asset: Asset): boolean {
-  return asset.entry.key
-    .split("/")
-    .slice(0, -1)
-    .some((dir) => dir === "env" || dir === "secrets");
+  return /(^|\/)(env|secrets)\//.test(asset.entry.key);
 }
 
 /** The absolute file of an asset the bundle at `root` keeps as a file. */
@@ -137,7 +134,8 @@ function markdownAssetsByType(root: string, { assets, types }: BundleInventory):
     if (path.extname(asset.entry.key).toLowerCase() !== ".md") continue;
     const dir = documentDirOf(root, asset, types.get(asset));
     if (dir === undefined || documentFormatForStashDir(dir) !== "markdown") continue;
-    byDir.set(dir, [...(byDir.get(dir) ?? []), asset]);
+    if (!byDir.has(dir)) byDir.set(dir, []);
+    byDir.get(dir)?.push(asset);
   }
   return byDir;
 }
@@ -311,6 +309,8 @@ interface SweepFile {
   filePath: string;
   relPath: string;
   read(): string;
+  /** The frontmatter data of what `read` gives, when the asset's type was read from it. */
+  data?: () => Record<string, unknown>;
   io: FileIo;
 }
 
@@ -331,6 +331,7 @@ function sweepFileOf(
     filePath,
     relPath: path.relative(bundle.path, filePath),
     read: () => (asset ? current(asset).entry.content() : heldText(filePath)),
+    data: asset && !writer ? () => asset.entry.frontmatter() ?? {} : undefined,
     io: asset
       ? writer
         ? {
@@ -355,7 +356,7 @@ function lintSweepFile(file: SweepFile, subdir: string, scope: SweepScope, sinks
   } catch {
     return;
   }
-  lintDocument(raw, file.filePath, file.relPath, subdir, scope, sinks, file.io);
+  lintDocument(raw, file, subdir, scope, sinks);
 }
 
 /**
@@ -365,12 +366,10 @@ function lintSweepFile(file: SweepFile, subdir: string, scope: SweepScope, sinks
  */
 function lintDocument(
   raw: string,
-  filePath: string,
-  relPath: string,
+  { filePath, relPath, io, data: known }: Omit<SweepFile, "read">,
   subdir: string,
   scope: SweepScope,
   { fixed, flagged, warnings }: SweepSinks,
-  io: FileIo = {},
 ): void {
   const { stashRoot, extraStashRoots, fix, fixMovedRefs, moves, bundleRoots, pruneDanglingEdges, stalePathRoots } =
     scope;
@@ -399,7 +398,7 @@ function lintDocument(
     body = raw;
     frontmatter = null;
   } else {
-    ({ data, content: body, frontmatter, bodyStartLine } = parseFrontmatter(raw));
+    ({ data, content: body, frontmatter, bodyStartLine } = parseFrontmatter(raw, known?.()));
   }
 
   // One file's checks — including its `--fix` mutations — must never abort
@@ -455,11 +454,9 @@ function lintDocument(
       // added to a per-type check later cannot silently become a
       // `--fail-on-flagged` failure, the way the unclassified default does.
       warnings.push(issue);
-    } else if (issue.fixed === true) {
-      fixed.push(issue);
     } else {
-      // fixed === false (not fixable / no fix requested) or "failed" (fix attempted but threw)
-      flagged.push(issue);
+      // Flagged: false (not fixable / no fix requested) or "failed" (fix attempted but threw)
+      (issue.fixed === true ? fixed : flagged).push(issue);
     }
   }
 
@@ -479,11 +476,7 @@ function lintDocument(
     filePath,
   );
   for (const finding of [...frontend.errors, ...frontend.warnings]) {
-    if (isAdvisoryLintIssue(finding)) {
-      warnings.push(finding);
-    } else {
-      flagged.push(finding);
-    }
+    (isAdvisoryLintIssue(finding) ? warnings : flagged).push(finding);
   }
 }
 
@@ -498,30 +491,21 @@ function sweepDirs(cfg: AkmConfig, options: AkmLintOptions): string[] {
 /**
  * Add what the akm adapter's own `validate()` finds in the assets the sweep reads (the same scope), the findings the
  * sweep already made left out: `validate` is where an adapter says what is wrong with its storage, such as a concept
- * held by two files, which the sweep cannot see. Findings are deduped by `lintIssueDedupeKey`.
+ * held by two files, which the sweep cannot see. Findings are deduped by `lintIssueDedupeKey`. `inventory`: the bundle as
+ * it stands after the sweep's fixes. `checked`: the concepts whose text the sweep checked as it stands now.
  */
-async function addAdapterFindings(found: LintFindings, run: LintRun): Promise<void> {
-  const { bundle, cfg, options } = run;
-  const stashRoot = bundle.path;
-  const dirs = new Set(sweepDirs(cfg, options));
-  // The keys of the assets the sweep reads, as it reads them (the bundle as it stands after the sweep's fixes).
-  const inventory = inventoryOf(bundle);
-  const inSweepKeys = new Set(
-    inventory.assets
-      .filter((asset) => {
-        const dir = documentDirOf(stashRoot, asset, inventory.types.get(asset));
-        return dir !== undefined && dirs.has(dir);
-      })
-      .map((asset) => asset.entry.key),
+async function addAdapterFindings(run: LintRun, { found, inventory, checked }: SweptBundle): Promise<LintFindings> {
+  const dirs = new Set<string | undefined>(sweepDirs(run.cfg, run.options));
+  const inSweep = inventory.assets.filter((asset) =>
+    dirs.has(documentDirOf(run.bundle.path, asset, inventory.types.get(asset))),
   );
-  const inSweep = (key: string): boolean => inSweepKeys.has(key);
   const seen = new Set([...found.fixed, ...found.flagged, ...found.warnings].map(lintIssueDedupeKey));
   // A finding the sweep tried to fix is that finding, whether or not the fix landed: a fix that could not be written
   // leaves the file as it was, and the adapter would report it again with its unfixed wording.
   const fixTried = new Set(
     [...found.fixed, ...found.flagged].filter((issue) => issue.fixed !== false).map((i) => `${i.file} ${i.issue}`),
   );
-  for (const issue of await validateFindings(run, inSweep)) {
+  for (const issue of await validateFindings(run, inSweep, checked)) {
     // A skill directory's check belongs to the skills sweep: `--type knowledge` does not report it.
     if (issue.issue === "missing-skill-md" && !dirs.has("skills")) continue;
     const key = lintIssueDedupeKey(issue);
@@ -529,94 +513,90 @@ async function addAdapterFindings(found: LintFindings, run: LintRun): Promise<vo
     seen.add(key);
     (isAdvisoryLintIssue(issue) ? found.warnings : found.flagged).push(issue);
   }
+  return found;
+}
+
+interface SweptBundle {
+  found: LintFindings;
+  inventory: BundleInventory;
+  checked: ReadonlySet<string>;
 }
 
 /**
  * The sweep: document-folder walk + per-file `lintAssetFile` + the env dangerous-key pass. Its findings and `--fix`
- * behaviour are pinned by goldens (`tests/integration/lint-parity.test.ts`) and a large test suite.
+ * behaviour are pinned by goldens (`tests/integration/lint-parity.test.ts`) and a large test suite. The inventory is
+ * the bundle as the sweep leaves it: a run that fixed something, or tried to, lists it again and counts nothing as
+ * checked, since a fix to one asset can change what is wrong with another.
  */
-function lintAkmSweep(run: LintRun): LintFindings {
+function lintAkmSweep(run: LintRun): SweptBundle {
   const { bundle, cfg, sources, options } = run;
   const stashRoot = bundle.path;
-  const fix = options.fix === true;
+  const scope = {
+    ...lintScope(stashRoot, cfg, sources, options.readMoves ?? readRecordedMoves),
+    fix: options.fix === true,
+    fixMovedRefs: options.fixMovedRefs === true,
+    pruneDanglingEdges: options.pruneDanglingEdges === true,
+  };
   // #884: the dangling-edge repair writes too, so it clears the same
   // read-only gate `--fix` does.
-  const writes = fix || options.pruneDanglingEdges === true || options.fixMovedRefs === true;
-  if (writes) assertFixTargetWritable(stashRoot, sources);
-  const sweep = (writer: LintWriter | undefined): LintFindings => {
-    const fixed: LintIssue[] = [];
-    const flagged: LintIssue[] = [];
-    const warnings: LintIssue[] = [];
+  let writer: LintWriter | undefined;
+  if (scope.fix || scope.pruneDanglingEdges || scope.fixMovedRefs) {
+    assertFixTargetWritable(stashRoot, sources);
+    writer = writerOf(bundle);
+  }
+  const found: LintFindings = { fixed: [], flagged: [], warnings: [] };
+  const checked = new Set<string>();
 
-    const scope = lintScope(stashRoot, cfg, sources, options.readMoves ?? readRecordedMoves);
-    const dirsToScan = sweepDirs(cfg, options);
+  const inventory = inventoryOf(bundle, options.assets);
+  const markdownAssets = markdownAssetsByType(stashRoot, inventory);
+  const assetByFile = new Map(inventory.assets.map((asset) => [fileOfAsset(stashRoot, asset), asset]));
+  for (const subdir of sweepDirs(cfg, options)) {
+    // Tasks have their own `.yml` plus near-miss collector; every other type is Markdown, wherever it sits.
+    let files =
+      subdir === "tasks"
+        ? collectTaskFiles(stashRoot)
+        : (markdownAssets.get(subdir) ?? []).map((asset) => fileOfAsset(stashRoot, asset));
+    if (subdir === "workflows") {
+      const ownership = resolveWorkflowLintOwnership(stashRoot, files);
+      files = ownership.files;
+      found.flagged.push(...ownership.issues);
+    }
 
-    const inventory = inventoryOf(bundle);
-    const markdownAssets = markdownAssetsByType(stashRoot, inventory);
-    const assetByFile = new Map(inventory.assets.map((asset) => [fileOfAsset(stashRoot, asset), asset]));
-    for (const subdir of dirsToScan) {
-      // Tasks have their own `.yml` plus near-miss collector; every other type is Markdown, wherever it sits.
-      const files =
-        subdir === "tasks"
-          ? collectTaskFiles(stashRoot)
-          : (markdownAssets.get(subdir) ?? []).map((asset) => fileOfAsset(stashRoot, asset));
-      let assetFiles = files;
-      if (subdir === "workflows") {
-        const ownership = resolveWorkflowLintOwnership(stashRoot, assetFiles);
-        assetFiles = ownership.files;
-        flagged.push(...ownership.issues);
-      }
-
-      // Directory-level check: skills require a SKILL.md entry point (was
-      // SkillLinter.lintDirectory). Run once per direct subdirectory before the
-      // per-file loop.
-      if (subdir === "skills") {
-        for (const name of heldFolders(stashRoot, "skills")) {
-          for (const issue of lintSkillDirectory(stashRoot, path.join("skills", name))) {
-            // Tristate-safe: only `true` counts as fixed; `false` and "failed"
-            // are both flagged.
-            if (issue.fixed === true) {
-              fixed.push(issue);
-            } else {
-              flagged.push(issue);
-            }
-          }
-        }
-      }
-
-      for (const filePath of assetFiles) {
-        lintSweepFile(
-          sweepFileOf(bundle, filePath, assetByFile.get(filePath), writer),
-          subdir,
-          {
-            ...scope,
-            fix,
-            fixMovedRefs: options.fixMovedRefs === true,
-            pruneDanglingEdges: options.pruneDanglingEdges === true,
-          },
-          { fixed, flagged, warnings },
-        );
+    // Directory-level check: skills require a SKILL.md entry point (was
+    // SkillLinter.lintDirectory). Run once per direct subdirectory before the
+    // per-file loop.
+    if (subdir === "skills") {
+      for (const name of heldFolders(stashRoot, "skills")) {
+        found.flagged.push(...lintSkillDirectory(stashRoot, path.join("skills", name)));
       }
     }
 
-    // ── Env dangerous-key pass ─────────────────────────────────────────────────
-    // Scan every `.env` file under <stashRoot>/env/ across all stash roots for
-    // keys that are known to enable process-execution hijacking. Warn-only —
-    // findings go into `flagged`, never `fixed`.
-    flagged.push(...envSweepFindings(run));
+    for (const filePath of files) {
+      const asset = assetByFile.get(filePath);
+      lintSweepFile(sweepFileOf(bundle, filePath, asset, writer), subdir, scope, found);
+      if (asset) checked.add(asset.conceptId);
+    }
+  }
 
-    // `ok` reflects whether the lint run completed successfully — NOT whether
-    // it found anything. Findings are surfaced via `summary.flagged`; the CLI
-    // gates its exit code on `--fail-on-flagged`. Conflating "issues exist"
-    // with "command failed" caused two downstream problems:
-    //   1. `akm lint --json | jq …` saw stdout-flush races on Bun's non-zero
-    //      exit, intermittently truncating the JSON the consumer read.
-    //   2. `ok` is the shared `{ok, error, code}` failure indicator across the
-    //      whole CLI; reusing it for "found stuff" forced callers to disambiguate
-    //      a successful-but-flagged run from a hard error by inspecting fields.
-    return { fixed, flagged, warnings };
-  };
-  return sweep(writes ? writerOf(bundle) : undefined);
+  // ── Env dangerous-key pass ─────────────────────────────────────────────────
+  // Scan every `.env` file under <stashRoot>/env/ across all stash roots for
+  // keys that are known to enable process-execution hijacking. Warn-only —
+  // findings go into `flagged`, never `fixed`.
+  found.flagged.push(...envSweepFindings(run));
+
+  // `ok` reflects whether the lint run completed successfully — NOT whether
+  // it found anything. Findings are surfaced via `summary.flagged`; the CLI
+  // gates its exit code on `--fail-on-flagged`. Conflating "issues exist"
+  // with "command failed" caused two downstream problems:
+  //   1. `akm lint --json | jq …` saw stdout-flush races on Bun's non-zero
+  //      exit, intermittently truncating the JSON the consumer read.
+  //   2. `ok` is the shared `{ok, error, code}` failure indicator across the
+  //      whole CLI; reusing it for "found stuff" forced callers to disambiguate
+  //      a successful-but-flagged run from a hard error by inspecting fields.
+  const changed = [...found.fixed, ...found.flagged].some((issue) => issue.fixed !== false);
+  return changed
+    ? { found, inventory: inventoryOf(bundle), checked: new Set<string>() }
+    : { found, inventory, checked };
 }
 
 /**
@@ -770,8 +750,7 @@ export function lintAkmText(input: {
   const sinks: SweepSinks = { fixed: [], flagged: [], warnings: [] };
   lintDocument(
     input.content,
-    path.join(root, input.relPath),
-    input.relPath,
+    { filePath: path.join(root, input.relPath), relPath: input.relPath, io: {} },
     input.subdir,
     {
       ...lintScope(root, cfg, resolveSourceEntries(root, cfg), input.readMoves),
@@ -798,7 +777,5 @@ export async function lintAkmBundle(run: LintRun): Promise<LintFindings> {
     options = { ...options, typeFilter: undefined };
   }
   const swept: LintRun = { ...run, options };
-  const found = lintAkmSweep(swept);
-  await addAdapterFindings(found, swept);
-  return found;
+  return addAdapterFindings(swept, lintAkmSweep(swept));
 }

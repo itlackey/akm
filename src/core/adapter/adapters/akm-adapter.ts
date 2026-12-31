@@ -61,6 +61,7 @@ import {
   typeForStashDir,
 } from "../../asset/asset-placement";
 import { parseFrontmatter } from "../../asset/frontmatter";
+import { readMarkdown } from "../../asset/markdown-document";
 import {
   getMarkdownFragmentContent,
   hasMarkdownFragmentContent,
@@ -68,8 +69,13 @@ import {
 } from "../../asset/markdown-projection";
 import type { LintFindings, LintRun } from "../../lint/types";
 import type { AssetEntry } from "../bundle-adapter";
-import { buildFileContext, type FileContext, fileContextOfEntry, type MatchResult } from "../directory/file-context";
-import type { PathFileContext } from "../directory/matchers";
+import {
+  type FileContext,
+  fileContextOfEntry,
+  type MatchResult,
+  type PathFileContext,
+  pathContext,
+} from "../directory/file-context";
 import { placeTypeOf } from "../directory/place-rules";
 import { executionDefaultsFromFrontmatter, renderMarkdownExecutionSource } from "../execution-source";
 import type { FileChange } from "../file-change";
@@ -77,8 +83,14 @@ import { recognizeMatch, recognizeMatchByPath } from "../recognize-match";
 import { type Bundle, type IndexDocument, type IndexMetadata, rootOf } from "../types";
 import type { FileDiagnostic, FileValidateContext } from "../validate-context";
 import { AkmFormatAdapterBase } from "./akm-format";
-import { derivedSiblingPath, perTypeDiagnostics, skillDirectoryDiagnostics, type TypeCheckInput } from "./akm-lint";
-import { applyFoldedMetadata, extractPackageMetadata, foldRecognizedMetadata } from "./akm-metadata";
+import {
+  derivedSiblingPath,
+  memoryOrphanStubApplies,
+  perTypeDiagnostics,
+  skillDirectoryDiagnostics,
+  type TypeCheckInput,
+} from "./akm-lint";
+import { applyFoldedMetadata, extractPackageMetadata, foldRecognizedMetadata, PACKAGE_FILE } from "./akm-metadata";
 import { createBaseChecker, hashContent, type ParsedForValidate, parseForValidate, RESERVED_FILES } from "./shared";
 
 // `recognizeMatch` + the builtin matcher list moved to the cycle-free leaf
@@ -215,11 +227,6 @@ function indexMetadataFromEntry(
   return doc;
 }
 
-/** A file's path fields, for the matchers: nothing is read. */
-function pathContext(relPath: string) {
-  return buildFileContext("/", path.posix.join("/", relPath));
-}
-
 /**
  * What the akm adapter makes of the file at `relPath`, with its ref and canonical name; `null` when the path is no
  * asset (a reserved structural file, one the adapter abstains on, one no matcher claims, or one whose placement gives
@@ -243,8 +250,9 @@ function classify(
   // `entry.name` below keeps the canonical name relative to the type folder
   // (identity != search text). Invalid placements are not projected onto a
   // different identity.
-  const conceptId = refForFile(match.type, "/", file.absPath);
-  const canonicalName = deriveCanonicalAssetNameFromStashRoot(match.type, "/", file.absPath);
+  const absPath = path.posix.join("/", relPath);
+  const conceptId = refForFile(match.type, "/", absPath);
+  const canonicalName = deriveCanonicalAssetNameFromStashRoot(match.type, "/", absPath);
   if (conceptId === undefined || canonicalName === undefined) return null;
   return { match, conceptId, canonicalName };
 }
@@ -282,7 +290,9 @@ function describe(file: FileContext, relPath: string): IndexMetadata {
     confidence: 0.55,
     source: "filename",
   };
-  applyPreContributorFields(entry, file.absPath, file, extractPackageMetadata(dirPath));
+  // A package.json that is a secret itself describes nothing.
+  const packageIsSecret = placeTypeOf(path.posix.join(path.posix.dirname(relPath), PACKAGE_FILE)) === "secret";
+  applyPreContributorFields(entry, file.absPath, file, packageIsSecret ? undefined : extractPackageMetadata(dirPath));
   applyFoldedMetadata(entry, foldRecognizedMetadata(match.renderer, file));
   applyPostContributorFields(entry, file.absPath, canonicalName, dirPath);
 
@@ -333,10 +343,15 @@ function renderExecutionSource(c: Bundle, entry: AssetEntry): AdapterRenderedExe
  * ({@link BundleAdapter.validate} doc comment) forbids
  * reading the live FS. It mirrors `buildFileContext`'s eager path-field
  * derivation exactly (so the matchers classify identically) and serves the
- * overlay bytes from `content()`/`frontmatter()`. `stat()` throws: no matcher
- * calls it, and there is no snapshot mtime to serve.
+ * overlay bytes from `content()`/`frontmatter()`; `parsed()` is the one parse the
+ * matchers and the checks share. `stat()` throws: no matcher calls it, and there is
+ * no snapshot mtime to serve.
  */
-function buildOverlayContext(root: string, relPathInput: string, raw: string): FileContext {
+function buildOverlayContext(
+  root: string,
+  relPathInput: string,
+  raw: string,
+): FileContext & { parsed(): ParsedForValidate } {
   const absPath = path.join(root, relPathInput);
   const relPath = path.relative(root, absPath).replace(/\\/g, "/");
   const ext = path.extname(absPath).toLowerCase();
@@ -345,8 +360,11 @@ function buildOverlayContext(root: string, relPathInput: string, raw: string): F
   const relDir = path.dirname(relPath).replace(/\\/g, "/");
   const ancestorDirs = relDir === "." ? [] : relDir.split("/").filter((seg) => seg.length > 0);
 
-  let cachedFrontmatter: Record<string, unknown> | null | undefined;
-  let frontmatterComputed = false;
+  let cached: ParsedForValidate | undefined;
+  const parsed = (): ParsedForValidate => {
+    cached ??= parseForValidate(raw);
+    return cached;
+  };
 
   return {
     absPath,
@@ -360,14 +378,9 @@ function buildOverlayContext(root: string, relPathInput: string, raw: string): F
     stashRoot: root,
     content: () => raw,
     bytes: () => Buffer.from(raw),
-    frontmatter: () => {
-      if (!frontmatterComputed) {
-        const parsed = parseFrontmatter(raw);
-        cachedFrontmatter = Object.keys(parsed.data).length > 0 ? parsed.data : null;
-        frontmatterComputed = true;
-      }
-      return cachedFrontmatter ?? null;
-    },
+    markdown: () => readMarkdown(raw),
+    parsed,
+    frontmatter: () => (Object.keys(parsed().data).length > 0 ? parsed().data : null),
     stat: () => {
       throw new Error("stat() is unavailable in a validate overlay FileContext");
     },
@@ -404,7 +417,7 @@ async function validate(c: Bundle, changes: FileChange[], ctx: FileValidateConte
     // Task parsing belongs to perTypeChecks' canonical v3 parser. Base
     // checks need only a frontmatter-free placeholder here.
     const parsed: ParsedForValidate =
-      type === "task" ? { raw, data: {}, content: raw, frontmatter: null, bodyStartLine: 1 } : parseForValidate(raw);
+      type === "task" ? { raw, data: {}, content: raw, frontmatter: null, bodyStartLine: 1 } : overlay.parsed();
 
     diagnostics.push(...check(change.path, parsed));
     const input: TypeCheckInput = {
@@ -416,7 +429,11 @@ async function validate(c: Bundle, changes: FileChange[], ctx: FileValidateConte
       body: parsed.content,
       ext: overlay.ext,
       rules: rulesFor(change.path),
-      derivedSiblingExists: (await ctx.readFile(derivedSiblingPath(change.path))) !== null,
+      // Only a stub memory is asked about its sibling.
+      derivedSiblingExists:
+        type === "memory" &&
+        memoryOrphanStubApplies(parsed.data, parsed.content) &&
+        (await ctx.readFile(derivedSiblingPath(change.path))) !== null,
     };
     diagnostics.push(...perTypeDiagnostics(input, change.path));
     diagnostics.push(...(await skillDirectoryDiagnostics(change.path, seenSkillDirs, ctx)));
@@ -427,17 +444,9 @@ async function validate(c: Bundle, changes: FileChange[], ctx: FileValidateConte
 
 export class AkmAdapter extends AkmFormatAdapterBase {
   readonly id = "akm";
-  // Bump when a change to the matchers (or `describe`) can retype or re-ref a
-  // file that has not changed, or when the document records new fields from it
-  // (0.9.4: frontmatter dates, #1228; 0.9.5: path refs, #1432; 0.9.7: selection frontmatter, #1453; 0.10.0: a wiki's
-  // raw/ is no longer wiki-source; 0.10.1: a loose .md is typed by its content again): the version is
-  // folded into each directory's freshness, so the next incremental `akm index`
-  // re-drains it and re-files those rows, including old command refs inferred
-  // from body placeholders and loose files' type-folder refs. Vectors are kept
-  // when the search text is unchanged. Every akm that indexes the same data directory re-drains each directory
-  // another version stamped, so while an older akm (a harness plugin's bundled copy) may share the index, a fix that
-  // must re-file unchanged files goes through a migration step instead of a bump.
+  // Not to be raised (`BundleAdapter.version`): it is part of the hash every akm skips a directory on.
   readonly version = "0.10.1";
+  readonly describesDirectory = PACKAGE_FILE;
   override readonly writes = placementTypes();
 
   contentType(b: Bundle, entry: AssetEntry): string | undefined {

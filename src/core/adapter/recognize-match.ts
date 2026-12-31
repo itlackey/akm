@@ -23,12 +23,11 @@
  * index — winning). Returns null when no matcher claims the file.
  */
 
-import type { FileContext, MatchResult } from "./directory/file-context";
+import type { FileContext, MatchResult, PathFileContext } from "./directory/file-context";
 import {
   directoryMatcher,
   extensionMatcher,
   looseMarkdownMatcher,
-  type PathFileContext,
   parentDirHintMatcher,
   smartMdMatcher,
 } from "./directory/matchers";

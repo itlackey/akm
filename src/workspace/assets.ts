@@ -8,6 +8,7 @@ import path from "node:path";
 import { akmRelated } from "../commands/read/related";
 import {
   akmSearch,
+  duplicateConceptWarnings,
   narrowSourcesToName,
   normalizeScopeFilters,
   parseBeliefFilterMode,
@@ -17,13 +18,13 @@ import { akmShowUnified } from "../commands/read/show";
 import { isValueBearingType } from "../core/asset/asset-placement";
 import { parseBundleRef } from "../core/asset/asset-ref";
 import { readFrontmatter } from "../core/asset/frontmatter-edit";
-import { parseMarkdownToc, uniqueHeadingSlugs } from "../core/asset/markdown";
-import { markdownLinkTargets } from "../core/asset/markdown-link-targets";
-import { protectedTypeOf } from "../core/assets/files";
+import { uniqueHeadingSlugs } from "../core/asset/markdown";
+import { readMarkdown, relativeFileLinks } from "../core/asset/markdown-document";
+import { isFileOrFileSymlink, protectedTypeOf } from "../core/assets/files";
+import { lookupAsset } from "../core/assets/read";
 import { assetType } from "../core/assets/type";
 import { loadConfig } from "../core/config/config";
 import { defaultExcludedTypes } from "../core/config/schema/search";
-import { resolveRefOwner } from "../core/env-secret-ref";
 import { UsageError } from "../core/errors";
 import { type IncludeSelectors, includedTypes, includesProposed } from "../core/include";
 import { projectView, resolveProject } from "../core/projects";
@@ -31,19 +32,20 @@ import { inspectWriteTarget } from "../core/write-source";
 import { readUsableIndex } from "../indexer/index-readiness";
 import type { ScopeFilters } from "../indexer/passes/metadata";
 import { resolveReadSources } from "../indexer/read-preflight";
-import { countBrowseEntries } from "../indexer/search/db-search";
+import { countBrowseEntries } from "../indexer/search/browse-counts";
 import { findSourceForPath, resolveSourceEntries } from "../indexer/search/search-source";
 import { readFileRevision, readRecentCommits } from "../sources/providers/git-read";
 import { getEntryIdByFilePath, getItemRefById } from "../storage/repositories/index-entries-repository";
 import { countFeedbackBySignal, listFeedbackEventRows } from "../storage/repositories/metrics-repository";
 import { assetImprove } from "./asset-improve";
-import { bundleFileLocation, listBundleFiles } from "./bundle-files";
+import { bundleFileEntry, bundleFileLocation, listBundleFiles } from "./bundle-files";
 import { bundleWriteBlockers, fileActions } from "./file-actions";
 import { capSide, clampLimit, DIFF_SIDE_MAX_CHARS, durableRefForPath, withReadonlyStateDb } from "./readers";
 
 export { ruleChoices } from "../commands/read/rules";
 export { copyEntry } from "./copy-entry";
 export { graph } from "./graph";
+export { links } from "./links";
 export { searchMisses } from "./misses";
 export { movedLinks, updateMovedLinks } from "./moved-links";
 
@@ -97,8 +99,16 @@ export async function search(input: SearchInput) {
     prefer,
     include,
     readOnly: true,
+    countAll: true,
   });
-  return view ? { ...result, project: view } : result;
+  // How a ref without its bundle resolves is for whoever types refs: every hit here opens by its own.
+  const forRefs = duplicateConceptWarnings(
+    result.hits.filter((hit) => "ref" in hit),
+    loadConfig().defaultBundle,
+  );
+  const warnings = result.warnings?.filter((warning) => !forRefs.includes(warning)) ?? [];
+  const found = { ...result, warnings: warnings.length ? warnings : undefined };
+  return view ? { ...found, project: view } : found;
 }
 
 /**
@@ -187,41 +197,40 @@ function feedbackFor(durableRef: string | null) {
 export async function show(input: { ref: string }) {
   const ref = (input.ref ?? "").trim();
   if (!ref) throw new UsageError("An asset ref is required.", "MISSING_REQUIRED_ARGUMENT");
-  const owner = resolveRefOwner(ref);
+  const owner = lookupAsset(ref, undefined, { asIndexed: true });
   const type = owner ? assetType(owner) : undefined;
   if (isValueBearingType(type)) {
     // Values never leave the machine's own files through the UI, whatever the renderers would show.
     return { redacted: true as const, type, ref, note: "Env and secret values are never shown in the UI." };
   }
-  const shown = await akmShowUnified({ ref, readOnly: true });
+  const config = loadConfig();
+  const shown = await akmShowUnified({ ref, readOnly: true, found: owner });
   const durableRef = shown.path ? durableRefForPath(shown.path) : null;
   const content = shown.content ?? "";
   // Where the body starts in the text an asset is read from (content, a command's template, an agent's prompt).
   const bodyStart = readFrontmatter(shown.content || shown.template || shown.prompt || "").bodyStart;
-  const headings = parseMarkdownToc(content).headings;
+  const { headings, links: written } = readMarkdown(content);
   const slugs = uniqueHeadingSlugs(headings);
+  const location = shown.path ? bundleFileLocation(shown.path, config) : null;
   const links: Record<string, string> = {};
+  const brokenLinks: string[] = [];
   if (shown.path && durableRef) {
     const shownDir = path.dirname(shown.path);
     const owner = parseBundleRef(durableRef).bundle;
     readUsableIndex((db) => {
-      for (const raw of markdownLinkTargets(content, false)) {
-        if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(raw)) continue;
-        const [file, fragment] = raw.split("#", 2);
-        if (!file?.toLowerCase().endsWith(".md") || file.startsWith("/")) continue;
-        let decoded: string;
-        try {
-          decoded = decodeURIComponent(file);
-        } catch {
-          continue;
-        }
-        const id = getEntryIdByFilePath(db, path.resolve(shownDir, decoded));
+      for (const { raw, file, fragment } of relativeFileLinks(written)) {
+        const id = getEntryIdByFilePath(db, path.resolve(shownDir, file));
         const target = id === undefined ? undefined : getItemRefById(db, id);
         if (target && parseBundleRef(target).bundle === owner) links[raw] = target + (fragment ? `#${fragment}` : "");
+        else if (
+          location &&
+          !path.posix.join(location.parent, file).startsWith("..") &&
+          !isFileOrFileSymlink(path.resolve(shownDir, file))
+        )
+          brokenLinks.push(raw);
       }
     }, undefined);
   }
-  const location = shown.path ? bundleFileLocation(shown.path) : null;
   return {
     redacted: false as const,
     durableRef,
@@ -241,12 +250,13 @@ export async function show(input: { ref: string }) {
               protected: protectedTypeOf(location.path) !== undefined,
               assets: durableRef ? [{ ref: durableRef, type: shown.type }] : [],
             },
-            bundleWriteBlockers(loadConfig(), location.bundle),
+            bundleWriteBlockers(config, location.bundle),
           )
         : null,
     feedback: feedbackFor(durableRef),
-    feedbackRequireReason: loadConfig().feedback?.requireReason !== false,
+    feedbackRequireReason: config.feedback?.requireReason !== false,
     links,
+    brokenLinks,
     headings: headings.map((heading, i) => ({ ...heading, slug: slugs[i]! })),
   };
 }
@@ -293,6 +303,11 @@ export async function related(input: { ref: string; scope?: "all" | "bundle" }) 
 
 /** What improve proposed for one asset, how it was decided, and how the asset has been used since. */
 export const improvement = assetImprove;
+
+/** The entry at one path of a bundle, as `bundleFiles` lists it, without listing its folder. */
+export function bundleFile(input: { bundle: string; path: string }) {
+  return bundleFileEntry(input.bundle ?? "", input.path ?? "");
+}
 
 export function bundleFiles(input: { bundle: string; path?: string; hidden?: boolean }) {
   return listBundleFiles(input.bundle ?? "", input.path ?? "", input.hidden === true);

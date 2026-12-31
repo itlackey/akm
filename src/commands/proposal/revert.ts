@@ -5,7 +5,7 @@
 import path from "node:path";
 import { makeBundleRef, parseBundleRef } from "../../core/asset/asset-ref";
 import { readAsset } from "../../core/assets/read";
-import { writeAssets } from "../../core/assets/write";
+import { type AssetAddress, resolveAddressSafe, writeAssets } from "../../core/assets/write";
 import { stateBundleId } from "../../core/bundle-at-dir";
 import type { AkmConfig } from "../../core/config/config";
 import { UsageError } from "../../core/errors";
@@ -17,6 +17,7 @@ import {
   prepareWriteTargetForMutation,
   type ResolvedWriteTarget,
   requireWriteTargetPath,
+  type WriteTargetSource,
 } from "../../core/write-source";
 import { isRetireProposal, type Proposal, proposalContent } from "../../proposals/proposal-types";
 import { insertEventOnce } from "../../storage/repositories/events-repository";
@@ -35,7 +36,6 @@ import {
   type PromoteResult,
   readFreshProposalTarget,
   requireAcceptedTarget,
-  resolveAddressSafe,
   resolveProposalWriteTarget,
   resolveRecordedProposalTarget,
 } from "./accept";
@@ -348,11 +348,39 @@ function staleRefusal(check: () => void): string | undefined {
 }
 
 /**
+ * Why an accept would refuse `proposal` as stale, or `undefined`: a retire
+ * proposal needs its successor and both recorded body hashes to still match
+ * (B2), any other its target to be what it was minted against (STALE, R20).
+ */
+function staleReason(proposal: Proposal, bundle: WriteTargetSource, address: AssetAddress): string | undefined {
+  if (!isRetireProposal(proposal)) {
+    return staleRefusal(() => void readFreshProposalTarget(proposal, address, proposalContent(proposal)));
+  }
+  const bytes = address.asset?.entry.bytes();
+  if (!bytes) {
+    return "its retired file no longer exists (already retired, or removed by something else).";
+  }
+  const { retirement } = proposal;
+  if (!retirement) {
+    return matchesBeforeHash(proposal, bytes) ? undefined : "its target changed since the proposal was created.";
+  }
+  return staleRefusal(() => assertRetirementStillFresh(proposal.id, proposal.ref, retirement, bundle, bytes));
+}
+
+/** Whether an accept would refuse this pending proposal because what it was made against has changed since. */
+export function isStaleProposal(config: AkmConfig, proposal: Proposal): boolean {
+  // An accept that was cut short goes on from its own record of the asset.
+  if (proposal.status !== "pending" || proposal.retireAcceptIntent) return false;
+  const target = resolveProposalWriteTarget(config, proposal);
+  const address = resolveAddressSafe(target.source, proposal.ref, { asIndexed: true });
+  return address?.file !== undefined && staleReason(proposal, target.source, address) !== undefined;
+}
+
+/**
  * Why `proposal` cannot be reopened, or `undefined` when it can. Only a
- * rejected proposal comes back, and only one accept would not refuse as stale:
- * a retire proposal needs its successor and both recorded body hashes to still
- * match (B2), any other its target to be what it was minted against
- * (STALE, R20) — so a reopened proposal is never one the next accept refuses.
+ * rejected proposal comes back, and only one accept would not refuse as stale
+ * ({@link staleReason}) — so a reopened proposal is never one the next accept
+ * refuses.
  */
 function reopenRefusal(config: AkmConfig, proposal: Proposal, queueTarget?: ResolvedWriteTarget): string | undefined {
   if (proposal.status !== "rejected") {
@@ -366,20 +394,8 @@ function reopenRefusal(config: AkmConfig, proposal: Proposal, queueTarget?: Reso
   const target = resolveProposalWriteTarget(config, proposal, undefined, queueTarget);
   const address = resolveAddressSafe(target.source, proposal.ref);
   if (!address?.file) return "its target cannot be resolved.";
-  if (!isRetireProposal(proposal)) {
-    return staleRefusal(
-      () => void readFreshProposalTarget(proposal, target.source, address, proposalContent(proposal)),
-    );
-  }
-  if (!proposal.retirement) return "it has no retirement metadata.";
-  const current = address.exists ? readAsset(target.source, address.conceptId) : undefined;
-  if (!current) {
-    return "its retired file no longer exists (already retired, or removed by something else).";
-  }
-  const { retirement } = proposal;
-  return staleRefusal(() =>
-    assertRetirementStillFresh(proposal.id, proposal.ref, retirement, target.source, current.entry.bytes()),
-  );
+  if (isRetireProposal(proposal) && !proposal.retirement) return "it has no retirement metadata.";
+  return staleReason(proposal, target.source, address);
 }
 
 const REOPEN_REFUSED_HINT =

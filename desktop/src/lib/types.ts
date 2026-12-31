@@ -18,4 +18,6 @@ export type ProposalDetail = GetResult<`/proposals/${string}`>;
 export type ProposalQueue = StateResult<"/proposals">;
 export type Proposal = ProposalQueue["proposals"][number];
 export type FrontmatterRead = PostResult<"/documents/frontmatter">;
+/** A frontmatter key set to a value, or removed. */
+export type PropertyChange = { key: string; value?: Json; remove?: true };
 export type TextCheck = PostResult<"/documents/check">;

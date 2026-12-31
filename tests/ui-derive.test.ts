@@ -136,10 +136,17 @@ describe("missesFromRows", () => {
       row("2026-10-31T11:00:00Z", "oneoff"),
       row("2026-10-31T12:00:00Z", "found it", 3),
       row("2026-10-31T13:00:00Z", "task search", 0, "task"),
+      row("2026-10-20T10:00:00Z", "often in a day"),
+      row("2026-10-20T10:01:00Z", "often in a day"),
+      row("2026-10-20T10:02:00Z", "often in a day"),
+      row("2026-10-30T09:00:00Z", "older oneoff"),
     ]);
+    // Most often first, then the latest.
     expect(misses.map((m) => [m.query.toLowerCase().replace(/\s+/g, " "), m.count, m.days, m.repeated])).toEqual([
+      ["often in a day", 3, 1, false],
       ["deploy guide", 2, 2, true],
       ["oneoff", 1, 1, false],
+      ["older oneoff", 1, 1, false],
     ]);
   });
 });

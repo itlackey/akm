@@ -9,7 +9,7 @@ import path from "node:path";
 import test from "node:test";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, expect } from "@playwright/test";
-import { launchFixture, tabStops } from "./support.mjs";
+import { launchFixture, projectsAndConnections, tabStops } from "./support.mjs";
 
 // Visual judgement still needs screenshots. These checks prevent specific
 // regressions: noisy control chrome, font-glyph icons, and an oversized shell.
@@ -20,13 +20,14 @@ test("desktop chrome and action groups share one readable control language", { t
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 900, height: 620 } });
   await page.goto(app.url);
-  await expect(page.locator(".home-attention")).toBeVisible();
+  await expect(page.locator(".attention")).toBeVisible();
   const routes = [
-    ["/", ".home-attention"],
+    ["/", ".attention"],
     ["/library/search", ".library-hit-content"],
     [`/library/search?ref=${encodeURIComponent(app.refs.document)}`, ".markdown"],
-    [`/library/edit?ref=${encodeURIComponent(app.refs.document)}`, 'textarea[name="content"]'],
-    [`/review/${app.proposals.fresh}`, ".change-preview"],
+    [`/library/asset?ref=${encodeURIComponent(app.refs.document)}&view=edit`, ".markdown-editor"],
+    [`/review/${app.proposals.fresh}`, ".review-pane .document"],
+    [`/review/${app.proposals.stale}`, ".change-preview"],
     ["/settings/config", "#library-settings"],
   ];
   for (const [route, ready] of routes) {
@@ -37,7 +38,7 @@ test("desktop chrome and action groups share one readable control language", { t
       const groups = [...document.querySelectorAll(".btn-row, .editor-tabs, .decision-row .btn-row")].filter(visible);
       const controls = [...document.querySelectorAll("button, a.btn")].filter(visible);
       return {
-        headerHeight: document.querySelector(".desktop-topbar").getBoundingClientRect().height,
+        sidebarWidth: document.querySelector(".sidebar").getBoundingClientRect().width,
         groupedHeights: groups
           .map((group) =>
             [...group.querySelectorAll(":scope > button, :scope > a.btn")]
@@ -65,8 +66,8 @@ test("desktop chrome and action groups share one readable control language", { t
       };
     });
     assert.ok(
-      result.headerHeight <= 72,
-      `${route}: desktop topbar must not consume two rows at the native minimum width`,
+      result.sidebarWidth <= 80,
+      `${route}: the sections must leave the page its room at the native minimum width`,
     );
     assert.deepEqual(result.heavyBorders, [], `${route}: controls must not return to heavy double-width frames`);
     assert.deepEqual(result.glyphControls, [], `${route}: use the shared SVG icon vocabulary, not glyph-only controls`);
@@ -80,6 +81,216 @@ test("desktop chrome and action groups share one readable control language", { t
       assert.notEqual(label.transform, "uppercase");
       assert.ok(!/mono/i.test(label.font));
     }
+  }
+});
+
+// One row design: the words of every list and table start where the page's title does, the fill under the pointer
+// passes them by the same space on both sides, and what opens an item looks the same on every page.
+test("every list draws its rows alike", { timeout: 120000 }, async (t) => {
+  const app = await launchFixture({
+    proposals: true,
+    metrics: true,
+    git: true,
+    configureFixture: projectsAndConnections,
+  });
+  t.after(() => app.stop());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const misses = [{ query: "restore a phone", count: 2, lastAt: new Date().toISOString() }];
+  await page.route("**/api/search/misses?*", (route) =>
+    route.fulfill({ json: { ok: true, data: { available: true, searches: 9, foundNothing: 2, misses } } }),
+  );
+  await page.goto(app.url);
+  await expect(page.locator(".attention")).toBeVisible();
+  for (const [route, row] of [
+    ["/", ".changes > li"],
+    ["/library/search", ".search-result"],
+    ["/library/search?tab=misses", "tbody > tr"],
+    ["/projects", "tbody > tr"],
+    ["/activity/runs", "tbody > tr"],
+    ["/activity/insights", "[data-opens] tbody > tr"],
+    ["/settings/bundles", "tbody > tr"],
+    ["/settings/connections", "tbody > tr"],
+  ])
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`${app.origin}${route}`);
+      const first = page.locator(`main ${row}`).first();
+      await expect(first, route).toBeVisible();
+      await first.hover();
+      const drawn = await first.evaluate((e) => {
+        const link = getComputedStyle(e.querySelector("a[href]"));
+        // The list of Insights stands in a column of its own, under a heading of its own.
+        const title = (e.closest("[data-opens]") ?? document.querySelector("main h1")).getBoundingClientRect();
+        const words = document.createRange();
+        words.selectNodeContents(e.querySelector("a[href]"));
+        return {
+          from: Math.round(words.getBoundingClientRect().left - title.left),
+          title: `${link.fontSize} ${link.fontWeight}`,
+          accent: link.color !== getComputedStyle(document.body).color,
+          fill: getComputedStyle(e).boxShadow.match(/-?\d+px 0px 0px 0px/g),
+          sideways: document.documentElement.scrollWidth - innerWidth,
+        };
+      });
+      assert.deepEqual(
+        drawn,
+        { from: 0, title: "15px 500", accent: false, fill: ["-12px 0px 0px 0px", "12px 0px 0px 0px"], sideways: 0 },
+        `${route} at ${width}`,
+      );
+    }
+});
+
+// Phone controls are as high as a thumb needs, a row that goes on past the edge shows that it does, and words end on the margin.
+test("shared parts keep their size and their edges at every width", { timeout: 120000 }, async (t) => {
+  const app = await launchFixture({ metrics: true, git: true, configureFixture: projectsAndConnections });
+  t.after(() => app.stop());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await page.goto(app.url);
+  await expect(page.locator(".attention, #home-clear-title")).toBeVisible();
+  const go = async (route, ready) => {
+    await page.goto(`${app.origin}${route}`);
+    await expect(page.locator(ready).first(), route).toBeVisible();
+  };
+  for (const [route, ready] of [
+    ["/activity/runs", "tbody tr"],
+    ["/activity/insights", "main select"],
+    ["/activity/history", "main select"],
+    ["/library/search", ".search-result"],
+    ["/library/map", ".map-tools select"],
+    ["/library/files?bundle=personal&path=knowledge", "main table tbody tr"],
+  ]) {
+    await go(route, ready);
+    const low = await page
+      .locator("main")
+      .evaluate((main) =>
+        [
+          ...main.querySelectorAll(
+            "button, .btn, summary, select, input:not([type=checkbox], [type=radio], [type=range])",
+          ),
+        ]
+          .filter(
+            (e) => e.getClientRects().length && e.getBoundingClientRect().height < (e.closest(".segmented") ? 42 : 44),
+          )
+          .map((e) => `${e.ariaLabel || e.textContent.trim() || e.tagName}: ${e.getBoundingClientRect().height}`),
+      );
+    assert.deepEqual(low, [], `controls lower than 44px on ${route}`);
+  }
+
+  // A narrow phone cannot hold five tabs.
+  await page.setViewportSize({ width: 320, height: 700 });
+  await go("/activity/runs", "tbody tr");
+  const tabs = page.getByRole("navigation", { name: "Activity views" });
+  await expect(tabs).toHaveClass(/more-after/);
+  await tabs.evaluate((e) => e.scrollTo(e.scrollWidth, 0));
+  await expect(tabs).toHaveClass(/more-before/);
+  await expect(tabs, "the last one is whole").not.toHaveClass(/more-after/);
+  await go("/settings/config", "main .check-label:visible");
+  const [box, label] = await page.locator("main .check-label:visible").evaluate((e) => {
+    const words = document.createRange();
+    words.selectNode(e.lastChild);
+    return [e.querySelector("input"), words].map((part) => part.getBoundingClientRect().toJSON());
+  });
+  assert.ok(label.left > box.right && label.top < box.bottom, "a label that wraps stays beside its box");
+
+  // The save bar casts a shadow on what scrolls under it, and none over an empty page.
+  await page.setViewportSize({ width: 1440, height: 400 });
+  await go("/projects?add", ".sticky-footer");
+  const shadow = () => page.locator(".sticky-footer").evaluate((e) => getComputedStyle(e, "::before").boxShadow);
+  await expect.poll(shadow).not.toBe("none");
+  await page.setViewportSize({ width: 1440, height: 2400 });
+  await expect.poll(shadow).toBe("none");
+
+  for (const [route, name] of [
+    ["/activity/runs", "Refresh"],
+    ["/library/search", "Searches with no results"],
+  ]) {
+    await go(route, "main .btn-quiet");
+    const ends = await page
+      .locator("main .btn-quiet")
+      .filter({ hasText: name })
+      .first()
+      .evaluate((e) => {
+        const words = document.createRange();
+        words.selectNodeContents(e);
+        return words.getBoundingClientRect().right - (innerWidth - 32);
+      });
+    assert.ok(Math.abs(ends) <= 1, `${name} on ${route} ends ${-ends}px from the edge`);
+  }
+});
+
+// One way to end a form: what leaves it as it was, then the main action, at the form's right edge. What is missing is said at its field when
+// the form is sent, and never by a main button that is off without a word.
+test("every form ends alike and says at the field what is missing", { timeout: 120000 }, async (t) => {
+  const app = await launchFixture({ git: true });
+  t.after(() => app.stop());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  // Colours are read right after a click, so none may be on its way.
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
+  await page.goto(app.url);
+  await expect(page.locator(".attention, #home-clear-title")).toBeVisible();
+  const asset = `/library/search?ref=${encodeURIComponent(app.refs.document)}`;
+  const press = (name) => page.getByRole("button", { name, exact: true }).click();
+  const forms = [
+    ["Add project", "/projects?add", ["Enter a name."]],
+    ["Add bundle", "/settings/bundles?add", ["Enter a location."]],
+    ["Create secret", "/library/new-sensitive?kind=secret&bundle=personal", ["Enter a name."]],
+    ["Save setting", "/settings/config?section=advanced-settings", ["Enter a key.", "Enter a value."]],
+    [
+      "Make correction",
+      asset,
+      ["Enter the text to replace.", "Enter the new text.", "Say what is wrong.", "Say where it comes from."],
+      () => page.getByRole("link", { name: "Correct a mistake" }).click(),
+    ],
+    ["Send feedback", asset, [], () => press("Not right")],
+    ["Apply", "/library/search", [], () => page.locator(".search-filters > summary").click()],
+    [
+      "Save changes",
+      "/settings/bundles?manage=personal",
+      ["Enter a name."],
+      () => page.getByLabel("Name", { exact: true }).fill(""),
+    ],
+    ["Create asset", "/library/files?bundle=personal&path=knowledge", ["Enter a name."], () => press("Create asset")],
+    ["Create folder", "/library/files?bundle=personal&path=knowledge", ["Enter a name."], () => press("New folder")],
+  ];
+  for (const [action, route, missing, open] of forms) {
+    await page.goto(`${app.origin}${route}`);
+    await open?.();
+    const main = page.locator("form .btn-row").getByRole("button", { name: action, exact: true });
+    await expect(main, route).toBeEnabled();
+    const end = () =>
+      main.evaluate((e) => {
+        const row = e.closest(".btn-row");
+        const form = e.closest(".filter-panel") ?? e.form;
+        const edge = form.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(form).paddingRight);
+        return {
+          last: row.lastElementChild === e,
+          gap: Math.abs(Math.round(edge - e.getBoundingClientRect().right)) <= 1,
+          before: e.previousElementSibling?.textContent.trim() ?? "Cancel",
+          filled: [...document.querySelectorAll("main form :is(button, .btn), dialog[open] :is(button, .btn)")]
+            .filter(
+              (b) =>
+                b.getClientRects().length &&
+                getComputedStyle(b).backgroundColor === getComputedStyle(e).backgroundColor,
+            )
+            .map((b) => b.textContent.trim()),
+        };
+      });
+    // A page that is its own form has nowhere to go back to: it takes the changes back.
+    const before = action === "Save changes" ? "Discard changes" : "Cancel";
+    const alike = { last: true, gap: true, before, filled: [action] };
+    await expect.poll(end, `${route}: ${action}`).toEqual(alike);
+    if (!missing.length) continue;
+    await main.click();
+    await expect(page.locator(".field > .field-error"), route).toHaveText(missing);
+    assert.equal(
+      await page.evaluate(() => document.activeElement.getAttribute("aria-invalid")),
+      "true",
+      `${route}: the keyboard is at the first field that needs an answer`,
+    );
   }
 });
 
@@ -112,7 +323,7 @@ test("workspace pages, panels and menus fit the shortest windows", { timeout: 18
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 900, height: 593 } });
   await page.goto(app.url);
-  await expect(page.locator(".home-attention")).toBeVisible();
+  await expect(page.locator(".attention, #home-clear-title")).toBeVisible();
   const open = async (route, ready) => {
     await page.goto(`${app.origin}${route}`);
     await expect(page.locator(ready).first()).toBeVisible();
@@ -124,8 +335,8 @@ test("workspace pages, panels and menus fit the shortest windows", { timeout: 18
   // when its rows are.
   for (const [route, ready] of [
     ["/library/files?bundle=personal&path=knowledge", ".folder-table tbody tr"],
-    [`/library/edit?ref=${longRef}`, 'textarea[name="content"]'],
-    [`/review/${app.proposals.fresh}`, ".change-preview"],
+    [`/review/${app.proposals.fresh}`, ".review-pane .document"],
+    [`/review/${app.proposals.stale}`, ".change-preview"],
   ]) {
     await open(route, ready);
     const geometry = await page.evaluate(() => ({
@@ -139,7 +350,7 @@ test("workspace pages, panels and menus fit the shortest windows", { timeout: 18
   }
 
   // The inline diff wraps a proposal's prose inside its box instead of running sideways.
-  await open(`/review/${app.proposals.fresh}`, ".dcol.inline");
+  await open(`/review/${app.proposals.stale}`, ".dcol.inline");
   const inline = await page
     .locator(".dcol.inline")
     .evaluate((e) => ({ scrollWidth: e.scrollWidth, clientWidth: e.clientWidth }));
@@ -148,28 +359,37 @@ test("workspace pages, panels and menus fit the shortest windows", { timeout: 18
     `the inline diff must wrap long lines, not scroll sideways: ${JSON.stringify(inline)}`,
   );
 
-  // Short and wide (a laptop browser, the native minimum): the reason and its facts, and the start of the proposed
-  // change, are readable without scrolling the pane.
+  // A new asset is read as the document it will be, and its text is one choice away.
+  await open(`/review/${app.proposals.fresh}`, ".review-pane .document");
+  await expect(page.locator(".dcol")).toHaveCount(0);
+  await page.getByRole("button", { name: "Text", exact: true }).click();
+  await expect(page.locator(".review-pane pre")).toContainText("---");
+
+  // Short and wide (a laptop browser, the native minimum): what the change does, its decision, and the start of the
+  // change are readable without scrolling.
   for (const viewport of [
     { width: 900, height: 593 },
     { width: 1280, height: 600 },
   ]) {
     await page.setViewportSize(viewport);
-    await open(`/review/${app.proposals.fresh}`, ".dcol.inline");
-    const { visibleRows, whyVisible } = await page.evaluate(() => {
-      const pane = document.querySelector(".review-scroll").getBoundingClientRect();
-      const inPane = (el) => {
+    await open(`/review/${app.proposals.stale}`, ".dcol.inline");
+    const { visibleRows, factsVisible } = await page.evaluate(() => {
+      const inside = (box) => (el) => {
         const r = el.getBoundingClientRect();
-        return r.top >= pane.top && r.bottom <= pane.bottom;
+        return r.height > 0 && r.top >= box.top && r.bottom <= box.bottom;
       };
+      const pane = document.querySelector(".review-scroll").getBoundingClientRect();
       return {
-        visibleRows: [...document.querySelectorAll(".dcol .drow")].filter(inPane).length,
-        whyVisible: inPane(document.querySelector(".why")),
+        visibleRows: [...document.querySelectorAll(".dcol .drow")].filter(inside(pane)).length,
+        factsVisible: [
+          ...document.querySelectorAll(".review-pane .page-header .facts, .review-pane .page-header button"),
+        ].filter(inside({ top: 0, bottom: innerHeight })).length,
       };
     });
-    assert.ok(
-      whyVisible,
-      `${viewport.width}×${viewport.height}: the reason and its facts must be visible without scrolling`,
+    assert.equal(
+      factsVisible,
+      3,
+      `${viewport.width}×${viewport.height}: the facts, Reject and Accept must be visible without scrolling`,
     );
     assert.ok(
       visibleRows >= 3,
@@ -180,58 +400,52 @@ test("workspace pages, panels and menus fit the shortest windows", { timeout: 18
 
   // The filter panel's footer is reachable without scrolling the page at the native minimum.
   await open("/library/search", ".library-hit-content");
-  await page.locator("summary", { hasText: "Filters" }).click();
+  await page.locator(".search-filters > summary").click();
   const apply = await page
-    .getByRole("button", { name: "Apply filters", exact: true })
+    .getByRole("button", { name: "Apply", exact: true })
     .evaluate((e) => ({ bottom: Math.round(e.getBoundingClientRect().bottom), viewport: innerHeight }));
-  assert.ok(apply.bottom <= apply.viewport, `Apply filters must be inside the window: ${JSON.stringify(apply)}`);
+  assert.ok(apply.bottom <= apply.viewport, `Apply must be inside the window: ${JSON.stringify(apply)}`);
 
-  // A long title wraps inside the editor pane; the return link keeps one line and stays in view.
+  // A long title wraps in the editor; Cancel keeps one line and stays in view.
   for (const viewport of [
     { width: 900, height: 593 },
     { width: 1024, height: 600 },
   ]) {
     await page.setViewportSize(viewport);
-    await open(`/library/edit?ref=${longRef}`, 'textarea[name="content"]');
+    await open(`/library/asset?ref=${longRef}&view=edit`, ".markdown-editor");
     const header = await page.evaluate(() => {
-      const pane = document.querySelector(".files-content");
-      const link = document.querySelector(".editor-return a");
-      const r = link.getBoundingClientRect();
-      const style = getComputedStyle(link);
-      const inner = r.height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+      const pane = document.documentElement;
+      const link = document.querySelector(".document-editor .editor-actions a");
+      const words = document.createRange();
+      words.selectNodeContents(link.lastChild);
       return {
         sideways: pane.scrollWidth - pane.clientWidth,
-        linkRight: Math.round(r.right),
-        linkLines: Math.round(inner / parseFloat(style.lineHeight)),
+        linkRight: Math.round(link.getBoundingClientRect().right),
+        linkLines: new Set([...words.getClientRects()].map((line) => Math.round(line.top))).size,
         viewport: innerWidth,
       };
     });
-    assert.ok(
-      header.sideways <= 0,
-      `${viewport.width}: the editor pane must not scroll sideways (${header.sideways}px)`,
-    );
+    assert.ok(header.sideways <= 0, `${viewport.width}: the editor must not scroll sideways (${header.sideways}px)`);
     assert.ok(
       header.linkRight <= header.viewport,
-      `${viewport.width}: Back to file must be on screen: ${JSON.stringify(header)}`,
+      `${viewport.width}: Cancel must be on screen: ${JSON.stringify(header)}`,
     );
-    assert.ok(
-      header.linkLines <= 1,
-      `${viewport.width}: Back to file must stay on one line: ${JSON.stringify(header)}`,
-    );
+    assert.ok(header.linkLines <= 1, `${viewport.width}: Cancel must stay on one line: ${JSON.stringify(header)}`);
   }
   await page.setViewportSize({ width: 900, height: 593 });
 
-  // The asset menu fits the native minimum window without a scrollbar of its own.
+  // What can be done with an asset is one line of buttons at the native minimum window, each with a name and a tooltip.
   await open(`/library/search?ref=${encodeURIComponent(app.refs.document)}`, ".markdown");
-  await page.getByRole("button", { name: "More", exact: true }).click();
-  const menu = await page.locator(".action-menu").evaluate((e) => ({
-    scrolls: e.scrollHeight - e.clientHeight,
-    bottom: Math.round(e.getBoundingClientRect().bottom),
-    viewport: innerHeight,
-  }));
+  const tools = await page
+    .locator(".page-header .tools > :is(a, button)")
+    .evaluateAll((all) =>
+      all.map((e) => ({ top: Math.round(e.getBoundingClientRect().top), title: e.title, name: e.ariaLabel })),
+    );
+  assert.equal(tools.length, 5);
+  assert.equal(new Set(tools.map(({ top }) => top)).size, 1, JSON.stringify(tools));
   assert.ok(
-    menu.scrolls <= 0 && menu.bottom <= menu.viewport,
-    `the asset menu must fit the window without scrolling: ${JSON.stringify(menu)}`,
+    tools.every(({ title, name }) => title && name),
+    JSON.stringify(tools),
   );
 });
 
@@ -248,7 +462,7 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(app.url);
-  await expect(page.locator(".home-attention")).toBeVisible();
+  await expect(page.locator(".attention")).toBeVisible();
   const open = async (route, ready) => {
     await page.goto(`${app.origin}${route}`);
     await expect(page.locator(ready).first()).toBeVisible();
@@ -258,10 +472,10 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
   const out = (stops, key) => stops.filter((stop) => stop[key]).map((stop) => `${stop.name}: ${stop[key]}`);
 
   // Review: Tab never moves up, or left on the same row, from the control before; and no focus ring is cut.
-  await open(`/review/${app.proposals.fresh}`, ".dcol.inline");
-  await expect(page.locator(".review-pane").getByRole("button", { name: "Accept…", exact: true })).toBeVisible();
+  await open(`/review/${app.proposals.stale}`, ".dcol.inline");
+  await expect(page.locator(".review-pane").getByRole("button", { name: "Accept change", exact: true })).toBeVisible();
   const proposal = await tabStops(page, ".review-pane");
-  assert.ok(proposal.length >= 5, `the proposal pane has its controls in the tab order (${proposal.length})`);
+  assert.ok(proposal.length >= 4, `the proposal pane has its controls in the tab order (${proposal.length})`);
   assert.deepEqual(out(proposal, "moved"), [], "Review, short window: focus order is reading order in the proposal");
   assert.deepEqual(out(proposal, "clipped"), [], "Review, short window: no focus ring is cut in the proposal");
   // The diff is announced once: one named region around it, whichever layout it is in.
@@ -269,7 +483,10 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
     page.evaluate(() => {
       const named = '[role="region"], section[aria-label], section[aria-labelledby]';
       let count = 0;
-      for (let node = document.querySelector(".review-scroll .dcol"); node && !node.matches(".review-scroll"); ) {
+      for (
+        let node = document.querySelector(".review-scroll :is(.dcol, .sbs)");
+        node && !node.matches(".review-scroll");
+      ) {
         if (node.matches(named)) count++;
         node = node.parentElement;
       }
@@ -280,16 +497,16 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
   await page.getByRole("button", { name: "Side by side", exact: true }).click();
   await expect(page.locator(".sbs")).toBeVisible();
   assert.equal(await diffRegions(), 1, "the side-by-side diff is in one named region");
-  await open("/review", '[aria-label="Queue summary"]');
-  const heading = await tabStops(page, ".review-top");
-  assert.ok(heading.length >= 5, `the Review heading has its controls in the tab order (${heading.length})`);
+  await open("/review", ".review-item");
+  const heading = await tabStops(page, ".page-header");
+  assert.ok(heading.length >= 3, `the Review heading has its controls in the tab order (${heading.length})`);
   assert.deepEqual(out(heading, "moved"), [], "Review: focus order is reading order across the heading row");
   const queue = await tabStops(page, ".review-list");
   assert.deepEqual(out(queue, "clipped"), [], "Review: no focus ring is cut in the queue");
   // Opening a proposal with the keyboard puts focus on it: here the queue it was opened from is no longer shown.
   await page.locator(".review-item").first().focus();
   await page.keyboard.press("Enter");
-  await expect(page.locator(".proposal-title h2")).toBeFocused();
+  await expect(page.locator(".review-pane h1")).toBeFocused();
 
   // The filter panel: a named group; Escape and Apply hand focus back to Filters; tabbing out of it closes it.
   await open("/library/search", ".library-hit-content");
@@ -301,7 +518,7 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
     await page.keyboard.press("Enter");
   };
   await openFilters();
-  await expect(page.getByRole("group", { name: "Filters", exact: true })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Made by", exact: true })).toBeVisible();
   const unlabelled = await page.evaluate(
     () =>
       [...document.querySelectorAll(".filter-panel :is(select, input)")].filter(
@@ -314,26 +531,24 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
   await expect(filters).toBeFocused();
   await expect(filterPanel).not.toHaveAttribute("open", "");
   await openFilters();
-  await page.getByRole("button", { name: "Cancel", exact: true }).focus();
+  await page.getByRole("button", { name: "Apply", exact: true }).focus();
   await page.keyboard.press("Tab");
   await expect(filterPanel, "tabbing out of the filter panel closes it").not.toHaveAttribute("open", "");
   await openFilters();
-  await page.locator(".library-filters select").first().selectOption("personal");
-  await page.getByRole("button", { name: "Apply filters", exact: true }).focus();
+  await page.locator(".filter-panel input").first().fill("nobody");
+  await page.getByRole("button", { name: "Apply", exact: true }).focus();
   await page.keyboard.press("Enter");
-  await expect(filters, "Apply filters hands focus back to Filters").toBeFocused();
+  await expect(filters, "Apply hands focus back to its button").toBeFocused();
   await expect(filters).toContainText("(1)");
-  await openFilters();
-  await page.getByRole("link", { name: "Clear filters", exact: true }).focus();
+  await page.getByRole("link", { name: "Clear filters", exact: true }).first().focus();
   await page.keyboard.press("Enter");
   await page.waitForURL((url) => !url.search);
   await expect(filters).not.toContainText("(1)");
-  await expect(filters, "Clear filters hands focus back to Filters").toBeFocused();
+  await expect(filters, "Clear filters hands focus back to the filters").toBeFocused();
 
-  // The asset menu: Escape hands focus back to More; tabbing out of it closes it.
-  await open(`/library/search?ref=${encodeURIComponent(app.refs.document)}`, ".markdown");
-  const more = page.getByRole("button", { name: "More", exact: true });
-  const menu = page.locator("#asset-actions");
+  // The theme menu: Escape hands focus back to its button; tabbing out of it closes it.
+  const more = page.getByRole("button", { name: /^Appearance/ });
+  const menu = page.locator("#appearance");
   await more.focus();
   await page.keyboard.press("Enter");
   await expect(menu).toBeVisible();
@@ -342,42 +557,33 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
   await expect(menu).toBeHidden();
   await expect(more).toBeFocused();
   await page.keyboard.press("Enter");
-  // Retire, the last button, is enabled by a request of its own. Enabled between the focus and the Tab, it would be the
-  // next stop and the menu would stay open, so the menu is settled before its last button is chosen.
-  const lastAction = menu.locator("button").last();
-  await expect(lastAction).toBeEnabled();
-  await lastAction.focus();
+  await menu.locator("button").last().focus();
   await page.keyboard.press("Tab");
-  await expect(menu, "tabbing out of the asset menu closes it").toBeHidden();
+  await expect(menu, "tabbing out of the menu closes it").toBeHidden();
 
   // A view change keeps focus on the tab that made it; a section link shows the section it moves focus to.
-  await open("/activity/overview", "#attention-title");
-  const tabs = await tabStops(page, ".activity-tabs");
+  await open("/activity/health", "#attention-title");
+  const tabs = await tabStops(page, ".tabs");
   assert.deepEqual(out(tabs, "clipped"), [], "Activity: no focus ring is cut on the view tabs");
-  const runs = page.locator(".activity-tabs a", { hasText: "Runs" });
+  const runs = page.locator(".tabs a", { hasText: "Runs" });
   await runs.focus();
   await page.keyboard.press("Enter");
   await expect(runs).toHaveAttribute("aria-current", "page");
   await expect(runs, "a view tab keeps focus when it is followed").toBeFocused();
   // Refresh is disabled while it loads, which drops focus: it has focus again when the page is back.
-  for (const [route, ready, name, request] of [
-    ["/activity/overview", "#attention-title", "Refresh activity", "/api/overview"],
-    ["/settings/bundles", "#configured-bundles", "Refresh settings", "/api/config"],
-  ]) {
-    await open(route, ready);
-    const refresh = page.getByRole("button", { name, exact: true });
-    await refresh.focus();
-    const reloaded = page.waitForResponse((response) => new URL(response.url()).pathname === request);
-    await page.keyboard.press("Enter");
-    await reloaded;
-    await expect(refresh).toBeEnabled();
-    await expect(refresh, `${name} has focus again once the page is back`).toBeFocused();
-  }
-  await open("/activity/improve", ".impact-links");
-  await page.locator(".impact-links a", { hasText: "Review flow" }).focus();
+  await open("/activity/health", "#attention-title");
+  const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+  await refresh.focus();
+  const reloaded = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/health");
   await page.keyboard.press("Enter");
-  await expect(page.locator("#flow")).toBeFocused();
-  await expect(page.locator("#flow"), "the section a link moves focus to is on screen").toBeInViewport();
+  await reloaded;
+  await expect(refresh).toBeEnabled();
+  await expect(refresh, "Refresh has focus again once the page is back").toBeFocused();
+  // A link can name one check: the group that holds it opens, and the check is on screen with the focus.
+  await open("/activity/health?check=state-db-schema", "#attention-title");
+  const named = page.locator("#health-check-state-db-schema");
+  await expect(named).toBeFocused();
+  await expect(named, "the check a link names is on screen").toBeInViewport();
 
   // Every page has one h1, here where the section's own heading is not shown: a document, a file or the editor open in
   // Files, the reader, and a proposal in this short window.
@@ -389,9 +595,9 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
     ["plain file in Files", `${files}knowledge&file=knowledge%2Fplain-note.txt&open=1`, "pre.code"],
     ["protected file in Files", `${files}env&file=env%2Fexample.env&open=1`, ".sensitive-reader header"],
     ["new protected file", "/library/new-sensitive?kind=env&bundle=personal", ".sensitive-editor form"],
-    ["editor", `/library/edit?ref=${longRef}`, 'textarea[name="content"]'],
+    ["editor", `/library/asset?ref=${longRef}&view=edit`, ".markdown-editor"],
     ["folder in Files", `${files}knowledge`, ".folder-table tbody tr"],
-    ["proposal", `/review/${app.proposals.fresh}`, ".change-preview"],
+    ["proposal", `/review/${app.proposals.stale}`, ".change-preview"],
   ]) {
     await open(route, ready);
     const headings = await page.evaluate(() =>
@@ -401,17 +607,17 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
     );
     assert.equal(headings.length, 1, `${state}: one h1 on the page, found ${JSON.stringify(headings)}`);
   }
-  // In Files: the folder filter has a label that is shown, and the icon-only button says what it is on hover too.
+  // In Files: the folder filter says what it is for, and the icon-only button says what it is on hover too.
   await open(`${files}knowledge`, ".folder-table tbody tr");
   const filterLabelled = await page
-    .locator('.folder-tools input[type="search"]')
-    .evaluate((input) => [...input.labels].some((label) => label.getClientRects().length && label.textContent.trim()));
-  assert.ok(filterLabelled, "Filter this folder has a visible label");
+    .getByRole("searchbox", { name: "Filter this folder", exact: true })
+    .getAttribute("placeholder");
+  assert.equal(filterLabelled, "Filter this folder", "the field shows what it is for");
   await expect(page.getByRole("searchbox", { name: "Filter this folder", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Actions for / }).first()).toHaveAttribute("title", /^Actions for /);
 
-  await open("/settings/bundles", "#configured-bundles");
-  const card = await tabStops(page, "form.settings-card");
+  await open("/settings/bundles?add", "#bundle-source");
+  const card = await tabStops(page, "main form");
   assert.ok(card.length >= 4, `the add-bundle form has its controls in the tab order (${card.length})`);
   assert.deepEqual(out(card, "clipped"), [], "Settings: no focus ring is cut in the add-bundle form");
 
@@ -428,12 +634,17 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
   };
   for (const [state, route, ready] of [
     ["files", "/library/files?bundle=personal&path=knowledge", ".folder-table tbody tr"],
-    ["editor", `/library/edit?ref=${longRef}`, 'textarea[name="content"]'],
-    ["review queue", "/review", '[aria-label="Queue summary"]'],
-    ["review proposal", `/review/${app.proposals.fresh}`, ".change-preview"],
-    ["activity runs", "/activity/overview?view=runs", ".activity-tabs"],
-    ["activity improve", "/activity/improve", ".impact-links"],
+    ["editor", `/library/asset?ref=${longRef}&view=edit`, ".markdown-editor"],
+    ["review queue", "/review", ".review-item"],
+    ["review new asset", `/review/${app.proposals.fresh}`, ".review-pane .document"],
+    ["review proposal", `/review/${app.proposals.stale}`, ".change-preview"],
+    ["activity health", "/activity/health", "#attention-title"],
+    ["activity runs", "/activity/runs", "tbody tr"],
+    ["activity run", "/activity/run?improve=synthetic-improve", "tbody tr"],
+    ["activity insights", "/activity/insights", "#search-title"],
     ["settings bundles", "/settings/bundles", "#configured-bundles"],
+    ["settings bundle", "/settings/bundles?manage=personal", "main dl"],
+    ["settings add bundle", "/settings/bundles?add", "#bundle-source"],
   ]) {
     await open(route, ready);
     await audit(state);

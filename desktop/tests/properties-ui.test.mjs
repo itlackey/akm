@@ -7,7 +7,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import test, { after } from "node:test";
 import { chromium, expect } from "@playwright/test";
-import { akm, answered, go, launchFixture } from "./support.mjs";
+import { akm, answered, documentEditor, go, launchFixture } from "./support.mjs";
 
 export const lesson =
   "---\ndescription: Restore in order\nwhen_to_use: Before restoring a laptop\ntags: [backup, restore]\ncustom_key: kept as written\nupdated: 2026-11-01\n---\n# Restore order\n\nRestore the disk first.\n";
@@ -61,28 +61,24 @@ const open = (page, bundle, folder, name, ref) =>
     `/library/files?${new URLSearchParams({ bundle, path: folder, file: `${folder}/${name}`, ref, open: "1" })}`,
   );
 
-test("every kind shows its frontmatter under the title, the keys that find it first, and Source is the whole file", async (t) => {
+test("every kind shows its description, tags and date in the header, the other keys in Details, and Source is the whole file", async (t) => {
   const { app, page } = await readingSession(t);
   await open(page, "personal", "lessons", "restore-order.md", "personal//lessons/restore-order");
-  const properties = page.getByRole("region", { name: "Properties" });
-  await expect(properties).toContainText("Restore in order");
-  await expect(properties).toContainText("custom_key");
-  await expect(properties).toContainText("kept as written");
-  await expect(properties).toContainText("backup, restore");
-  const keys = await properties.locator("dt").allTextContents();
-  assert.deepEqual(
-    keys.slice(0, 4),
-    ["description", "tags", "updated", "when_to_use"],
-    "description, tags and updated come first",
-  );
-  await page.getByRole("button", { name: "More", exact: true }).click();
-  await page.getByRole("button", { name: "Source", exact: true }).click();
+  const header = page.locator(".files-inspector .page-header");
+  await expect(header).toContainText("Restore in order");
+  await expect(header).toContainText("Tags: backup, restore");
+  await expect(header).toContainText("Updated ");
+  await page.getByRole("link", { name: "Details", exact: true }).click();
+  const names = page.locator(".document-text dt");
+  await expect(names.filter({ hasText: "Custom key" }).locator("+ dd")).toHaveText("kept as written");
+  await expect(names.filter({ hasText: "When to use" })).toHaveCount(1);
+  await expect(names.filter({ hasText: /Description|Tags/ }), "what the header says is not said again").toHaveCount(0);
+  await page.getByRole("link", { name: "Source", exact: true }).click();
   const source = page.getByRole("group", { name: "Source" });
   assert.equal((await source.innerText()).trim(), lesson.trim(), "the source is the whole file, frontmatter included");
   // A workflow reads with its steps.
   const workflow = (await app.call("/api/search?q=release&type=workflow&belief=all")).body.data.hits[0].ref;
   await open(page, "personal", "workflows", "release-check.md", workflow);
-  await expect(page.getByRole("region", { name: "Properties" })).toContainText("first-step");
   await expect(page.locator(".document-body")).toContainText("first-step");
 });
 
@@ -111,7 +107,7 @@ test("another adapter's bundle shows its properties, and a frontmatter that does
     await app.call("/api/documents/frontmatter", { bundle, path: file, content });
   await open(page, "claude", "commands", "review.md", "claude//commands/review");
   // Another adapter's bundle reads the same: akm reads the frontmatter and the page is Markdown.
-  await expect(page.getByRole("region", { name: "Properties" })).toContainText("Review a change");
+  await expect(page.locator(".files-inspector .page-header")).toContainText("Review a change");
   await expect(page.locator(".document-body")).toContainText("Look at the diff.");
   await go(
     page,
@@ -125,52 +121,230 @@ test("another adapter's bundle shows its properties, and a frontmatter that does
     )
   ).body.data.error;
   assert.ok(broken.reason);
-  await expect(page.getByRole("alert").filter({ hasText: "The frontmatter cannot be read" })).toContainText(
-    broken.reason,
-  );
-  await expect(page.getByRole("alert").filter({ hasText: "The frontmatter cannot be read" })).toContainText(
-    `line ${broken.line}`,
-  );
+  // Said once: why search does not find the file is the same reason.
+  const why = page.locator(".files-inspector .notice");
+  await expect(why).toHaveCount(1);
+  await expect(why).toContainText("akm could not read this file as an asset");
+  await expect(why).toContainText(broken.reason);
+  await expect(why).toContainText(`line ${broken.line}`);
 });
 
 const edit = (page, ref, bundle, folder, name) =>
   go(
     page,
-    `/library/edit?${new URLSearchParams({
-      ref,
-      returnTo: `/library/files?${new URLSearchParams({ bundle, path: folder, file: `${folder}/${name}`, ref, open: "1" })}`,
-    })}`,
+    `/library/files?${new URLSearchParams({ bundle, path: folder, file: `${folder}/${name}`, ref, open: "1", view: "edit" })}`,
   );
 const lessonPath = (app) => path.join(app.root, "personal/lessons/restore-order.md");
 
-test("the editor's properties are fields: change, add and remove a key through akm; unknown keys and the body stay as written", async (t) => {
-  const { app, page } = await session(t);
+const lessonEditor = async (page) => {
   await edit(page, "personal//lessons/restore-order", "personal", "lessons", "restore-order.md");
-  const form = page.getByRole("group", { name: "Properties" });
-  await expect(form.getByLabel(/^description \(required\)/)).toHaveValue("Restore in order");
-  await expect(form.getByLabel(/^when_to_use \(required\)/)).toHaveValue("Before restoring a laptop");
-  await expect(form.getByLabel("custom_key")).toHaveValue("kept as written");
-  await form.getByLabel(/^description/).fill("Restore a laptop in order");
-  await form.getByLabel(/^description/).blur();
-  await form.getByLabel("New property").fill("owner");
-  await form.getByLabel("Value", { exact: true }).fill("ops");
-  await form.getByRole("button", { name: "Add property" }).click();
-  await form.getByRole("button", { name: "Remove custom_key" }).click();
-  const box = page.getByRole("textbox", { name: /^Markdown (body|source)/ });
-  await expect(box).toHaveValue("# Restore order\n\nRestore the disk first.\n");
-  await page.getByRole("button", { name: "Text", exact: true }).click();
-  await expect(box).toHaveValue(/description: Restore a laptop in order\n/);
-  await expect(box).toHaveValue(/owner: ops\n---\n/);
-  await expect(box).not.toHaveValue(/custom_key/);
-  await Promise.all([
-    answered(page, "/api/desktop/file/save"),
-    page.getByRole("button", { name: "Save changes" }).click(),
+  const editor = documentEditor(page);
+  await expect(editor.body).toBeVisible();
+  return editor;
+};
+const saveButton = (page) => page.getByRole("button", { name: "Save changes", exact: true });
+const save = (page) => Promise.all([answered(page, "/api/desktop/file/save"), saveButton(page).click()]);
+const savedToast = (page) => expect(page.getByRole("status").filter({ hasText: "Changes saved" })).toBeVisible();
+
+test("the properties are open beside the document: the fields in use, by their plain names, and every other one is offered", async (t) => {
+  const { page } = await session(t);
+  const editor = await lessonEditor(page);
+  await expect(editor.body).toContainText("Restore the disk first.");
+  await expect(editor.body).not.toContainText("description:");
+  const form = editor.fields();
+  // The date akm writes itself is not asked for.
+  assert.deepEqual(await form.locator("label").allTextContents(), ["Description", "Tags", "When to use", "Custom key"]);
+  await expect(form.getByLabel("Description")).toHaveValue("Restore in order");
+  await expect(form.getByRole("list", { name: "Tags in use" }).getByRole("button", { name: /^Change / })).toHaveText([
+    "backup",
+    "restore",
   ]);
-  await expect(page.getByRole("status").filter({ hasText: "Changes saved." })).toBeVisible();
+  const [document, fields] = [await editor.body.boundingBox(), await form.boundingBox()];
+  assert.ok(document.x + document.width <= fields.x && fields.y < 300, "both are in view at once");
+  await form.getByRole("button", { name: "Add property" }).click();
+  const offered = form.getByRole("group", { name: "Property to add" });
+  assert.deepEqual(await offered.getByRole("button").allTextContents(), [
+    "Project",
+    "Other names",
+    "Extra search words",
+    "Related assets",
+    "Replaced by",
+    "Contradicted by",
+    "Status",
+  ]);
+  await page.keyboard.press("Escape");
+  await expect(offered).toBeHidden();
+  await expect(form.getByRole("button", { name: "Add property" })).toBeFocused();
+  // A field that is empty says what it is for; one akm requires cannot be taken away.
+  await form.getByLabel("Description").fill("");
+  await expect(form.getByLabel("Description")).toBeFocused();
+  await expect(form.getByLabel("Description")).toHaveAccessibleDescription(
+    "Required. What the asset is, in one sentence.",
+  );
+  await expect(form.getByRole("button", { name: "Remove Description" })).toHaveCount(0);
+});
+
+test("properties are changed, added and removed through akm; unknown keys and the body stay as written", async (t) => {
+  const { app, page } = await session(t);
+  const editor = await lessonEditor(page);
+  const form = editor.fields();
+  await form.getByLabel("Description").fill("Restore a laptop in order");
+  const add = async (choose, label, value) => {
+    await form.getByRole("button", { name: "Add property" }).click();
+    await choose(form.getByRole("group", { name: "Property to add" }));
+    await expect(form.getByLabel(label, { exact: true })).toBeFocused();
+    await page.keyboard.type(value);
+  };
+  await add(
+    (all) => all.getByRole("button", { name: "Extra search words" }).click(),
+    "Extra search words",
+    "disk, order",
+  );
+  await add(
+    async (all) => {
+      await all.getByLabel("Name of another property").fill("owner");
+      await page.keyboard.press("Enter");
+    },
+    "Owner",
+    "ops",
+  );
+  await form.getByRole("button", { name: "Remove Custom key" }).click();
+  await expect(form.getByLabel("Custom key")).toHaveCount(0);
+  await save(page);
+  await savedToast(page);
   assert.equal(
     await fs.readFile(lessonPath(app), "utf8"),
-    "---\ndescription: Restore a laptop in order\nwhen_to_use: Before restoring a laptop\ntags: [backup, restore]\nupdated: 2026-11-01\nowner: ops\n---\n# Restore order\n\nRestore the disk first.\n",
+    "---\ndescription: Restore a laptop in order\nwhen_to_use: Before restoring a laptop\ntags: [backup, restore]\nupdated: 2026-11-01\nsearchHints:\n  - disk\n  - order\nowner: ops\n---\n# Restore order\n\nRestore the disk first.\n",
   );
+});
+
+test("a property is unsaved from its first keystroke, and Ctrl+S from inside the field saves the last one", async (t) => {
+  const { app, page } = await session(t);
+  const editor = await lessonEditor(page);
+  const description = editor.fields().getByLabel("Description");
+  await expect(saveButton(page)).toBeDisabled();
+  await description.focus();
+  await page.keyboard.press("End");
+  await page.keyboard.press("!");
+  await expect(description).toBeFocused();
+  await expect(saveButton(page)).toBeEnabled({ timeout: 200 });
+  await expect(page.locator(".editor-status")).toHaveText("Unsaved changes");
+  // The draft holds it: leaving asks, and coming back restores it.
+  await expect(page.locator(".markdown-editor")).toBeVisible();
+  await page.waitForTimeout(600);
+  await page.reload();
+  await expect(page.locator(".editor-status")).toHaveText("Unsaved draft restored");
+  const again = documentEditor(page).fields().getByLabel("Description");
+  await expect(again).toHaveValue("Restore in order!");
+  await again.focus();
+  await page.keyboard.press("End");
+  // No pause and no blur between the last key and the save.
+  await page.keyboard.type("?");
+  await Promise.all([answered(page, "/api/desktop/file/save"), page.keyboard.press("Control+s")]);
+  await savedToast(page);
+  assert.equal(await fs.readFile(lessonPath(app), "utf8"), lesson.replace("Restore in order", "Restore in order!?"));
+});
+
+test("text typed below while akm writes a property into the file is kept, and so is the property", async (t) => {
+  const { app, page } = await session(t);
+  const editor = await lessonEditor(page);
+  let answer = () => {};
+  const held = new Promise((resolve) => {
+    answer = resolve;
+  });
+  let asked = 0;
+  await page.route("**/api/documents/apply-frontmatter", async (route) => {
+    asked++;
+    await held;
+    await route.continue();
+  });
+  await editor.fields().getByLabel("Description").fill("A longer description than there was before");
+  await expect.poll(() => asked).toBe(1);
+  await editor.type("Typed meanwhile.");
+  answer();
+  await save(page);
+  await savedToast(page);
+  const text = await fs.readFile(lessonPath(app), "utf8");
+  assert.equal(
+    text,
+    `${lesson.replace("Restore in order", "A longer description than there was before")}\nTyped meanwhile.\n`,
+  );
+});
+
+test("a property akm refuses stops the save and says why; nothing is written until it is taken back", async (t) => {
+  const { app, page } = await session(t);
+  const editor = await lessonEditor(page);
+  const form = editor.fields();
+  await form.getByRole("button", { name: "Add property" }).click();
+  await form.getByLabel("Name of another property").fill("two words: no");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("x");
+  const alert = page.getByRole("alert").filter({ hasText: "This property could not be set. The draft is kept." });
+  await expect(alert).toBeVisible();
+  let saves = 0;
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/desktop/file/save")) saves++;
+  });
+  await saveButton(page).click();
+  await expect(alert).toBeVisible();
+  await page.waitForTimeout(300);
+  assert.equal(saves, 0);
+  assert.equal(await fs.readFile(lessonPath(app), "utf8"), lesson);
+  await form.getByLabel("Description").fill("Restore a laptop in order");
+  await form.getByRole("button", { name: "Remove Two words: no" }).click();
+  await save(page);
+  await savedToast(page);
+  assert.equal(
+    await fs.readFile(lessonPath(app), "utf8"),
+    lesson.replace("Restore in order", "Restore a laptop in order"),
+  );
+});
+
+test("Discard draft takes back a property that akm was still writing", async (t) => {
+  const { app, page } = await session(t);
+  const editor = await lessonEditor(page);
+  const description = editor.fields().getByLabel("Description");
+  await description.fill("Something else");
+  await page.getByRole("button", { name: "Discard draft…", exact: true }).click();
+  await page.getByRole("button", { name: "Discard draft", exact: true }).click();
+  await expect(description).toHaveValue("Restore in order");
+  await expect(saveButton(page)).toBeDisabled();
+  await page.waitForTimeout(700);
+  await expect(description).toHaveValue("Restore in order");
+  await expect(page.locator(".editor-status")).toHaveText("");
+  assert.equal(await editor.text(), lesson);
+  assert.equal(await fs.readFile(lessonPath(app), "utf8"), lesson);
+});
+
+test("the title is the first property, and akm's record of an accepted change reads as who and when", async (t) => {
+  const { app, page } = await session(t);
+  await fs.writeFile(
+    lessonPath(app),
+    lesson.replace(
+      "updated:",
+      "generated:\n  by: akm/0.9.19\n  at: 2020-03-05T10:00:00Z\nverified:\n  - by: human:sam\ntitle: In order\nupdated:",
+    ),
+  );
+  await edit(page, "personal//lessons/restore-order", "personal", "lessons", "restore-order.md");
+  const form = documentEditor(page).fields();
+  await expect(form.locator("label").first()).toHaveText("Title");
+  await expect(form, "akm's own record is not the person's to change").not.toContainText("Written by");
+  await go(page, `/library/asset?view=details&ref=${encodeURIComponent("personal//lessons/restore-order")}`);
+  const properties = page.locator(".document-text");
+  await expect(properties).toContainText(/Written by\s*akm\/0\.9\.19, Mar 5, 2020/);
+  await expect(properties).toContainText(/Checked by\s*sam/);
+});
+
+test("a value one field cannot hold is edited as text, where it stays as written", async (t) => {
+  const { app, page } = await session(t);
+  const ref = (await app.call("/api/search?q=release&type=workflow&belief=all")).body.data.hits[0].ref;
+  await edit(page, ref, "personal", "workflows", "release-check.md");
+  const form = documentEditor(page).fields();
+  await expect(form.getByRole("textbox", { name: "Steps" })).toHaveCount(0);
+  await form.getByRole("button", { name: "Edit as text: Steps" }).click();
+  const box = page.getByRole("textbox", { name: "Markdown, with its properties" });
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue(await fs.readFile(path.join(app.root, "personal/workflows/release-check.md"), "utf8"));
 });
 
 test("a frontmatter the form cannot express opens as text with akm's reason, and the text view is the whole file", async (t) => {
@@ -192,43 +366,57 @@ test("a frontmatter the form cannot express opens as text with akm's reason, and
   ).body.data.error;
   await go(
     page,
-    `/library/edit?${new URLSearchParams({ bundle: "personal", file: "lessons/broken.md", returnTo: "/library/files?bundle=personal&path=lessons" })}`,
+    `/library/files?${new URLSearchParams({ bundle: "personal", path: "lessons", file: "lessons/broken.md", open: "1", view: "edit" })}`,
   );
-  await expect(page.getByRole("group", { name: "Properties" })).toHaveCount(0);
-  await expect(page.getByRole("status").filter({ hasText: "cannot be read as fields" })).toContainText(broken.reason);
-  await expect(page.getByRole("button", { name: "Fields", exact: true })).toHaveAttribute("aria-disabled", "true");
-  await expect(page.getByRole("textbox", { name: /^Markdown (body|source)/ })).toHaveValue(
-    /^---\ndescription: Broken\nwhen_to_use: \[unclosed/,
-  );
+  const box = page.getByRole("textbox", { name: "Markdown, with its properties" });
+  await expect(box).toHaveValue(/^---\ndescription: Broken\nwhen_to_use: \[unclosed/);
+  await expect(documentEditor(page).fields()).toHaveCount(0);
+  const reason = page.getByRole("status").filter({ hasText: "akm cannot read these properties" });
+  await expect(reason).toContainText(broken.reason);
+  const write = page.getByRole("tab", { name: "Write", exact: true });
+  await expect(write).toHaveAttribute("aria-disabled", "true");
+  await expect(write).toHaveAccessibleDescription(new RegExp(`Line ${broken.line}$`));
+  await reason.getByRole("button", { name: `Line ${broken.line}` }).click();
+  await expect(box).toBeFocused();
+  // Mended, it stays the box the person types in until they ask for the fields.
+  await box.fill("---\ndescription: Mended\nwhen_to_use: Always\n---\n# Broken\n");
+  await expect(write).not.toHaveAttribute("aria-disabled", "true");
+  await expect(box).toBeVisible();
+  await write.click();
+  await expect(documentEditor(page).fields().getByLabel("Description")).toHaveValue("Mended");
+  await expect(documentEditor(page).body).not.toContainText("description");
 });
 
 test("save checks: findings are listed with their lines and jump to them; one that would stop akm reading the asset stops the save, and Save anyway saves it", async (t) => {
   const { app, page } = await session(t);
-  await edit(page, "personal//lessons/restore-order", "personal", "lessons", "restore-order.md");
-  await page.getByRole("button", { name: "Text", exact: true }).click();
-  const box = page.getByRole("textbox", { name: /^Markdown (body|source)/ });
-  const checks = page.getByRole("complementary", { name: "Checks" });
-  await expect(checks).toContainText("akm found no problems.");
-  // A finding that does not stop akm reading the asset is listed and does not block the save.
-  const noUpdated = lesson.replace("updated: 2026-11-01\n", "");
-  const finding = (
+  const box = await (await lessonEditor(page)).asText();
+  const checks = page.getByRole("region", { name: /^\d+ problems?$/ });
+  // Nothing is said while nothing is wrong.
+  await expect(checks).toHaveCount(0);
+  // A finding that does not stop akm reading the asset is listed and does not block the save. The date that akm writes
+  // itself, which the form does not ask for either, is no problem of the person's.
+  const noUpdated = `${lesson.replace("updated: 2026-11-01\n", "")}\nSee personal//knowledge/not-there.\n`;
+  const { findings } = (
     await app.call("/api/documents/check", { bundle: "personal", path: "lessons/restore-order.md", content: noUpdated })
-  ).body.data.findings[0];
+  ).body.data;
+  assert.deepEqual(findings.map((finding) => finding.issue).sort(), ["missing-ref", "missing-updated"]);
   await box.fill(noUpdated);
-  await expect(checks.getByRole("listitem")).toContainText(finding.detail);
+  await expect(checks.getByRole("listitem")).toHaveText("There is no asset personal//knowledge/not-there.");
   await Promise.all([
     answered(page, "/api/desktop/file/save"),
     page.getByRole("button", { name: "Save changes" }).click(),
   ]);
-  await expect(page.getByRole("status").filter({ hasText: "Changes saved." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Changes saved" })).toBeVisible();
   const original = await fs.readFile(lessonPath(app), "utf8");
   assert.equal(original, noUpdated, "a finding that leaves the asset readable does not block the save");
-  await edit(page, "personal//lessons/restore-order", "personal", "lessons", "restore-order.md");
-  await page.getByRole("button", { name: "Text", exact: true }).click();
+  // The saved file opens before another one is asked for.
+  await expect(page).toHaveURL(/\/library\/files\?/);
+  await (await lessonEditor(page)).asText();
   // A text akm cannot read stops the save.
   await box.fill(noUpdated.replace("tags: [backup, restore]", "tags: [backup, restore"));
-  await expect(checks).toContainText("akm could not read this as an asset");
-  const reasonLine = checks.getByRole("button", { name: /^Line \d+$/ }).first();
+  const reason = page.getByRole("status").filter({ hasText: "akm cannot read these properties" });
+  await expect(reason).toBeVisible();
+  const reasonLine = reason.getByRole("button", { name: /^Line \d+$/ });
   const unreadable = (
     await app.call("/api/documents/check", {
       bundle: "personal",
@@ -255,10 +443,10 @@ test("save checks: findings are listed with their lines and jump to them; one th
     answered(page, "/api/desktop/file/save"),
     page.getByRole("alert").filter({ hasText: "Not saved." }).getByRole("button", { name: "Save anyway" }).click(),
   ]);
-  await expect(page.getByRole("status").filter({ hasText: "Changes saved." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Changes saved" })).toBeVisible();
   assert.match(await fs.readFile(lessonPath(app), "utf8"), /tags: \[backup, restore\n/);
   // The page says why akm cannot read the frontmatter: akm's own reason.
-  await expect(page.getByRole("alert").filter({ hasText: "The frontmatter cannot be read" })).toContainText(
+  await expect(page.locator(".notice").filter({ hasText: "The properties cannot be read" })).toContainText(
     unreadable.unreadable.reason,
   );
 });
@@ -271,20 +459,19 @@ test("a workflow that would not compile stops the save; saved anyway it drops ou
   const broken = before.replace(/steps:[\s\S]*?\n---/, "steps: nope\n---");
   assert.notEqual(broken, before);
   await edit(page, ref, "personal", "workflows", "release-check.md");
-  await page.getByRole("button", { name: "Text", exact: true }).click();
-  await page.getByRole("textbox", { name: /^Markdown (body|source)/ }).fill(broken);
+  await (await documentEditor(page).asText()).fill(broken);
   const verdict = (
     await app.call("/api/documents/check", { bundle: "personal", path: "workflows/release-check.md", content: broken })
   ).body.data;
   assert.equal(verdict.readable, false);
   // Each finding is listed with the line akm gives, and the button puts the cursor there.
   const lined = verdict.findings.find((finding) => finding.line);
-  const checks = page.getByRole("complementary", { name: "Checks" });
+  const checks = page.getByRole("region", { name: /^\d+ problems?$/ });
   await checks
     .getByRole("button", { name: `Line ${lined.line}`, exact: true })
     .first()
     .click();
-  const box = page.getByRole("textbox", { name: /^Markdown (body|source)/ });
+  const box = page.getByRole("textbox", { name: "Markdown, with its properties" });
   await expect(box).toBeFocused();
   assert.equal(await box.evaluate((area) => area.value.slice(0, area.selectionStart).split("\n").length), lined.line);
   await page.getByRole("button", { name: "Save changes" }).click();
@@ -298,7 +485,9 @@ test("a workflow that would not compile stops the save; saved anyway it drops ou
     answered(page, "/api/desktop/file/save"),
     page.getByRole("button", { name: "Save anyway" }).click(),
   ]);
-  await expect(page.getByRole("status").filter({ hasText: "Not indexed" })).toContainText(reason.split("\n")[1]);
+  await expect(page.getByRole("status").filter({ hasText: "search does not find it" })).toContainText(
+    reason.split("\n")[1],
+  );
   assert.equal(await fs.readFile(file, "utf8"), broken);
 });
 
@@ -308,24 +497,22 @@ test("a text akm cannot check is saved, and the page says it could not check", a
   const refused = (
     await app.call("/api/documents/check", { bundle: "claude", path: "commands/review.md", content: "x" })
   ).body.error;
-  await expect(page.getByRole("complementary", { name: "Checks" })).toContainText(
-    `akm could not check this text: ${refused}`,
+  await expect(page.getByRole("complementary", { name: "Properties and checks" })).toContainText(
+    `akm could not check this text. ${refused}`,
   );
-  await page
-    .getByRole("textbox", { name: /^Markdown (body|source)/ })
-    .fill("---\ndescription: Review a change\n---\n# Review\n\nLook closely.\n");
+  await documentEditor(page).type("Look closely.");
   await Promise.all([
     answered(page, "/api/desktop/file/save"),
     page.getByRole("button", { name: "Save changes" }).click(),
   ]);
-  await expect(page.getByRole("status").filter({ hasText: "Changes saved." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Changes saved" })).toBeVisible();
   assert.match(await fs.readFile(path.join(app.root, "claude/commands/review.md"), "utf8"), /Look closely/);
 });
 
 test("an asset with no file in a bundle is read from the text akm returned, from the body start akm gives", async (t) => {
   const { app, page } = await readingSession(t);
   const ref = "registry//knowledge/remote-guide";
-  await page.route("**/api/asset?*", async (route) => {
+  await page.route("**/api/desktop/document?*", async (route) => {
     const real = await (
       await route.fetch({ url: `${app.origin}/api/asset?ref=${encodeURIComponent(app.refs.document)}` })
     ).json();
@@ -334,12 +521,16 @@ test("an asset with no file in a bundle is read from the text akm returned, from
       json: {
         ...real,
         data: {
-          ...real.data,
-          location: null,
-          actions: null,
-          durableRef: ref,
-          bodyStart: content.indexOf("# Remote guide"),
-          asset: { ref, type: "knowledge", name: "remote-guide", content },
+          asset: {
+            ...real.data,
+            location: null,
+            actions: null,
+            durableRef: ref,
+            bodyStart: content.indexOf("# Remote guide"),
+            asset: { ref, type: "knowledge", name: "remote-guide", content },
+          },
+          file: null,
+          properties: null,
         },
       },
     });

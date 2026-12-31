@@ -6,15 +6,17 @@
 
 import { z } from "zod";
 import { setConfigValue } from "../commands/config";
-import { assembleInfo } from "../commands/sources/info";
+import { readIndexStats, readSemanticSearch } from "../commands/sources/info";
 import { akmListSources } from "../commands/sources/installed-stashes";
 import { syncOne } from "../commands/sources/sync";
 import { loadConfig, mutateConfig } from "../core/config/config";
 import { UsageError } from "../core/errors";
+import { isGitBackedStash } from "../core/git-path-safety";
 import { getDbPath } from "../core/paths";
 import { inspectWriteTarget } from "../core/write-source";
 import type { IndexResponse } from "../indexer/indexer";
 import { deriveSemanticProviderFingerprint } from "../indexer/materialize-embeddings";
+import { resolveSourceEntries } from "../indexer/search/search-source";
 import { effectiveEmbedding } from "../llm/embedders/connection";
 import { parseRegistryRef } from "../registry/resolve";
 import { STARTER_SOURCE } from "../setup/registry-stash-loader";
@@ -24,7 +26,7 @@ import { getEmbeddableEntryCount } from "../storage/repositories/index-entries-r
 import { getEmbeddingCount } from "../storage/repositories/index-vec-repository";
 import { InvalidCommandResponse, runCli } from "./cli-child";
 import { interactive } from "./lease";
-import { configSource, preserveUnrelatedConfig, tryStashDir, workingStashDir } from "./readers";
+import { configSources, preserveUnrelatedConfig, tryStashDir, workingStashDir } from "./readers";
 
 /**
  * One name for where a bundle comes from, parsed by the code `bundle add` uses: the same repository or package gives
@@ -39,9 +41,17 @@ function sourceIdentity(source: { kind: string; locator: string }): string | nul
   }
 }
 
-export async function list() {
+/** The folder a bundle's files are in, for a host that opens one of them: `list` also asks git about every bundle. */
+export function folder(input: { bundle: string }): string | null {
+  const source = resolveSourceEntries().find((entry) => entry.bundleId === input.bundle);
+  return source?.unresolved ? null : (source?.path ?? null);
+}
+
+/** `git: false` leaves out what git says of each bundle, which takes several commands a bundle. */
+export async function list({ git = true }: { git?: boolean } = {}) {
   const config = loadConfig();
   const listing = await akmListSources({ stashDir: tryStashDir() ?? "" });
+  const sourceOf = configSources();
   const cards = await Promise.all(
     listing.sources.map(async (source) => ({
       name: source.name,
@@ -58,22 +68,26 @@ export async function list() {
       adapter: source.adapter,
       detected: source.detected,
       root: config.bundles?.[source.name]?.root ?? ".",
-      settingsSource: configSource(["bundles", source.name]),
+      settingsSource: sourceOf(["bundles", source.name]),
       version: source.version ?? null,
       exists: source.status.exists,
       itemCount: source.itemCount,
       byType: source.byType,
-      git: source.path ? await readBundleGitStatus(source.path) : null,
+      inGit: source.path !== undefined && isGitBackedStash(source.path),
+      git: git && source.path ? await readBundleGitStatus(source.path) : null,
     })),
   );
 
   const stashDir = workingStashDir(config);
-  const workingStash = stashDir ? { path: stashDir, git: await readBundleGitStatus(stashDir) } : null;
+  const listed = cards.find((card) => card.path === stashDir);
+  const workingStash = stashDir
+    ? { path: stashDir, git: listed ? listed.git : git ? await readBundleGitStatus(stashDir) : null }
+    : null;
 
   // The default bundle is the working stash when one is configured: list it first.
   cards.sort((a, b) => Number(b.default) - Number(a.default));
 
-  const info = assembleInfo();
+  const indexStats = readIndexStats(getDbPath());
   let embeddingCount: number | null = null;
   let embeddableCount = 0;
   try {
@@ -90,7 +104,6 @@ export async function list() {
   } catch {
     // An index without an embeddings table (older layout) has none.
   }
-  const { entryCount } = info.indexStats;
   return {
     defaultBundle: config.defaultBundle ?? null,
     defaultWriteTarget: config.defaultWriteTarget ?? null,
@@ -100,16 +113,16 @@ export async function list() {
     bundles: cards,
     workingStash,
     index: {
-      entryCount,
-      byType: info.indexStats.byType,
-      lastBuiltAt: info.indexStats.lastBuiltAt,
-      hasEmbeddings: info.indexStats.hasEmbeddings,
+      entryCount: indexStats.entryCount,
+      byType: indexStats.byType,
+      lastBuiltAt: indexStats.lastBuiltAt,
+      hasEmbeddings: indexStats.hasEmbeddings,
       embeddingCount,
       embeddingCoverage:
         embeddingCount !== null && embeddableCount > 0 ? Math.min(1, embeddingCount / embeddableCount) : null,
-      semanticSearch: info.semanticSearch,
-      ...(info.indexStats.unavailable ? { unavailable: info.indexStats.unavailable } : {}),
-      ...(info.indexStats.unreadable ? { unreadable: info.indexStats.unreadable } : {}),
+      semanticSearch: readSemanticSearch(config, getDbPath()),
+      ...(indexStats.unavailable ? { unavailable: indexStats.unavailable } : {}),
+      ...(indexStats.unreadable ? { unreadable: indexStats.unreadable } : {}),
     },
   };
 }

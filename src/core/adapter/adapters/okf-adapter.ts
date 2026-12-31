@@ -31,7 +31,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseFrontmatter } from "../../asset/frontmatter";
-import { markdownLinkTargets } from "../../asset/markdown-link-targets";
+import { readMarkdown } from "../../asset/markdown-document";
 import { isScratchPath } from "../../asset/scratch";
 import { isRecord } from "../../common";
 import type { LintFindings, LintRun } from "../../lint/types";
@@ -156,8 +156,8 @@ export function resolveOkfLinks(body: string, fileRelPath: string): string[] {
   const dir = path.posix.dirname(toPosix(fileRelPath));
   const out: string[] = [];
   const seen = new Set<string>();
-  for (const link of markdownLinkTargets(body, true)) {
-    let target = link.trim();
+  for (const { href } of readMarkdown(body).links) {
+    let target = href.trim();
     // Drop an optional markdown link title: `[x](/a.md "Title")`.
     const wsIdx = target.search(/\s/);
     if (wsIdx >= 0) target = target.slice(0, wsIdx);

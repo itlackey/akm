@@ -43,15 +43,6 @@ export function mount(element, safe) {
   element.innerHTML = safe.text;
 }
 
-/** The Monday (00:00 UTC) of the week holding `iso`, as YYYY-MM-DD. */
-export function weekStart(iso) {
-  const d = new Date(iso);
-  const day = (d.getUTCDay() + 6) % 7;
-  d.setUTCHours(0, 0, 0, 0);
-  d.setUTCDate(d.getUTCDate() - day);
-  return d.toISOString().slice(0, 10);
-}
-
 export function assetHref(ref, returnTo = "") {
   return `/library/asset?ref=${encodeURIComponent(ref)}${returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : ""}`;
 }

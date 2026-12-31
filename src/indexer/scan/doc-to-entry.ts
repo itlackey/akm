@@ -26,8 +26,8 @@
  *     recovered here as `basename(doc.path)`. `applyPostContributorFields`
  *     sets it to `basename(file)`, and `doc.path` IS that file, so the value is
  *     identical.
- *   - `fileSize` — never set by `recognize`; it is attached at PERSIST time (`withFileSize`). It is therefore
- *     intentionally absent here and added by the persist layer.
+ *   - `fileSize` and `fileModified` — never set by `recognize`; they are attached at PERSIST time (`withFileStat`), so
+ *     they are intentionally absent here and added by the persist layer.
  *
  * Pure, type-only imports (no cycle participation).
  */
@@ -36,7 +36,6 @@ import path from "node:path";
 import type { IndexDocument } from "../../core/adapter/types";
 import {
   getMarkdownFragmentContent,
-  hasMarkdownFragmentContent,
   MARKDOWN_CONTENT_MAX_CHARS,
   setMarkdownFragmentContent,
   truncateUnicodeSafe,
@@ -78,7 +77,9 @@ export function indexDocumentToStashEntry(doc: IndexDocument): IndexDocument {
     }
   }
   if (doc.contentTruncated !== undefined) entry.contentTruncated = doc.contentTruncated;
-  if (hasMarkdownFragmentContent(doc)) setMarkdownFragmentContent(entry, getMarkdownFragmentContent(doc));
+  // A recognized file says what its fragments are, also that it has none: the row may hold those of what it was before
+  // (a note moved into `secrets/`).
+  setMarkdownFragmentContent(entry, getMarkdownFragmentContent(doc));
   if (doc.ownsPresentation !== undefined) entry.ownsPresentation = doc.ownsPresentation;
   if (doc.locator !== undefined) entry.locator = doc.locator;
   if (doc.updated !== undefined) entry.updated = doc.updated;

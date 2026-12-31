@@ -6,22 +6,26 @@
 
 import { metricsWindow, readUsageRows } from "../commands/metrics/metrics";
 import { listStateProposals } from "../commands/proposal/read-records";
+import { lookupAsset } from "../core/assets/read";
 import { stateBundleId } from "../core/bundle-at-dir";
 import { resolveStashDir } from "../core/common";
 import { UsageError } from "../core/errors";
+import { isOwnChange } from "../proposals/proposal-types";
 import { classifyOutcome, decidedAt, weekOf, weekRange } from "./derive";
 import { stateDbUnavailable, withReadonlyStateDb } from "./readers";
 
 const DAY = 86_400_000;
 
 export function assetImprove(input: { ref: string }) {
-  const ref = input.ref?.trim();
-  if (!ref) throw new UsageError("Give the asset's ref: <bundle>//<type>/<name>.", "MISSING_REQUIRED_ARGUMENT");
+  const given = input.ref?.trim();
+  if (!given) throw new UsageError("Give the asset's ref: <bundle>//<type>/<name>.", "MISSING_REQUIRED_ARGUMENT");
+  // Changes and use are kept by the full ref, which a short one stands for.
+  const ref = lookupAsset(given, undefined, { asIndexed: true })?.ref ?? given;
   const window = metricsWindow("90d");
   const state = withReadonlyStateDb(
     (db) => ({
       proposals: listStateProposals(db, { bundleId: stateBundleId(resolveStashDir()), ref, withContent: false }),
-      mine: readUsageRows(db, window).filter((row) => row.ref === ref),
+      mine: readUsageRows(db, window, { refs: [ref] }),
     }),
     null,
   );
@@ -47,6 +51,7 @@ export function assetImprove(input: { ref: string }) {
       .map((p) => ({
         id: p.id,
         source: p.source,
+        ownChange: isOwnChange(p),
         status: p.status,
         outcome: classifyOutcome(p),
         createdAt: p.createdAt,

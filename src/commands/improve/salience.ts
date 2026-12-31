@@ -13,8 +13,7 @@
  */
 
 import type { Database as IndexDatabase } from "../../storage/database";
-import { getAllEntries } from "../../storage/repositories/index-entries-repository";
-import { getUtilityScoresByIds } from "../../storage/repositories/index-utility-repository";
+import { getUtilityByItemRef } from "../../storage/repositories/index-utility-repository";
 import type { AssetSalienceRow } from "../../storage/repositories/salience-repository";
 import type { ImproveEligibleRef } from "./improve-types";
 import { WARM_START_CAP } from "./outcome-loop";
@@ -133,29 +132,20 @@ export function isContentEncodingRow(row: AssetSalienceRow): boolean {
 export const SALIENCE_NO_OP_DAMPEN_THRESHOLD = 3;
 export const SALIENCE_NO_OP_DAMPEN_FACTOR = 0.5;
 
-/** `ref → last retrieval (ms)` from the index's utility scores; absent means never retrieved. */
-export function getLastUseMsByRef(
+/** What the index knows of the use of refs, by ref. */
+export type UseByRef = Map<string, { utility: number; lastUseMs: number }>;
+
+/** The utility score and last retrieval (ms, 0 when never retrieved) of each candidate the index has a score for, by ref. */
+export function getUseByRef(
   indexDb: IndexDatabase,
   candidates: readonly Pick<ImproveEligibleRef, "ref" | "itemRef">[],
-): Map<string, number> {
-  const result = new Map<string, number>();
-  if (candidates.length === 0) return result;
-  const refByItemRef = new Map(
-    candidates.flatMap((candidate) => (candidate.itemRef ? [[candidate.itemRef, candidate.ref] as const] : [])),
+): UseByRef {
+  const refByItemRef = new Map(candidates.flatMap(({ ref, itemRef }) => (itemRef ? [[itemRef, ref] as const] : [])));
+  const scores = getUtilityByItemRef(indexDb, [...refByItemRef.keys()]);
+  return new Map(
+    [...scores].map(([itemRef, { utility, lastUsedAt }]) => [
+      refByItemRef.get(itemRef) as string,
+      { utility, lastUseMs: (lastUsedAt && Date.parse(lastUsedAt)) || 0 },
+    ]),
   );
-  const idToRef = new Map<number, string>();
-  for (const indexed of getAllEntries(indexDb)) {
-    const ref = refByItemRef.get(indexed.itemRef);
-    if (ref) idToRef.set(indexed.id, ref);
-  }
-  if (idToRef.size === 0) return result;
-  const scores = getUtilityScoresByIds(indexDb, [...idToRef.keys()]);
-  for (const [id, row] of scores) {
-    const ref = idToRef.get(id);
-    const lastUsedAt = row.lastUsedAt;
-    if (!ref || !lastUsedAt) continue;
-    const ms = typeof lastUsedAt === "number" ? lastUsedAt : Date.parse(lastUsedAt);
-    if (ms > 0) result.set(ref, ms);
-  }
-  return result;
 }

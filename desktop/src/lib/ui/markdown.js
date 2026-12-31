@@ -38,6 +38,8 @@ function link(text, url, context) {
     if (!context.ref) return html`${text}`;
     return html`<a href="${place(context, `${assetHref(context.ref)}&section=${encodeURIComponent(url.slice(1))}`)}">${text}</a>`;
   }
+  if (context.brokenLinks?.includes(url))
+    return html`<span class="broken-link">${text} <small>(broken link: ${url})</small></span>`;
   if (!SAFE_URL.test(url)) return html`${text}`;
   const external = /^(https?:|mailto:)/i.test(url);
   return external
@@ -121,7 +123,8 @@ const cells = (line) =>
 
 /**
  * Render markdown text to safe HTML. `context` is optional: `ref` and `bundle` anchor `#section` links and
- * bare [[wikilinks]] to the asset, `links` maps raw link targets to indexed refs, and `headings` is the
+ * bare [[wikilinks]] to the asset, `links` maps raw link targets to indexed refs, `brokenLinks` are the targets with
+ * no file, and `headings` is the
  * server's heading list ({line, slug}), matched by `line` against `startLine`, the source line of the
  * text's first line (after frontmatter). `href` maps an app path ("/library/asset?ref=a") to the address of a link.
  */
@@ -184,9 +187,10 @@ export function markdown(source, context = {}) {
       }
       // The page's h1 is the title, so the body's first heading level becomes h2 and no level is skipped.
       topDepth ??= heading[1].length;
-      const level = Math.min(Math.max(heading[1].length - topDepth + 2, 2), 6);
+      const depth = heading[1].length;
+      const level = Math.min(Math.max(depth - topDepth + 2, 2), 6);
       blocks.push(
-        html`<h${level}${slug ? html` id="${headingId(slug)}"` : ""}>${inline(heading[2].replace(/\s+#+\s*$/, ""), context)}</h${level}>`,
+        html`<h${level}${slug ? html` id="${headingId(slug)}"` : ""}${level === depth ? "" : html` data-level="${depth}"`}>${inline(heading[2].replace(/\s+#+\s*$/, ""), context)}</h${level}>`,
       );
       continue;
     }

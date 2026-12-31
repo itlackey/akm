@@ -4,7 +4,7 @@
 
 /** What people searched for and akm found nothing, grouped by query. */
 
-import { metricsWindow, readUsageRows } from "../commands/metrics/metrics";
+import { metricsWindow, readSearchRows } from "../commands/metrics/metrics";
 import type { MetricsUsageRow } from "../commands/metrics/types";
 import { stateDbUnavailable, withReadonlyStateDb } from "./readers";
 
@@ -27,7 +27,7 @@ export const isUserSearch = (row: MetricsUsageRow): boolean =>
 
 const normalize = (query: string): string => query.trim().replace(/\s+/g, " ").toLowerCase();
 
-/** The user's searches that found nothing, grouped by normalised query, repeats first then most recent. */
+/** The user's searches that found nothing, grouped by normalised query, most often first, then the latest. */
 export function missesFromRows(rows: MetricsUsageRow[]): Miss[] {
   const byQuery = new Map<string, { query: string; count: number; days: Set<string>; lastAt: string }>();
   for (const row of rows) {
@@ -46,20 +46,17 @@ export function missesFromRows(rows: MetricsUsageRow[]): Miss[] {
   }
   return [...byQuery.values()]
     .map(({ days, ...rest }) => ({ ...rest, days: days.size, repeated: days.size >= 2 }))
-    .sort(
-      (a, b) =>
-        Number(b.repeated) - Number(a.repeated) || b.lastAt.localeCompare(a.lastAt) || a.query.localeCompare(b.query),
-    );
+    .sort((a, b) => b.count - a.count || b.lastAt.localeCompare(a.lastAt) || a.query.localeCompare(b.query));
 }
 
 export function searchMisses(input: { since?: string } = {}) {
   const window = metricsWindow(input.since || "30d");
-  const rows = withReadonlyStateDb((db) => readUsageRows(db, window), null);
+  const rows = withReadonlyStateDb((db) => readSearchRows(db, window), null);
   if (!rows) return stateDbUnavailable();
   const misses = missesFromRows(rows);
   return {
     available: true as const,
-    searches: rows.filter(isUserSearch).length,
+    searches: rows.length,
     foundNothing: misses.reduce((sum, m) => sum + m.count, 0),
     misses,
   };

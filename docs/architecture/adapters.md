@@ -73,6 +73,7 @@ interface Bundle {
   id: string;        // the config name; the prefix of every ref its assets have
   root?: string;     // directory bundles only: the absolute content root
   location?: string; // location bundles: the keyring's or vault's name
+  reached?: (file: string) => boolean; // files the facade already knows a full listing reaches: git is not asked again
 }
 
 /** One asset as its adapter holds it. */
@@ -92,7 +93,7 @@ interface BundleListing { assets: BundleAsset[]; complete: boolean; incompleteRe
 
 interface BundleAdapter {
   readonly id: string;
-  readonly version: string;                    // index freshness and fingerprints
+  readonly version: string;                    // recorded with the rows; part of each directory's hash
   readonly addressedBy: "root" | "location";   // how config names its bundles
   readonly writes: readonly string[];          // types it creates, updates, deletes; empty: read-only
   readonly retires: readonly string[];         // subset of writes it retires recoverably; never env or secret
@@ -249,16 +250,20 @@ The template methods:
   `walkMode` and returns one asset per concept: the winner. The `"akm"` walk
   skips dot-directories, `bin/` and `.cache/` and lists git-ignored `env/` and
   `secrets/` files; `"all-directories"` lists every directory except `.git` and
-  `node_modules`.
+  `node_modules`. With a `folder` it walks one folder at the bundle's top.
 - `read` is `holders()` (above). It is existence checks and directory reads
-  only: no content.
-- `recognize` returns `describe`'s metadata, then sets the identity `identify`
+  only: no content. In a git repository it also starts one `git check-ignore`,
+  unless the bundle it is handed has the file as `reached`. So a pass over many
+  refs must not `read` each: it uses `assetFinder` or `listAssets`.
+- `recognize` returns `describe`'s metadata with the links in a Markdown file's
+  text added to `links`, then sets the identity `identify`
   gives (`ref`, `bundle`, `conceptId`, `adapterId`, `path`) last, so `describe`
   cannot change it. `IndexDocument.hash` equals `hashContent(entry.content())` for
   every directory adapter.
 - `validate` turns the edits into file changes over the bundle's snapshot, runs
   `validateFiles`, and adds a `shadowed-spelling` finding for each concept more
-  than one file spells.
+  than one file spells. A concept in `ValidateContext.textChecked` is left out of
+  `validateFiles`: the caller has checked its text.
 - `place` returns where a create would go (the concept id, the storage key,
   whether something is kept there now, and the file to show), and refuses with a
   `UsageError` naming the file when the placed file would be no asset
@@ -395,7 +400,7 @@ once, where the bundle is resolved (`detectBundleAdapter`,
 
 | Module | What it is for |
 | --- | --- |
-| `read.ts` | `qualifyRef`, `lookupAsset`, `findAsset`, `requireAsset`, `readAsset`, `listAssets`, `packageFilesAt`, `currentConceptId`, `assetRevision` |
+| `read.ts` | `qualifyRef`, `lookupAsset`, `findAsset`, `requireAsset`, `readAsset`, `assetFinder`, `listAssets`, `packageFilesAt`, `assetRevision` |
 | `type.ts` | `assetType`, `assetTypes`, `assetTypeFresh`, `typeOfContent`, `recognizeContent`, `presentationOf`, `indexAsset`, `embedPendingWrites` |
 | `write.ts` | `writeAssets`, `addressOf`, `fileOfRef`, `legacyRefOf` |
 | `validate.ts` | `validateBundleAssets`: `akm lint`'s scan of a bundle; `storeFindings`: what the configured keyrings and vaults report (a bundle kept in files has none) |
@@ -423,8 +428,17 @@ bundle first (a ref inside content), then the default bundle, then the
 configured order. `findAsset(ref)` and `requireAsset(ref)` (a `NotFoundError`,
 `ASSET_NOT_FOUND`) take a qualified ref and consider its own bundle only; a
 stored ref with no bundle (an older record) is found in the first bundle that
-holds it. `lookupAsset` is `qualifyRef` and `findAsset` in one read. `listAssets({ bundle?, type? })` returns one asset per concept
-as each bundle's adapter lists it, in bundle order and then by concept id.
+holds it. `lookupAsset` is `qualifyRef` and `findAsset` in one read.
+`assetFinder(held?)` returns a `findAsset` for a pass that looks many refs up
+(`akm improve`'s planning, `akm bundle rename`'s report): it lists each bundle
+once, when a ref first names it, and reads through the adapter only what the
+listing does not hold; its `list(bundle)` gives that same listing. An asset keeps
+the content first asked for, so a finder serves the passes over files nothing
+writes meanwhile. `listAssets({ bundle?, type?, folder? })` returns one asset per concept
+as each bundle's adapter lists it, in bundle order and then by concept id; with
+`folder` it walks only that folder of a bundle. For a reader that
+shows what the index holds, `lookupAsset` with `asIndexed` does not ask git again whether
+it ignores a file the index has a row for; every other check of the walk stays.
 
 Find and list are synchronous and read no content and no index. `listAssets`
 with `type` is the one that asks the index, because a type is index metadata.
@@ -440,8 +454,8 @@ records it, and every read of a type comes from the index (`assetType`,
 where an asset is, never what it is.
 
 - `assetType(asset)` reads the row for `asset.ref`. An asset with no row, or a
-  row an older adapter version described (the row's directory records an
-  `index_variant` that is not the adapter's `<id>@<version>+`), is indexed first:
+  row an older adapter version described (`index_meta` records a `variant:<bundle>`
+  that is not the adapter's `<id>@<version>+`), is indexed first:
   one `recognize`, one upsert, under the index-writer lock without waiting. If
   the lock is held or the index cannot be written, the type is `recognize`'s for
   that call.
@@ -472,7 +486,8 @@ membership, file mode and serialization as the path type.
 write target's bundle under the asset-mutation lease (re-entrant). The writer
 `w` has `read`, `address`, `create`, `update`, `delete`, `mirrorPackage`,
 `retire`, `retired`, `restore`, `forget` and `expireRetired`. `addressOf(source, ref)` says where a
-write to a ref goes without a session.
+write to a ref goes without a session, with the `asset` there now, so a caller
+does not find it a second time.
 
 Every change passes the same gates, in this order, whichever adapter holds the
 bundle:
@@ -501,9 +516,10 @@ returns.
 
 ### Validate
 
-`validateBundleAssets(bundle, { keep?, ctx? })` asks the bundle's adapter to
+`validateBundleAssets(bundle, { assets?, ctx? })` asks the bundle's adapter to
 `validate` every asset it lists, each as an `update`. This is `akm lint`'s scan
-of a bundle as it stands.
+of a bundle as it stands. `assets` are those a caller already read: they are
+checked with that content, so `akm lint` reads each file once.
 
 ### Lint
 
@@ -514,7 +530,11 @@ applies `lint.skip` and `--rule`. An adapter without a `lint` is checked by its
 returns its `validate` alone. The `akm` adapter's `lint` is the sweep of its
 document folders (`adapters/akm-sweep.ts`): each file's base and per-type checks,
 the skill folders, the task files (the `.yaml` near-miss included) and the
-workflow frontend, with what its own `validate` adds. `validate` never writes: a
+workflow frontend, with what its own `validate` adds. The sweep hands `validate`
+the concepts it has checked as `textChecked`, so each text is checked once. After
+a run that fixed something, all are checked again: a fix can change what is wrong
+with another asset. `validate`
+never writes: a
 fix (`--fix`, `--fix-moved-refs`, `--prune-dangling-edges`) is an asset write the
 sweep makes through `writeAssets`, one session per change. `akm lint <file>`
 passes `run.file`, and the adapter reports that file only; a file outside every
@@ -764,8 +784,9 @@ The type of an asset comes from `describe`, through `recognize`:
 - Path-derived types: `env`, `secret`, `script`, `skill` and every folder type.
 
 A type depends on the file's own path and content, so the row's content hash
-and the adapter `version` cover invalidation: bumping `version` re-types the
-adapter's assets at the next `akm index`.
+and `INDEX_CONTENT_VERSION` cover invalidation: raising it re-types every
+directory's assets at the next `akm index`. A directory adapter's `version` is
+not raised (`BundleAdapter.version` says why).
 
 ---
 

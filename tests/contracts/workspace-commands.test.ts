@@ -7,8 +7,12 @@ import { readdirSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { main } from "../../src/cli";
+import { loadSubCommands } from "../../src/cli/command-traits";
 import type { UsageCommand } from "../../src/cli/usage";
 import { deprecatedUse } from "../../src/cli/usage-kinds";
+
+// These tests read the whole command tree, whose commands are imported on demand.
+await loadSubCommands(main);
 
 const root = main as UsageCommand;
 
@@ -38,8 +42,17 @@ test("every command spawned by the workspace is registered and supported", () =>
 
     let node = root;
     const command: string[] = [];
+    const done = () => {
+      expect(deprecatedUse(root, command, []).command, `${where}: "${command.join(" ")}"`).toBe(false);
+      invocations++;
+    };
     for (const element of args.elements) {
       if (command.length && !Object.keys(node.subCommands ?? {}).length) break;
+      // The one group that does something by itself: complete when an option follows its name.
+      if (command.join(" ") === "doctor" && ts.isStringLiteral(element) && element.text.startsWith("-")) {
+        done();
+        return;
+      }
       if (!ts.isStringLiteral(element) || element.text.startsWith("-"))
         throw new Error(`${where}: expected a literal subcommand after "${command.join(" ")}"`);
       command.push(element.text);
@@ -49,8 +62,7 @@ test("every command spawned by the workspace is registered and supported", () =>
     }
     expect(command.length, where).toBeGreaterThan(0);
     expect(Object.keys(node.subCommands ?? {}), `${where}: incomplete command "${command.join(" ")}"`).toHaveLength(0);
-    expect(deprecatedUse(root, command, []).command, `${where}: "${command.join(" ")}"`).toBe(false);
-    invocations++;
+    done();
   }
 
   for (const source of program.getSourceFiles()) {

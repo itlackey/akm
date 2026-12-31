@@ -50,6 +50,76 @@ test("a skill support file is read and saved with plain file operations; the mod
   );
 });
 
+test("one read opens a document: its asset, its file and its properties, as their own routes give them", async (t) => {
+  const app = await launchFixture({
+    configureFixture: async (fixture) => {
+      await fs.mkdir(path.join(fixture.root, "personal/env"), { recursive: true });
+      await fs.writeFile(path.join(fixture.root, "personal/env/prod.env"), "TOKEN=synthetic\n");
+      await fs.writeFile(path.join(fixture.root, "personal/todo.txt"), "one\n");
+      await fs.writeFile(path.join(fixture.root, "personal/knowledge/picture.md"), Buffer.from([0, 1, 2]));
+      await fs.writeFile(
+        path.join(fixture.root, "personal/knowledge/remote.md"),
+        "---\ndescription: x\nsource: https://user:synthetic@example.com/x\n---\nhttps://user:synthetic@example.com/x\n",
+      );
+    },
+  });
+  t.after(() => app.stop());
+  const open = (query) => app.call(`/api/desktop/document?${new URLSearchParams(query)}`);
+  for (const ref of ["personal//knowledge/restore-laptop", "personal//knowledge/remote"]) {
+    const document = value(await open({ ref }));
+    const file = value(await read(app, { ref }));
+    assert.deepEqual(document.asset, value(await app.call(`/api/asset?${new URLSearchParams({ ref })}`)));
+    assert.deepEqual(document.file, file);
+    assert.deepEqual(
+      document.properties,
+      value(
+        await app.call("/api/documents/frontmatter", { bundle: file.bundle, path: file.file, content: file.content }),
+      ),
+    );
+    const folder = value(await app.call("/api/bundles/files?bundle=personal&path=knowledge"));
+    const entry = folder.entries.find((one) => one.path === file.file);
+    assert.deepEqual(
+      value(await open({ bundle: file.bundle, file: file.file })),
+      { ...document, entry },
+      "by its place, as its folder lists it",
+    );
+  }
+  const remote = value(await open({ ref: "personal//knowledge/remote" }));
+  assert.match(remote.file.content, /user:synthetic@/, "the file's text is what it holds");
+  assert.doesNotMatch(JSON.stringify([remote.asset, remote.properties]), /user:synthetic@/);
+
+  const plain = value(await open({ bundle: "personal", file: "todo.txt" }));
+  assert.equal(plain.asset, null);
+  assert.deepEqual(plain.file, value(await read(app, { bundle: "personal", file: "todo.txt" })));
+  assert.equal(plain.properties.markdown, false);
+
+  for (const query of [
+    { ref: "personal//env/prod.env" },
+    { bundle: "personal", file: "env/prod.env" },
+    { bundle: "personal", file: "knowledge/../env/prod.env" },
+  ]) {
+    const secret = value(await open(query));
+    assert.equal(secret.asset.redacted, true);
+    assert.deepEqual([secret.file, secret.properties], [null, null]);
+    assert.doesNotMatch(JSON.stringify(secret), /synthetic/);
+  }
+  // One that akm has not indexed yet is protected all the same.
+  await fs.writeFile(path.join(app.root, "personal/env/new.env"), "TOKEN=synthetic\n");
+  const unindexed = value(await open({ bundle: "personal", file: "env/new.env" }));
+  assert.equal(unindexed.entry.protected, true);
+  assert.equal(unindexed.file, null);
+  assert.doesNotMatch(JSON.stringify(unindexed), /synthetic/);
+  const binary = value(await open({ bundle: "personal", file: "knowledge/picture.md" }));
+  assert.deepEqual([binary.file, binary.properties], [null, null]);
+  assert.equal(binary.fileError.message, "This is not a text file.");
+  for (const file of ["knowledge/missing.md", "../shared/knowledge/shared-backup.md"]) {
+    const refused = value(await open({ bundle: "personal", file }));
+    assert.deepEqual([refused.asset, refused.entry, refused.file], [null, null, null], file);
+    assert.ok(refused.fileError.message, file);
+  }
+  assert.equal((await open({ ref: "personal//knowledge/missing" })).status, 404);
+});
+
 test("a file that is no asset, outside every asset directory, is editable too", async (t) => {
   const app = await launchFixture({
     configureFixture: async (fixture) => {

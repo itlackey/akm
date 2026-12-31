@@ -19,7 +19,8 @@ import {
 } from "akm-cli/workspace";
 import { USAGE_PAGES } from "../page-names.js";
 import { copyEntry, deleteEntry, makeFolder, moveEntry, revealEntry } from "./features/file-operations.js";
-import { readFile, saveFile } from "./features/files.js";
+import { readDocument, readFile, saveFile } from "./features/files.js";
+import { healthChecks } from "./features/health.js";
 import {
   preferencesView,
   readPreferences,
@@ -103,6 +104,25 @@ const body =
   (value: unknown) =>
     operation(fields<Input<T>>(value, keys, where) as never) as ReturnType<T>;
 
+/**
+ * A change to the config, with the config it left. A page that had to read it again could fail to, and then show what
+ * was saved as not saved.
+ */
+const withConfig =
+  <Input, Result extends object>(write: (input: Input) => Result) =>
+  (input: Input) => ({ ...write(input), config: config.get() });
+
+/** Likewise with the bundles it left, as the shell lists them. */
+const saveBundleSettings = async (input: Parameters<typeof bundles.setSettings>[0]) => ({
+  ...bundles.setSettings(input),
+  bundles: await bundles.list({ git: false }),
+});
+
+const renameBundle = async (input: Parameters<typeof bundles.rename>[0]) => ({
+  ...(await bundles.rename(input)),
+  bundles: input.dryRun ? null : await bundles.list({ git: false }),
+});
+
 /** A typed fix travels as two parallel lists; the operation takes pairs. */
 function fix(value: { replace?: unknown; with?: unknown }) {
   const { replace, with: replacement } = value;
@@ -116,6 +136,13 @@ function fix(value: { replace?: unknown; with?: unknown }) {
 
 const sensitiveKeys = ["ref", "bundle", "file", "content", "revision"] as const;
 const sensitiveBody = <T>(value: unknown, where: string) => fields<T>(value, sensitiveKeys, where);
+
+/** Starts a software operation. The checks look at the installed programs, so they are out of date once it ends. */
+function startSoftware(...operation: Parameters<typeof hostTools.start>) {
+  const started = hostTools.start(...operation);
+  void hostTools.pending?.then(() => healthChecks.outdated(true));
+  return started;
+}
 
 export const routes = [
   // Desktop's own.
@@ -144,18 +171,14 @@ export const routes = [
       pluginChannel?: unknown;
     }>(value, ["theme", "updateChannel", "pluginChannel"], "preferences");
     if (theme !== undefined && !validTheme(theme))
-      throw new HttpFailure(400, "INVALID_PREFERENCE", "Choose system, light, or dark appearance.");
+      throw new HttpFailure(400, "INVALID_PREFERENCE", "Choose the system, light or dark appearance.");
     if (updateChannel !== undefined && !validUpdateChannel(updateChannel))
-      throw new HttpFailure(
-        400,
-        "INVALID_PREFERENCE",
-        "Desktop updates follow stable releases, or stable and prereleases.",
-      );
+      throw new HttpFailure(400, "INVALID_PREFERENCE", "Choose the stable or the prerelease channel for AKM Desktop.");
     if (pluginChannel !== undefined && !validPluginChannel(pluginChannel))
       throw new HttpFailure(
         400,
         "INVALID_PREFERENCE",
-        "Plugins install from the stable (latest) or prerelease (next) channel.",
+        "Choose the stable (latest) or the prerelease (next) channel for akm and its plugins.",
       );
     const saved = await savePreferences({
       ...(validTheme(theme) ? { theme } : {}),
@@ -188,7 +211,7 @@ export const routes = [
       (request.harness !== undefined && typeof request.harness !== "string") ||
       (request.consent !== undefined && typeof request.consent !== "boolean")
     )
-      throw new HttpFailure(400, "INVALID_SOFTWARE_ACTION", "Invalid software action or harness.");
+      throw new HttpFailure(400, "INVALID_SOFTWARE_ACTION", "AKM Desktop cannot install or update that.");
     try {
       // A host upgrade past Desktop's engine would leave Desktop unable to read an index the host migrated; HostTools
       // asks akm for the release it would install, right before it upgrades, and applies the same policy as the preview.
@@ -196,7 +219,7 @@ export const routes = [
         ? await desktopApp("menu-install")
         : request.action === "desktop-update-check"
           ? await desktopApp("update-check")
-          : hostTools.start(
+          : startSoftware(
               request.action,
               request.harness as string | undefined,
               // The saved release channel for the host's CLI and plugins; without one, HostTools asks akm.
@@ -210,14 +233,14 @@ export const routes = [
       throw new HttpFailure(
         400,
         "SOFTWARE_ACTION_FAILED",
-        error instanceof Error ? error.message : "Software operation failed.",
+        error instanceof Error ? error.message : "The installation or update did not finish.",
       );
     }
   }),
   post("/api/desktop/pick-folder", async (value) => {
     const { start } = fields<{ start?: unknown }>(value, ["start"], "folder dialog");
     if (start !== undefined && typeof start !== "string")
-      throw new HttpFailure(400, "INVALID_FOLDER_DIALOG", "The folder dialog start must be a path.");
+      throw new HttpFailure(400, "INVALID_FOLDER_DIALOG", "The folder to start in must be a path.");
     try {
       const path = await desktopApp("pick-folder", start === undefined ? {} : { start });
       return { path: typeof path === "string" ? path : null };
@@ -225,10 +248,11 @@ export const routes = [
       throw new HttpFailure(
         400,
         "FOLDER_DIALOG_FAILED",
-        error instanceof Error ? error.message : "The folder dialog failed.",
+        error instanceof Error ? error.message : "The folder dialog did not open.",
       );
     }
   }),
+  get("/api/desktop/document", (query) => readDocument(Object.fromEntries(query)), true),
   get("/api/desktop/file", (query) => readFile(Object.fromEntries(query)), true),
   post("/api/desktop/file/save", (value) => saveFile(value), { limit: "document" }),
   post("/api/desktop/files/move", (value) => moveEntry(value)),
@@ -270,28 +294,42 @@ export const routes = [
   ),
 
   // Reads.
-  get("/api/overview", (query) =>
-    activity.overview({ probe: flag(query, "probe"), metricsSince: text(query, "metricsSince") }),
-  ),
   get("/api/overview/pulse", () => activity.pulse()),
-  get("/api/health", (query) => activity.health({ probe: flag(query, "probe") })),
+  get("/api/health", () => healthChecks.report()),
+  get("/api/health/last", () => healthChecks.last()),
+  // "Check again": the next report is of a new run.
+  post(
+    "/api/health/check",
+    () => {
+      healthChecks.outdated(true);
+      return {};
+    },
+    { background: true },
+  ),
   get("/api/retrieval", (query) => activity.retrievalTrend({ since: text(query, "since") })),
   get("/api/improve/impact", (query) => activity.improveImpact({ since: text(query, "since") })),
   get("/api/tasks/history", (query) =>
-    activity.taskHistory({ taskId: text(query, "taskId"), since: text(query, "since"), limit: count(query, "limit") }),
+    activity.taskHistory({
+      taskId: text(query, "taskId"),
+      since: text(query, "since"),
+      until: text(query, "until"),
+      limit: count(query, "limit"),
+    }),
   ),
   get("/api/tasks/log", (query) =>
     activity.taskRunLog({ taskId: text(query, "taskId"), startedAt: text(query, "startedAt") }),
   ),
   get("/api/meta", () => activity.meta()),
   get("/api/tasks/runs", (query) => activity.taskRuns({ since: text(query, "since") })),
+  get("/api/improve/runs", (query) => activity.improveRuns({ since: text(query, "since") })),
   get("/api/improve/run", (query) => activity.improveRun({ id: text(query, "id") })),
   get("/api/workflows/runs", (query) => activity.workflowRuns({ since: text(query, "since") })),
   get("/api/workflows/run", (query) => activity.workflowRun({ id: text(query, "id") })),
   get("/api/events", (query) => activity.events({ since: text(query, "since"), until: text(query, "until") })),
-  get("/api/graph", () => assets.graph()),
-  get("/api/search", (query) =>
-    assets.search({
+  get("/api/graph", (query) => assets.graph({ links: query.get("links") !== "false" })),
+  get("/api/search", async (query) => {
+    // How long the search took is another number each time: without it, an answer that finds the same is the same.
+    const { timing: _, ...found } = await assets.search({
       q: text(query, "q"),
       type: query.get("type") || undefined,
       bundle: query.get("bundle") || undefined,
@@ -299,8 +337,9 @@ export const routes = [
       project: query.get("project") || undefined,
       scope: Object.fromEntries(["user", "agent", "run", "channel"].map((key) => [key, text(query, `scope_${key}`)])),
       limit: count(query, "limit"),
-    }),
-  ),
+    });
+    return found;
+  }),
   get("/api/rules/choices", (query) => assets.ruleChoices({ project: text(query, "project") })),
   get("/api/projects/overview", (query) => assets.projectOverview({ project: text(query, "project") })),
   get("/api/search/misses", (query) => assets.searchMisses({ since: text(query, "since") })),
@@ -308,12 +347,14 @@ export const routes = [
   get("/api/asset/history", (query) =>
     assets.history({ ...refOf(query), revision: query.get("revision") ?? undefined, limit: count(query, "limit") }),
   ),
+  get("/api/asset/links", (query) => assets.links(refOf(query))),
   get("/api/asset/related", (query) =>
     assets.related({ ...refOf(query), scope: (text(query, "scope") as "all" | "bundle") || "all" }),
   ),
   get("/api/asset/improve", (query) => assets.improvement(refOf(query))),
   get("/api/asset/source", (query) => documents.readSource({ ref: text(query, "ref") })),
-  get("/api/bundles", () => bundles.list()),
+  get("/api/bundles", (query) => bundles.list({ git: query.get("git") !== "false" })),
+  get("/api/bundles/status", (query) => bundles.status({ bundle: text(query, "bundle") })),
   get("/api/assets/moved-links", () => assets.movedLinks()),
   get("/api/bundles/files", (query) =>
     assets.bundleFiles({ bundle: text(query, "bundle"), path: text(query, "path"), hidden: flag(query, "hidden") }),
@@ -331,7 +372,9 @@ export const routes = [
     }),
   ),
   get("/api/proposals/:id", (_query, params) => proposals.get({ id: params.id! })),
-  get("/api/changes", (query) => proposals.recentChanges({ limit: count(query, "limit") })),
+  get("/api/changes", (query) =>
+    proposals.recentChanges({ bundle: text(query, "bundle"), limit: count(query, "limit") }),
+  ),
 
   // Writes.
   post("/api/feedback", (value) => {
@@ -349,19 +392,23 @@ export const routes = [
   }),
   post("/api/bundles/add", body(bundles.add, ["source", "name", "writable"], "bundle add")),
   post("/api/backups/prune", body(backups.prune, ["olderThan", "dryRun", "confirm"], "backups prune")),
+  post("/api/bundles/index", () => bundles.index()),
   post("/api/bundles/remove", body(bundles.remove, ["bundle", "confirm"], "bundle remove")),
   post("/api/bundles/update", body(bundles.update, ["bundle"], "bundle update")),
-  post("/api/bundles/rename", body(bundles.rename, ["bundle", "name", "dryRun"], "bundle rename")),
-  post("/api/bundles/settings", body(bundles.setSettings, ["bundle", "enabled", "writable"], "bundle settings")),
+  post("/api/bundles/rename", body(renameBundle, ["bundle", "name", "dryRun"], "bundle rename")),
+  post("/api/bundles/settings", body(saveBundleSettings, ["bundle", "enabled", "writable"], "bundle settings")),
   post("/api/setup/apply", body(setup.apply, ["dir", "harness", "connection", "learning"], "setup apply")),
-  post("/api/config/set", body(config.change, ["set", "unset"], "config")),
-  post("/api/config/projects", body(config.changeProjects, ["set", "unset"], "projects")),
-  post("/api/config/embedding", body(config.saveEmbedding, ["kind", "model", "endpoint", "key"], "embedding")),
-  post("/api/config/connections/save", body(config.saveConnection, ["name", "entry"], "connection save")),
-  post("/api/config/connections/remove", body(config.removeConnection, ["name"], "connection remove")),
+  post("/api/config/set", body(withConfig(config.change), ["set", "unset"], "config")),
+  post("/api/config/projects", body(withConfig(config.changeProjects), ["set", "unset"], "projects")),
+  post(
+    "/api/config/embedding",
+    body(withConfig(config.saveEmbedding), ["kind", "model", "endpoint", "key"], "embedding"),
+  ),
+  post("/api/config/connections/save", body(withConfig(config.saveConnection), ["name", "entry"], "connection save")),
+  post("/api/config/connections/remove", body(withConfig(config.removeConnection), ["name"], "connection remove")),
   post(
     "/api/documents/create-file",
-    body(documents.createFile, ["bundle", "folder", "type", "name", "content"], "file create"),
+    body(documents.createFile, ["bundle", "folder", "type", "name", "title", "content"], "file create"),
     {
       limit: "document",
     },
@@ -383,6 +430,7 @@ export const routes = [
     },
   ),
   post("/api/bundles/commit", body(bundles.commit, ["bundle", "message", "push"], "bundle commit")),
+  post("/api/bundles/push", body(bundles.push, ["bundle"], "bundle push")),
   post("/api/assets/update-moved-links", body(assets.updateMovedLinks, ["bundle"], "moved links")),
   post("/api/asset/save", body(documents.save, ["ref", "content", "revision"], "document save"), { limit: "document" }),
   post("/api/asset/retire", body(documents.retire, ["ref", "revision"], "document retire")),

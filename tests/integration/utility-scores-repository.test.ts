@@ -12,7 +12,7 @@ import { deriveEntryProvenance } from "../../src/indexer/installations";
 import type { Database } from "../../src/storage/database";
 import { closeDatabase, openIndexDatabase } from "../../src/storage/repositories/index-connection";
 import { upsertEntry } from "../../src/storage/repositories/index-entries-repository";
-import { getUtilityScoresByIds } from "../../src/storage/repositories/index-utility-repository";
+import { getUtilityByItemRef } from "../../src/storage/repositories/index-utility-repository";
 
 function makeTempDb(label: string): { db: Database; dbPath: string } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `akm-utility-${label}-`));
@@ -40,7 +40,7 @@ function seedUtility(db: Database, entryId: number, utility: number): void {
   ).run(entryId, utility, now, now);
 }
 
-describe("getUtilityScoresByIds", () => {
+describe("getUtilityByItemRef", () => {
   let db: Database;
   let dbPath: string;
 
@@ -55,15 +55,15 @@ describe("getUtilityScoresByIds", () => {
     fs.rmSync(path.dirname(dbPath), { recursive: true, force: true });
   });
 
-  test("returns the rows that exist, keyed by entry id", () => {
+  test("returns the rows that exist, keyed by item ref", () => {
     seedUtility(db, 1, 0.4);
-    const scores = getUtilityScoresByIds(db, [1, 2]);
-    expect([...scores.keys()]).toEqual([1]);
-    expect(scores.get(1)?.utility).toBeCloseTo(0.4, 5);
+    const scores = getUtilityByItemRef(db, ["s//skills/foo", "s//skills/bar"]);
+    expect([...scores.keys()]).toEqual(["s//skills/foo"]);
+    expect(scores.get("s//skills/foo")?.utility).toBeCloseTo(0.4, 5);
   });
 
-  test("returns an empty map for no ids", () => {
-    expect(getUtilityScoresByIds(db, []).size).toBe(0);
+  test("returns an empty map for no refs", () => {
+    expect(getUtilityByItemRef(db, []).size).toBe(0);
   });
 });
 
@@ -86,13 +86,13 @@ describe("schema migration safety", () => {
     try {
       expect(seedSkill(existingDb, "foo")).toBe(1);
       seedUtility(existingDb, 1, 0.5);
-      const beforeUtility = getUtilityScoresByIds(existingDb, [1]).get(1)?.utility;
+      const beforeUtility = getUtilityByItemRef(existingDb, ["s//skills/foo"]).get("s//skills/foo")?.utility;
       expect(beforeUtility).toBeGreaterThan(0);
 
       // Re-open the same DB (simulates a binary restart / second ensureSchema call)
       closeDatabase(existingDb);
       const reopenedDb = openIndexDatabase(existingPath);
-      const afterUtility = getUtilityScoresByIds(reopenedDb, [1]).get(1)?.utility;
+      const afterUtility = getUtilityByItemRef(reopenedDb, ["s//skills/foo"]).get("s//skills/foo")?.utility;
       expect(afterUtility).toBeCloseTo(beforeUtility as number, 5);
       closeDatabase(reopenedDb);
     } catch (err) {

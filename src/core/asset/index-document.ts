@@ -115,6 +115,8 @@ export interface IndexDocument {
   cwd?: string;
   /** File size in bytes for output sizing hints */
   fileSize?: number;
+  /** When the file was last changed (ISO), as it was when it was indexed */
+  fileModified?: string;
   /** Structured parameter definitions extracted from the asset content */
   parameters?: AssetParameter[];
   /**
@@ -124,8 +126,8 @@ export interface IndexDocument {
    */
   scope?: StashEntryScope;
   /**
-   * The other scalar frontmatter keys, as string lists. Selection only: read by
-   * `--filter` / `--prefer`, never ranked text, never output.
+   * The other scalar frontmatter keys, as string lists. Read by `--filter` /
+   * `--prefer`, and `title` by `entryTitle`; never ranked text.
    */
   frontmatter?: Record<string, string[]>;
   /**
@@ -282,4 +284,9 @@ export interface OkfProvenance {
 export interface StashFile {
   entries: IndexDocument[];
   warnings?: string[];
+}
+
+/** What the asset calls itself: its frontmatter `title`, else its first top-level heading. */
+export function entryTitle(entry: Pick<IndexDocument, "frontmatter" | "toc">): string | undefined {
+  return entry.frontmatter?.title?.[0] ?? entry.toc?.find((heading) => heading.level === 1)?.text;
 }

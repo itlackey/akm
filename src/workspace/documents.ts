@@ -25,6 +25,7 @@ import { resolveStashDir, toErrorMessage } from "../core/common";
 import { loadConfig } from "../core/config/config";
 import { UsageError } from "../core/errors";
 import { resolveBundleWriteTarget } from "../core/mutation-target";
+import { redactUrlsInText } from "../core/redaction";
 import { warn } from "../core/warn";
 import { requireWriteTargetPath } from "../core/write-source";
 import { readUsableIndex } from "../indexer/index-readiness";
@@ -34,7 +35,6 @@ import { getEntryIdByFilePath, getItemRefById } from "../storage/repositories/in
 import { retireBlocker } from "./file-actions";
 import { interactive } from "./lease";
 import { createFile } from "./new-file";
-import { redactUrlsInText } from "./redact";
 
 export { check } from "./check-text";
 export { applyFrontmatter, frontmatter } from "./frontmatter";
@@ -88,8 +88,9 @@ async function loadSource(ref: string): Promise<{
   const typeDir = stashDirFor(found.type);
   if (!typeDir) throw new UsageError("Only indexed documents can be edited.");
   // The document is the one asset the target's adapter places under that type and name.
-  const asset = findAsset(found.canonical);
   const placed = addressOf(found.target.source, conceptIdFromTypeName(found.type, found.name));
+  const asset =
+    parseBundleRef(found.canonical).conceptId === placed.conceptId ? placed.asset : findAsset(found.canonical);
   // The writers keep a document at the file they place it in: one held in another spelling of it cannot be saved.
   if (asset === undefined || asset.conceptId !== placed.conceptId || placed.heldElsewhere === true)
     throw new UsageError(

@@ -5,50 +5,28 @@
     display: none;
   }
 
-  .num,
-  td.r,
-  th.r {
+  /* A number: even-width digits, and at the end of its column in a table. */
+  .num {
     font-variant-numeric: tabular-nums;
-  }
-
-  .r {
-    text-align: end;
+    &:is(th, td) {
+      text-align: end;
+    }
   }
 
   .muted {
     color: var(--muted);
   }
 
+  /* Metadata: a date, a count, a type. Text someone has to read stays at the interface size. */
   .small {
-    font-size: 0.85em;
-  }
-
-  .big {
-    font-size: var(--text-xl);
-    font-weight: var(--weight-strong);
+    font-size: var(--text-xs);
   }
 
   .wrap {
     overflow-wrap: anywhere;
   }
 
-  .pre-wrap {
-    white-space: pre-wrap;
-  }
-
-  .text-ok {
-    color: var(--ok);
-  }
-
-  .text-warn {
-    color: var(--warn);
-  }
-
-  .text-fail {
-    color: var(--fail);
-  }
-
-  /* ---- visually hidden, still read by screen readers ---- */
+  /* Visually hidden, still read by screen readers. */
   .sr-only {
     position: absolute;
     inline-size: 1px;
@@ -59,5 +37,16 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+
+  /* The words of a control that has an icon too, where a phone has no room for them. */
+  @media (width < 48rem) {
+    .sr-only-phone {
+      position: absolute;
+      inline-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
   }
 }

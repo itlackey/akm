@@ -113,11 +113,11 @@ async function start(t, { args = [], env = {}, web, secret = randomBytes(32).toS
         body: JSON.stringify(body),
       }),
     /** The login form's post. */
-    login: (value = secret) =>
+    login: (value = secret, page = undefined) =>
       app.request("/api/session", {
         method: "POST",
         headers: { Origin: ready.origin, "Content-Type": FORM },
-        body: form({ secret: value }),
+        body: form({ secret: value, ...(page === undefined ? {} : { page }) }),
       }),
   };
   return app;
@@ -176,9 +176,16 @@ test("the login form, the session cookie and logout", async (t) => {
   assert.match(form1.text, /<form method="post" action="api\/session">/);
   assert.equal(form1.headers["x-frame-options"], "DENY");
   assert.equal(form1.headers["referrer-policy"], "same-origin", "a no-referrer form would post with Origin: null");
-  assert.doesNotMatch(form1.text, /<script|https?:\/\//, "a self-contained page: no script, no external asset");
+  assert.doesNotMatch(
+    form1.text,
+    /<script|https?:\/\/|url\(|@import/,
+    "a self-contained page: no script, no external asset",
+  );
+  assert.match(form1.text, /AKM_WEB_SECRET/, "it says where the secret comes from");
+  assert.ok(!form1.text.includes(app.secret), "and never what it is");
   const nested = await app.request("/settings/bundles", { headers: { Accept: "text/html" } });
   assert.match(nested.text, /action="\.\.\/api\/session"/, "the form posts back to the site root from a nested route");
+  assert.doesNotMatch(form1.text, /You were logged out/, "nobody was logged in");
   const api = await app.request("/api/meta", { headers: { Accept: "text/html" } });
   assert.equal(api.status, 401, "an API request never gets HTML");
   assert.equal(api.json().code, "UNAUTHORIZED");
@@ -186,6 +193,8 @@ test("the login form, the session cookie and logout", async (t) => {
   const wrong = await app.login("x".repeat(32));
   assert.equal(wrong.status, 401);
   assert.match(wrong.text, /role="alert"/);
+  assert.match(wrong.text, /aria-describedby="error hint" aria-invalid="true"/, "the field carries the refusal");
+  assert.ok(!wrong.text.includes("x".repeat(32)), "what was typed is not written back into the page");
   assert.equal(wrong.headers["set-cookie"], undefined);
   assert.equal(
     (
@@ -223,6 +232,26 @@ test("the login form, the session cookie and logout", async (t) => {
   const right = await app.login();
   assert.equal(right.status, 303);
   assert.equal(right.headers.location, "../", "redirects are relative");
+
+  // The form comes back to the address it stands at, also after a wrong secret, and never leads to another site.
+  const inPlace = await app.request('/library/search?q="a"&ref=b', { headers: { Accept: "text/html" } });
+  const address = "/library/search?q=%22a%22&ref=b";
+  assert.ok(inPlace.text.includes(`name="page" value="${address.replace("&", "&amp;")}"`), inPlace.text);
+  const goTo = (page, secret = app.secret) =>
+    app.request("/api/session", {
+      method: "POST",
+      headers: { Origin: app.origin, "Content-Type": FORM },
+      body: form({ secret, page }),
+    });
+  assert.ok((await goTo(address, "wrong")).text.includes("q=%22a%22&amp;ref=b"));
+  assert.equal((await goTo(address)).headers.location, `..${address}`);
+  for (const [to, location] of [
+    ["https://evil.example/x", "../"],
+    ["//evil.example", "../"],
+    ["http://[", "../"],
+    ["/a\r\nSet-Cookie: x=1", "../aSet-Cookie:%20x=1"],
+  ])
+    assert.equal((await goTo(to)).headers.location, location);
   const setCookie = right.headers["set-cookie"][0];
   assert.match(setCookie, new RegExp(`^akm_desktop_session_${app.port}=[\\w-]{40,};`));
   assert.match(setCookie, /; HttpOnly; SameSite=Strict$/);
@@ -246,6 +275,48 @@ test("the login form, the session cookie and logout", async (t) => {
   assert.equal(out.status, 200);
   assert.match(out.headers["set-cookie"][0], /Max-Age=0/);
   assert.equal((await app.request("/api/session", { headers: { Cookie: cookie } })).status, 401, "the session is gone");
+  const again = await app.request("/", { headers: { Cookie: cookie, Accept: "text/html" } });
+  assert.match(again.text, /You were logged out\./, "a session that ended is why the form is there");
+});
+
+test("logging in opens the page that was asked for, and only a page of this application", async (t) => {
+  const app = await start(t);
+  const asked = "/activity/runs?result=failed&period=7";
+  const written = asked.replace("&", "&amp;");
+  const html = { headers: { Accept: "text/html" } };
+  const hidden = (response) => /name="page" value="([^"]*)"/.exec(response.text)?.[1];
+  assert.equal(hidden(await app.request(asked, html)), written);
+  assert.equal(hidden(await app.request("/?login=used", html)), "", "a used login link is not a page to return to");
+  assert.equal(hidden(await app.request('/library/search?q="><b>', html))?.includes("<"), false);
+
+  const wrong = await app.login("x".repeat(32), asked);
+  assert.equal(wrong.status, 401);
+  assert.equal(hidden(wrong), written, "a wrong secret does not forget it");
+  const right = await app.login(app.secret, asked);
+  assert.equal(right.status, 303);
+  assert.equal(right.headers.location, `..${asked}`, "relative, so it works behind a path prefix");
+
+  for (const elsewhere of [
+    "https://evil.example/",
+    "//evil.example/x",
+    "/\\evil.example/x",
+    "/\t/evil.example/x",
+    "evil.example",
+    "javascript:alert(1)",
+    "/api/session/logout",
+    "/x/../api/session/logout",
+    `/${"x".repeat(2000)}`,
+  ]) {
+    const answer = await app.login(app.secret, elsewhere);
+    assert.equal(answer.status, 303, elsewhere);
+    assert.equal(answer.headers.location, "../", elsewhere);
+  }
+  // Whatever is sent, the answer is a path on this origin.
+  for (const odd of ["/.//evil.example/x", "/x\r\nSet-Cookie: a=b"]) {
+    const { location, ...headers } = (await app.login(app.secret, odd)).headers;
+    assert.equal(new URL(location, `${app.origin}/api/session`).origin, app.origin, odd);
+    assert.equal(headers["set-cookie"].length, 1, odd);
+  }
 });
 
 test("a restart ends sessions; two instances do not share them", async (t) => {
@@ -853,7 +924,7 @@ test("a frame shows the login form or follows a login link, for an allowed paren
   // The login form inside the frame.
   const typed = await browser.newPage();
   await typed.goto(`http://127.0.0.1:${allowed}/`);
-  await typed.frameLocator("#f").getByLabel("Secret").fill(app.secret);
+  await typed.frameLocator("#f").getByLabel("Access secret").fill(app.secret);
   await typed.frameLocator("#f").getByRole("button", { name: "Log in" }).click();
   await ui(typed).waitFor({ timeout: 30000 });
 
@@ -872,5 +943,9 @@ test("a frame shows the login form or follows a login link, for an allowed paren
   // The signal that the browser blocked it: the frame's document is its error page, not the server's.
   const inner = () => refused.frames().find((frame) => frame !== refused.mainFrame());
   await expect.poll(() => inner()?.url()).toMatch(/^chrome-error:/);
-  assert.equal(await refused.frameLocator("#f").getByLabel("Secret").count(), 0, "no login form in an unlisted parent");
+  assert.equal(
+    await refused.frameLocator("#f").getByLabel("Access secret").count(),
+    0,
+    "no login form in an unlisted parent",
+  );
 });

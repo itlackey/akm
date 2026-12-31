@@ -39,6 +39,7 @@
 
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { stashDirFor } from "../../core/asset/asset-placement";
 import { assembleAsset, serializeFrontmatter } from "../../core/asset/asset-serialize";
 import {
   parseFrontmatter,
@@ -725,11 +726,9 @@ export function isPendingMemory(frontmatter: Record<string, unknown>, filePath?:
  * content, so no index is read or written (a dry run stays read-only) and a file the walk does not reach is none.
  */
 export function listMemories(bundle: ReturnType<typeof bundleAt>): Array<{ memory: Asset; name: string }> {
-  const folder = conceptIdFromTypeName("memory", "");
-  const listed = listAssets({ bundle }).flatMap((memory) =>
-    memory.conceptId.startsWith(folder) && memory.conceptId.length > folder.length
-      ? [{ memory, name: memory.conceptId.slice(folder.length) }]
-      : [],
+  const prefix = conceptIdFromTypeName("memory", "");
+  const listed = listAssets({ bundle, folder: stashDirFor("memory") }).flatMap((memory) =>
+    memory.conceptId.startsWith(prefix) ? [{ memory, name: memory.conceptId.slice(prefix.length) }] : [],
   );
   const types = assetTypesByContent(listed.map(({ memory }) => memory));
   return listed.filter(({ memory }) => types.get(memory) === "memory");

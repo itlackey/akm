@@ -43,7 +43,6 @@ import { installRevisionDir, isDirectory } from "../../sources/providers/provide
 import { syncFromRef } from "../../sources/providers/sync-from-ref";
 import { createWebsiteProvider } from "../../sources/providers/website";
 import { storeSecretResolver } from "../../sources/snapshot-fetchers/secret-seam";
-import { ensureWebsiteMirror } from "../../sources/snapshot-fetchers/website-ingest";
 import type {
   RemoveResponse,
   SourceDescriptor,
@@ -58,7 +57,7 @@ import type {
 } from "../../sources/types";
 import type { Database } from "../../storage/database";
 import { closeDatabase, openReadonlyExistingDatabase } from "../../storage/repositories/index-connection";
-import { getAllEntries } from "../../storage/repositories/index-entries-repository";
+import { countEntriesByBundle } from "../../storage/repositories/index-listing-repository";
 import { removeBundleFromConfig } from "./bundle-config-ops";
 import { resolveBundleTarget } from "./source-manage";
 
@@ -148,12 +147,11 @@ function readBundleCounts(): Map<string, BundleCounts> {
     // Undefined only for a never-built index; an unreadable one throws, and the catch reports it (#791).
     db = openReadonlyExistingDatabase(dbPath);
     if (!db) return counts;
-    for (const row of getAllEntries(db)) {
-      if (!row.bundleId) continue;
-      const count = counts.get(row.bundleId) ?? { itemCount: 0, byType: {} };
-      count.itemCount += 1;
-      count.byType[row.entry.type] = (count.byType[row.entry.type] ?? 0) + 1;
-      counts.set(row.bundleId, count);
+    for (const row of countEntriesByBundle(db)) {
+      const held = counts.get(row.bundleId) ?? { itemCount: 0, byType: {} };
+      held.itemCount += row.count;
+      held.byType[row.type] = row.count;
+      counts.set(row.bundleId, held);
     }
   } catch (error) {
     warn(`[akm bundle list] failed to read bundle counts from ${dbPath}: ${String(error)}`);
@@ -433,7 +431,8 @@ export async function akmUpdate(input?: {
           plainSynced.push({ id: source.name, kind: "git", ref: source.url ?? "", ...state });
           break;
         }
-        case "website":
+        case "website": {
+          const { ensureWebsiteMirror } = await import("../../sources/snapshot-fetchers/website-ingest");
           // The provider builds its snapshot in a staging directory and swaps it in, so a killed refresh keeps the mirror.
           await createWebsiteProvider(source).sync({
             force: true,
@@ -442,6 +441,7 @@ export async function akmUpdate(input?: {
           });
           plainSynced.push({ id: source.name, kind: "website", ref: source.url ?? "" });
           break;
+        }
         case "npm": {
           // A lockless npm bundle has no content until a registry round-trip picks a version, so it is installed as
           // `akm bundle add` installs one and is a managed install from then on.

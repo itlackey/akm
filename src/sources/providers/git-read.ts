@@ -12,14 +12,20 @@
  * a slow repository stalls only its own request, not the server.
  */
 
+import fs from "node:fs";
+import path from "node:path";
+import { protectedTypeOf } from "../../core/assets/files";
 import { execFileChild } from "../../core/children";
-import { isGitBackedStash } from "../../core/git-path-safety";
+import { GIT_STATUS_ARGS, type GitChangedPaths, isGitBackedStash, parseGitStatus } from "../../core/git-path-safety";
 import { gitEnvironment } from "../../core/git-run";
+import type { GitTarget } from "./git-policy";
 import { pathsSyncWouldCommit } from "./git-stash";
 
 const GIT_TIMEOUT_MS = 10_000;
 /** Paths listed per commit; `pathCount` still counts them all. */
 const PATHS_PER_COMMIT = 50;
+/** Files listed by {@link readUncommittedFiles}; `uncommitted` still counts them all. */
+const UNCOMMITTED_LISTED = 500;
 
 /**
  * A failed command keeps why: the first line of git's message, "timed out" or "git not found". `quiet` is a failure
@@ -81,42 +87,91 @@ export interface BundleGitStatus {
 }
 
 export async function readBundleGitStatus(repoDir: string): Promise<BundleGitStatus | null> {
+  return (await readCheckout(repoDir))?.git ?? null;
+}
+
+/** {@link readBundleGitStatus}, with every changed path of the repository, from the same `git status`. */
+export async function readCheckout(
+  repoDir: string,
+): Promise<{ git: BundleGitStatus; changed: GitChangedPaths | undefined } | null> {
   // A bundle inside a larger repository is not reported as git-backed.
   if (!isGitBackedStash(repoDir)) return null;
-  const [branch, last] = await Promise.all([
-    // symbolic-ref also names the branch of a repository with no commits yet; a detached HEAD has none.
-    git(repoDir, ["symbolic-ref", "--short", "-q", "HEAD"]),
+  const [status, last] = await Promise.all([
+    git(repoDir, [...GIT_STATUS_ARGS]),
     git(repoDir, ["log", "-1", "--format=%H%x1f%cI%x1f%s"]),
   ]);
-  // Not `@{u}`: akm fetches the branch HEAD is on into `origin/<branch>` and never sets an upstream.
-  const name = branch.ok ? branch.out.trim() : "";
-  const tracked = name ? await git(repoDir, ["rev-parse", "--verify", "-q", `refs/remotes/origin/${name}`]) : undefined;
-  const upstream = tracked?.ok ? `origin/${name}` : null;
-  const syncing = pathsSyncWouldCommit(repoDir);
-  // `git status` runs again only when listing the changes failed, for git's own message.
-  const status = syncing.ok ? undefined : await git(repoDir, ["status", "--porcelain"]);
-  let error: string | null = status && !status.ok ? status.error : !branch.ok && !branch.quiet ? branch.error : null;
+  const changed = status.ok ? parseGitStatus(status.out) : undefined;
+  // A status that failed (one that timed out, say) may still be of a branch git can name; a detached HEAD has none.
+  const named = changed ? undefined : await git(repoDir, ["symbolic-ref", "--short", "-q", "HEAD"]);
+  const name = changed?.branch ?? (named?.ok ? named.out.trim() : "");
+  let error: string | null = status.ok ? null : status.error;
   if (!last.ok) error ??= await logFailure(repoDir, last);
-  let ahead: number | null = null;
-  let behind: number | null = null;
-  if (upstream) {
-    const counted = await git(repoDir, ["rev-list", "--left-right", "--count", `HEAD...refs/remotes/${upstream}`]);
-    const counts = counted.ok ? counted.out.trim().split(/\s+/) : [];
-    if (counts.length === 2) {
-      ahead = Number(counts[0]);
-      behind = Number(counts[1]);
-    }
-  }
+  // Not `@{u}`: akm fetches the branch HEAD is on into `origin/<branch>` and never sets an upstream.
+  const remote = `refs/remotes/origin/${name}`;
+  const counted = name ? await git(repoDir, ["rev-list", "--left-right", "--count", `HEAD...${remote}`]) : undefined;
+  const counts = counted?.ok ? counted.out.trim().split(/\s+/).map(Number) : [];
+  // Counting fails without that branch, and with it where HEAD has no commit yet.
+  const upstream = counted?.ok || (name && (await git(repoDir, ["rev-parse", "--verify", "-q", remote])).ok);
   const [sha, time, subject] = (last.ok ? last.out : "").trim().split("\x1f");
   return {
-    error,
-    branch: name || null,
-    upstream,
-    ahead,
-    behind,
-    uncommitted: syncing.ok ? syncing.paths.length : null,
-    lastCommit: sha && time ? { sha, time, subject: subject ?? "" } : null,
+    git: {
+      error,
+      branch: name || null,
+      upstream: upstream ? `origin/${name}` : null,
+      ahead: counts[0] ?? null,
+      behind: counts[1] ?? null,
+      uncommitted: changed ? pathsSyncWouldCommit({ repoDir }, changed).paths.length : null,
+      lastCommit: sha && time ? { sha, time, subject: subject ?? "" } : null,
+    },
+    changed,
   };
+}
+
+/** What committing a file now would record: a new one, a change to one, or its removal. A moved file is one of each. */
+export interface UncommittedFile {
+  path: string;
+  change: "added" | "modified" | "deleted";
+  /** An env or secret file. */
+  protected?: true;
+}
+
+/**
+ * The files `akm sync` of this target would commit now, of those {@link readCheckout} found `changed`, with how many
+ * there are (`null`: git could not list them): env and secret files first, then the others, each by path.
+ */
+export function readUncommittedFiles(
+  target: GitTarget,
+  changed: GitChangedPaths | undefined,
+): {
+  uncommitted: number | null;
+  uncommittedFiles: UncommittedFile[];
+} {
+  if (!changed) return { uncommitted: null, uncommittedFiles: [] };
+  const { paths, added } = pathsSyncWouldCommit(target, changed);
+  const inBundle = (file: string) =>
+    path
+      .relative(target.contentRoot ?? target.repoDir, path.join(target.repoDir, file))
+      .split(path.sep)
+      .join("/");
+  const held = new Set(paths.filter((file) => protectedTypeOf(inBundle(file)) !== undefined));
+  const listed = [...[...held].sort(), ...paths.filter((file) => !held.has(file)).sort()].slice(0, UNCOMMITTED_LISTED);
+  return {
+    uncommitted: paths.length,
+    uncommittedFiles: listed.map((file) => ({
+      path: file,
+      change: changeOf(target.repoDir, file, added),
+      ...(held.has(file) ? { protected: true as const } : {}),
+    })),
+  };
+}
+
+function changeOf(repoDir: string, file: string, added: ReadonlySet<string>): UncommittedFile["change"] {
+  try {
+    fs.lstatSync(path.join(repoDir, file));
+  } catch {
+    return "deleted"; // also when a parent folder became a file
+  }
+  return added.has(file) ? "added" : "modified";
 }
 
 export interface StashCommit extends GitCommitSummary {

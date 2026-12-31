@@ -22,8 +22,8 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { type Database, openDatabase } from "./database";
-import { applyStandardPragmas } from "./sqlite-pragmas";
+import { type Database, openDatabase, openDatabaseImage } from "./database";
+import { applyReadonlyPragmas, applyStandardPragmas } from "./sqlite-pragmas";
 
 export interface ManagedDbSpec {
   /** Absolute path to the database file. */
@@ -95,6 +95,31 @@ export function openManagedDatabase(spec: ManagedDbSpec): Database {
       // Preserve the initializer failure, which identifies the real boundary.
     }
     throw error;
+  }
+}
+
+/**
+ * Open an existing database, akm's or another program's, for a read that leaves its directory as it was. Neither way
+ * SQLite reads a WAL database does that on its own: a read-only connection cannot delete the `-wal` and `-shm` it makes,
+ * a writable one writes a `-wal` it finds into the database when it is the last to close, and neither opens one in a
+ * directory akm cannot write to unless the two files are there.
+ */
+export function openForReading(file: string, busyTimeoutMs?: number): Database {
+  const beside = (suffix: string): boolean => fs.existsSync(`${file}${suffix}`);
+  const writable = canWrite(file) && canWrite(path.dirname(file));
+  const readonly = beside("-wal") || (!writable && beside("-journal"));
+  const db = readonly || writable ? openDatabase(file, { readonly, create: false }) : openDatabaseImage(file);
+  db.exec("PRAGMA query_only = ON");
+  applyReadonlyPragmas(db, busyTimeoutMs);
+  return db;
+}
+
+function canWrite(target: string): boolean {
+  try {
+    fs.accessSync(target, fs.constants.W_OK);
+    return true;
+  } catch {
+    return false;
   }
 }
 

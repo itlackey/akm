@@ -25,14 +25,37 @@ export interface MetricsQueryFilter {
   untilIso: string;
   /** `usage_events.source`; omit for every source. */
   source?: string;
+  /** Only the rows of this event type. */
+  eventType?: string;
+  /** Only the rows of these assets (`entry_ref`). */
+  refs?: readonly string[];
+  /** Only the rows that name no asset: the one summary row of a search or curate, without its row per hit. */
+  withoutRef?: boolean;
   /** Return only the newest `newest` rows (still oldest first). */
   newest?: number;
 }
 
 /** Usage rows (search / show / curate / feedback) in the window, oldest first. */
 export function listUsageEventRows(db: Database, filter: MetricsQueryFilter): UsageEventRow[] {
-  const sourceSql = filter.source === undefined ? "" : " AND source = ?";
-  const sourceParams = filter.source === undefined ? [] : [filter.source];
+  // `+column` keeps SQLite off that column's index: a person's own events are most of them, and the asset's index
+  // (or, for one event type of every asset, the type's) finds the fewest rows.
+  const byRef = filter.refs !== undefined || filter.withoutRef === true;
+  const only: string[] = [];
+  const onlyParams: string[] = [];
+  if (filter.source !== undefined) {
+    only.push("+source = ?");
+    onlyParams.push(filter.source);
+  }
+  if (filter.eventType !== undefined) {
+    only.push(`${byRef ? "+" : ""}event_type = ?`);
+    onlyParams.push(filter.eventType);
+  }
+  if (filter.refs !== undefined) {
+    only.push(`entry_ref IN (${filter.refs.map(() => "?").join(", ")})`);
+    onlyParams.push(...filter.refs);
+  }
+  if (filter.withoutRef) only.push("(entry_ref IS NULL OR entry_ref = '')");
+  const onlySql = only.map((clause) => ` AND ${clause}`).join("");
   // `created_at` has whole-second resolution, so a row written during the
   // bound's own second (e.g. `--until` defaulting to now) is still inside the
   // half-open window: round a fractional bound up to the next second.
@@ -43,10 +66,10 @@ export function listUsageEventRows(db: Database, filter: MetricsQueryFilter): Us
     .prepare(
       `SELECT id, event_type, query, entry_id, entry_ref, signal, metadata, source, created_at
        FROM usage_events
-       WHERE datetime(created_at) >= datetime(?) AND datetime(created_at) < datetime(?)${sourceSql}
+       WHERE datetime(created_at) >= datetime(?) AND datetime(created_at) < datetime(?)${onlySql}
        ORDER BY datetime(created_at)${newest ? " DESC" : ""}, id${newest ? " DESC LIMIT ?" : ""}`,
     )
-    .all(filter.sinceIso, untilBound, ...sourceParams, ...(newest ? [filter.newest as number] : [])) as UsageEventRow[];
+    .all(filter.sinceIso, untilBound, ...onlyParams, ...(newest ? [filter.newest as number] : [])) as UsageEventRow[];
   return newest ? rows.reverse() : rows;
 }
 
