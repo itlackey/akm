@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.261215] - 2026-12-31
+
 ### Changed
 
 - `akm upgrade` updates the agent plugins a new way. akm asks each agent what it has (`claude plugin list`, `codex plugin list`, OpenCode's config and cache) and changes it with the agent's own commands; it no longer clones the plugin marketplace, reads the plugins' packaging, or edits Claude's `known_marketplaces.json` or Codex's `config.toml`. `--check` takes the same path and stops before anything changes, so it reports what a run would do. Each entry of `plugins` says the builds `from` and `to` and the `channel` the plugin follows; `message` is set only on `deferred`, `skipped`, `failed` and `unknown`, with the reason. `previousChannel`, `channelMismatch` and `backups` are gone, and `channel` is never `unknown`. An OpenCode plugin that only a project's config names has no entry; for OpenCode 2 it was `skipped` with a note, and for OpenCode 1 its cache was refreshed. A plugin that cannot be switched to a channel no longer stops `--channel` before akm itself is replaced: akm switches, and that plugin has its own outcome.
