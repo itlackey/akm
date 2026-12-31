@@ -61,6 +61,9 @@ export const SESSION_LOG_HARNESSES: readonly SessionLogCapable[] = HARNESS_REGIS
 /** Every akm plugin a harness declares, in registry order. */
 export const HARNESS_PLUGINS: readonly HarnessPlugin[] = HARNESS_REGISTRY.flatMap((h) => h.plugins ?? []);
 
+/** A plugin's harness as a person names it, from the id `akm upgrade` reports. */
+export const pluginLabel = (id: string): string => HARNESS_PLUGINS.find((plugin) => plugin.id === id)?.label ?? id;
+
 /** Harness ids that can run a named native agent, so a harness may name a default `agent`. */
 export const HARNESS_NATIVE_AGENT_IDS: ReadonlySet<string> = new Set(
   HARNESS_REGISTRY.filter((h) => h.nativeAgent).map((h) => h.id),

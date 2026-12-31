@@ -928,7 +928,7 @@ the key is ignored, and enables nothing; `akm migrate apply` drops it.
 
 | Key | Purpose |
 | --- | --- |
-| `upgrade.channel` | The release channel akm follows: `latest` (stable releases) or `next` (prereleases too). `akm upgrade --channel <channel>` writes it, and `akm upgrade` and the `cli-version` health check with no channel asked for read it. Unset, akm follows the channel its installed version came from: `next` for a prerelease, `latest` for a stable release. Read from the config file itself (the one `--config` or `AKM_CONFIG_FILE` selects), so `akm upgrade` still works when the config cannot be loaded; another value is ignored. An akm older than 0.10.261215 that reads the same file names the key once as unknown and ignores it. |
+| `upgrade.channel` | The release channel akm follows: `latest` (stable releases) or `next` (prereleases too). `akm upgrade --channel <channel>` writes it, and `akm upgrade` and the `cli-version` health check with no channel asked for read it. Unset, akm follows the channel its installed version came from: `next` for a prerelease, `latest` for a stable release. Read from the config file itself (the one `--config` or `AKM_CONFIG_FILE` selects), so `akm upgrade` still works when the config cannot be loaded; `akm upgrade --channel` then upgrades, cannot record the channel, says so and exits `1`. Another value is a config error, as for any key, and `akm upgrade` then follows the channel its version came from. AKM Desktop's **Release channel → akm and its plugins** shows and sets this key. An akm older than 0.10.261215 that reads the same file names the key once as unknown and ignores it, and its `akm migrate apply` removes the key. |
 
 ## Bundles and write target
 

@@ -30,12 +30,15 @@ fs.appendFileSync(${JSON.stringify(path.join(fixture.root, "commands.jsonl"))},J
 const installed=${JSON.stringify(path.join(fixture.root, "plugin-installed"))};
 const upgraded=${JSON.stringify(path.join(fixture.root, "akm-upgraded"))};
 const failOnce=${JSON.stringify(path.join(fixture.root, "fail-once"))};
+const slowOnce=${JSON.stringify(path.join(fixture.root, "slow-once"))};
 const OLD='0.10.261104',NEW='0.10.261105';
 const plugin=fs.existsSync(installed)?fs.readFileSync(installed,'utf8'):undefined;
 if(args[0]==='--version')console.log(name==='akm'&&fs.existsSync(upgraded)?NEW:OLD);
 else if(name==='akm'){
   // akm as it answers: a check says what an update would do, an update does it, and the next check finds nothing left.
-  await new Promise((done)=>setTimeout(done,700));
+  const slow=args[0]==='upgrade'&&fs.existsSync(slowOnce);
+  if(slow)fs.rmSync(slowOnce);
+  await new Promise((done)=>setTimeout(done,slow?3000:700));
   const channel=args.includes('--channel')?args[args.indexOf('--channel')+1]:'latest';
   const check=args.includes('--check'),done=fs.existsSync(upgraded);
   // The channel akm and the plugin follow: stable until an update moves them to the one asked for.
@@ -45,7 +48,7 @@ else if(name==='akm'){
   else if(fs.existsSync(failOnce)){
     // An update that stops at the plugin: nothing changes, and akm exits nonzero with its result.
     fs.rmSync(failOnce);
-    console.log(JSON.stringify({currentVersion:OLD,newVersion:OLD,upgraded:false,channel,currentChannel:follows,plugins:entry('failed',follows,OLD)}));
+    console.log(JSON.stringify({currentVersion:OLD,newVersion:OLD,upgraded:false,channel,currentChannel:follows,plugins:entry('failed',follows,OLD).map((item)=>({...item,message:'\`codex plugin marketplace upgrade akm-plugins\` failed: no network'}))}));
     process.exitCode=1;
   }
   else{
@@ -89,12 +92,15 @@ else {process.exitCode=1}
   const channels = page.getByRole("region", { name: "Release channel" });
   const updates = channels.getByLabel("AKM Desktop", { exact: true });
   const pluginChannel = channels.getByLabel("akm and its plugins", { exact: true });
-  // A change is saved and said in a live region, focus stays on the control, and a reload shows the saved value.
+  // The channel of akm and its plugins is akm's own: a choice is recorded in akm's config, the plan for it is asked
+  // for at once, focus stays on the control, and a reload shows the recorded value.
   await pluginChannel.focus();
   await pluginChannel.selectOption("next");
-  await expect(page.getByRole("status").filter({ hasText: "Release channel saved" }).first()).toBeVisible();
-  // The plan for the new choice is asked for at once, and focus stays on the control.
   await expect(page.locator('section[aria-labelledby="host-cli"]')).toHaveAttribute("aria-busy", "false");
+  assert.equal(
+    JSON.parse(await readFile(path.join(server.root, "config", "config.json"), "utf8")).upgrade.channel,
+    "next",
+  );
   const ran = async () =>
     (await readFile(path.join(server.root, "commands.jsonl"), "utf8"))
       .trim()
@@ -104,32 +110,51 @@ else {process.exitCode=1}
       .map((item) => item.args.join(" "));
   assert.ok((await ran()).includes("upgrade --check --channel next --format json"));
   await expect(pluginChannel).toBeFocused();
+  // A choice made while the check of an earlier one runs is not taken: the select goes back to the channel akm follows.
+  const recorded = async () =>
+    JSON.parse(await readFile(path.join(server.root, "config", "config.json"), "utf8")).upgrade.channel;
+  await writeFile(path.join(server.root, "slow-once"), "");
+  await pluginChannel.selectOption("latest");
+  await expect.poll(recorded).toBe("latest");
+  await expect(pluginChannel).toHaveAttribute("aria-disabled", "true");
+  // The select stays focusable and can be changed while busy. From the keyboard: `selectOption` waits until it is free.
+  await pluginChannel.evaluate((select) =>
+    select.addEventListener("change", () => (select.dataset.chosen = select.value), { once: true }),
+  );
+  await pluginChannel.press("ArrowDown");
+  await expect(pluginChannel).toHaveAttribute("data-chosen", "next");
+  await expect(pluginChannel).toHaveValue("latest");
+  await expect(pluginChannel).toHaveAttribute("aria-disabled", "false");
+  assert.equal(await recorded(), "latest");
+  await pluginChannel.selectOption("next");
+  await expect.poll(recorded).toBe("next");
+  await expect(pluginChannel).toHaveAttribute("aria-disabled", "false");
+  // AKM Desktop's own channel is its preference: saved, and said in a live region.
   await updates.focus();
   const savedChannel = page.waitForResponse("**/api/desktop/preferences");
   await updates.selectOption("prerelease");
   assert.equal((await savedChannel).status(), 200);
+  await expect(page.getByRole("status").filter({ hasText: "Release channel saved" }).first()).toBeVisible();
   await expect(updates).toBeFocused();
   await page.reload();
   await expect(updates).toHaveValue("prerelease");
   await expect(pluginChannel).toHaveValue("next");
 
-  // A saved file that cannot be read is said beside the choice, Check is refused with the reason, and choosing again
-  // moves the file aside and recovers.
+  // Saved preferences that cannot be read are said beside AKM Desktop's choice, and choosing it again moves the file
+  // aside and recovers. akm's channel is not in that file: it still shows, and a check still runs.
   await writeFile(path.join(server.root, "xdg-config", "akm-desktop", "preferences.json"), "{ not json");
   await page.reload();
-  const unreadable = page.getByRole("alert").filter({ hasText: "The saved channel could not be read" });
+  const unreadable = page.getByRole("alert").filter({ hasText: "The saved channel of AKM Desktop could not be read" });
   await expect(unreadable).toBeVisible();
-  await page.getByRole("button", { name: "Check for updates" }).click();
-  await expect(
-    page
-      .getByRole("alert")
-      .filter({ hasText: /preferences\.json could not be read/ })
-      .first(),
-  ).toBeVisible();
-  await pluginChannel.selectOption("next");
-  await expect(unreadable).toHaveCount(0);
-  await expect(page.locator('section[aria-labelledby="host-cli"]')).toHaveAttribute("aria-busy", "false");
   await expect(pluginChannel).toHaveValue("next");
+  const checksBefore = (await ran()).length;
+  await page.getByRole("button", { name: "Check for updates" }).click();
+  await expect(page.locator('section[aria-labelledby="host-cli"]')).toHaveAttribute("aria-busy", "false");
+  assert.ok((await ran()).length > checksBefore, "the check ran");
+  assert.equal((await ran()).at(-1), "upgrade --check --channel next --format json");
+  await expect(page.locator('section[aria-labelledby="host-cli"]').getByRole("alert")).toHaveCount(0);
+  await updates.selectOption("prerelease");
+  await expect(unreadable).toHaveCount(0);
 
   // The harness rows are a list; each item starts with the harness and says its state in words.
   const rows = page.getByRole("list", { name: "Agent plugins" }).getByRole("listitem");
@@ -198,7 +223,13 @@ else {process.exitCode=1}
   await writeFile(path.join(server.root, "fail-once"), "");
   await upgrade.focus();
   await page.keyboard.press("Enter");
-  await expect(hostCli.getByRole("alert")).toContainText("The update did not finish: a plugin could not be updated.");
+  // The plugin that failed is named, with akm's reason for it under the sentence.
+  await expect(hostCli.getByRole("alert")).toContainText(
+    "The update did not finish: the Codex plugin could not be updated. The versions shown are the ones installed now.",
+  );
+  await expect(hostCli.locator("pre.original")).toHaveText(
+    "Codex: `codex plugin marketplace upgrade akm-plugins` failed: no network",
+  );
   await expect(hostCli).toHaveAttribute("aria-busy", "false");
   await expect(page.getByText(/could not be verified/)).toHaveCount(0);
   await expect(upgrade).toHaveAttribute("aria-disabled", "false");
@@ -266,7 +297,7 @@ else {process.exitCode=1}
     if (unverifiedTarget) {
       body.data.hostVersion.upgrade = "unknown";
       body.data.host.upgrade.updateAvailable = true;
-      body.data.host.upgrade.channel = body.data.preferences?.pluginChannel ?? "latest";
+      body.data.host.upgrade.channel = body.data.channel;
       delete body.data.host.upgrade.latestVersion;
     }
     if (otherAgents) {

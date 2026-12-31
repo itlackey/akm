@@ -2097,23 +2097,38 @@ The result has a `plugins` array with one entry for each plugin found:
 are the builds before and after (under `--check`, `to` is the build an update
 installs). `channel` is the channel the plugin follows when the run ends:
 `latest`, `next`, or `pinned` for one held to a single build. `targetChannel` is
-the channel `--channel` asked for. A `skipped` plugin whose agent could not be
-asked has neither `from` nor `channel`.
+the channel `--channel` asked for. An entry has only what akm could read: a
+Claude Code or Codex plugin whose program is not on `PATH` has neither `from`
+nor `channel`, a plugin whose marketplace does not come from Git has no
+`channel`, and a plugin that is gone after a failed run has neither `to` nor
+`channel`.
+
+A switch in Claude Code is Claude's own commands: the marketplace is removed and
+added again on the other channel, and the plugin is installed again wherever it
+was (and turned off again where it was off). Removing the marketplace makes
+Claude Code uninstall the plugin and delete what the plugin had saved. If Claude
+refuses the new channel, akm puts the marketplace back as it was. If an
+installation cannot be put back, the entry is `failed` and `message` ends with
+the `claude plugin` commands that do it.
 
 | `outcome` | Meaning |
 | --- | --- |
 | `updated` | The agent now reports a different build, or with `--channel` the same build on the channel asked for. |
 | `current` | Its channel has nothing newer, or it is held to one build. For Claude Code and Codex that is what their updater found; nothing is run for OpenCode or for a plugin held to one build. |
 | `pending` | `--check` only: an update would change the build, or `--channel` would change the channel. |
-| `deferred` | An OpenCode 1 is running, or akm could not tell whether one is, so its cache was left. Quit OpenCode and run the same command again. On Linux a running OpenCode 2 (akm's own runtime included) or an OpenCode in a container does not count; on macOS and Windows any running OpenCode does. |
-| `skipped` | akm leaves it alone, and `message` says what to do: the agent's program (`claude`, `codex`, `opencode`) is not on `PATH`, an OpenCode 2 plugin is under the old `"plugin"` key (move it to `"plugins"`), or a Claude Code or Codex `akm-plugins` marketplace does not come from Git (its owner updates the plugin from its source). |
-| `failed` | The agent could not be read, one of its commands failed, a release akm needed from npm could not be read, the agent still follows the old channel after a switch, or OpenCode still reports the same build after an update. An OpenCode plugin that OpenCode did not fetch is `failed` once: OpenCode fetches it the next time it starts, so the next run has no entry for it until then. |
+| `deferred` | An OpenCode 1 is running, so its cache was left. Quit OpenCode and run the same command again. On Linux a running OpenCode 2 (akm's own runtime included) or an OpenCode in a container does not count; on macOS and Windows any running OpenCode does. |
+| `skipped` | akm leaves it alone, and `message` says what to do: the agent's program (`claude`, `codex`, `opencode`) is not on `PATH`, an OpenCode 2 plugin is under the old `"plugin"` key (move it to `"plugins"`), or, under `--check` or `--channel`, a Claude Code or Codex `akm-plugins` marketplace does not come from Git. Such a marketplace has no release channels and npm does not say what it holds, so only `akm upgrade` with neither flag updates its plugin, by running the agent's updater. |
+| `failed` | The agent could not be read, one of its commands failed, a release akm needed from npm could not be read, akm could not tell whether OpenCode 1 is running, the agent still follows the old channel after a switch, the plugin is no longer installed, or OpenCode still reports the same build after an update. An OpenCode plugin that OpenCode did not fetch is `failed` once: OpenCode fetches it the next time it starts, so the next run has no entry for it until then. |
 | `unknown` | `--check` only: the newest release could not be read. |
 
 `message` is set on `deferred`, `skipped`, `failed` and `unknown`, and says why.
 A `failed` plugin makes `akm upgrade` exit `1` (not `--check`), and does not stop
 the other plugins; no other outcome changes the exit status, with or without
-`--channel`. The text output has a line for each plugin that is not
+`--channel`. `akm upgrade --channel` also exits `1`, after doing everything
+else, when akm's config cannot be loaded and so cannot record the channel: the
+result then has `channelNotRecorded` with the reason, and a later plain
+`akm upgrade` follows what the config file already names, else the channel the
+installed version came from. The text output has a line for each plugin that is not
 `current`, and under `--channel` for one that stays on another channel, so on an
 up-to-date machine it prints nothing for plugins unless one is `skipped`.
 

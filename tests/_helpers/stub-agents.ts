@@ -36,8 +36,10 @@ export interface WorldState {
     stuck?: boolean;
     /** `plugin marketplace add` registers the marketplace without the ref it was asked for. */
     dropsRef?: boolean;
-    /** `plugin list --json` prints something that is not a list: set to "after update" to break once `plugin update` has run. */
-    garbled?: boolean | "after update";
+    /** `plugin update` reports success and leaves no installation. */
+    loses?: boolean;
+    /** `plugin list --json` prints something that is not a list: at once, or from the first `plugin update` or `plugin install` on. */
+    garbled?: boolean | "after update" | "after install";
   };
   codex?: { installed?: string };
   opencode?: {
@@ -50,6 +52,8 @@ export interface WorldState {
   };
   /** Commands that fail: any a command line starts with, or with a closing `$` any it equals. */
   fail?: string[];
+  /** Commands that exit 0 and print something that is not JSON: any a command line starts with. */
+  garble?: string[];
 }
 
 export interface AgentWorld {
@@ -216,7 +220,8 @@ function claude(args: string, world: WorldState, save: () => void): void {
     for (const row of held.stuck ? [] : held.installs)
       if ((!scope || row.scope === scope) && (!row.projectPath || row.projectPath === process.cwd()) && channel)
         row.version = world.releases[channel];
-    if (held.garbled) held.garbled = true;
+    if (held.loses) held.installs = [];
+    if (held.garbled === "after update") held.garbled = true;
     save();
   } else if (args === `plugin marketplace remove ${MARKETPLACE}`) {
     // Claude uninstalls the marketplace's plugins with it, and takes its declaration out of the user's settings.
@@ -269,6 +274,7 @@ function claude(args: string, world: WorldState, save: () => void): void {
       if (!row) refuse(`Plugin "${PLUGIN}" is not installed in ${scope} scope`);
       row.enabled = false;
     }
+    if (held.garbled === "after install") held.garbled = true;
     save();
   } else refuse(`unexpected: claude ${args}`, 2);
 }
@@ -364,6 +370,10 @@ export function runStub(name: string): void {
   const line = `${name} ${args}`;
   if (world.fail?.some((command) => (command.endsWith("$") ? line === command.slice(0, -1) : line.startsWith(command))))
     refuse(`${name} could not do that`);
+  if (world.garble?.some((command) => line.startsWith(command))) {
+    console.log(`Welcome to ${name}`);
+    return;
+  }
   const save = () => fs.writeFileSync(stateFile, JSON.stringify(world));
   if (name === "claude") claude(args, world, save);
   else if (name === "codex") codex(args, world, save);

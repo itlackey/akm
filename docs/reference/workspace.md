@@ -1023,7 +1023,9 @@ when the harness fails, answers something unrecognised, or is an OpenCode of an 
 
 `plugins.followedChannel(version)` is the release channel (`latest` or `next`) akm follows: the one the last
 `akm upgrade --channel` recorded as `upgrade.channel` in the config file, else the one the akm at that version came
-from.
+from. `plugins.followChannel(channel)` records one, as `akm upgrade --channel` does, and throws when the config cannot
+be loaded. `plugins.label(harness)` is the name a person knows a plugin's harness by (`Claude Code`, `OpenCode 2`),
+from the `harness` id of an `akm upgrade` result.
 
 Input, for the other two:
 

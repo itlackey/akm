@@ -4,6 +4,7 @@
 
 /** Codex's akm plugin: every change is one of Codex's own `codex plugin` commands. */
 
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parse as parseToml } from "smol-toml";
@@ -22,7 +23,6 @@ import {
   type PluginState,
   READ_TIMEOUT_MS,
   REFRESH_TIMEOUT_MS,
-  readIfPresent,
   refChannel,
   runCommand,
 } from "../plugin";
@@ -33,8 +33,9 @@ function codexConfigFile(): string {
 
 /** The akm-plugins entry of Codex's config: the only place Codex records the ref a marketplace follows. */
 function registered(): Record<string, unknown> | undefined {
-  const text = readIfPresent(codexConfigFile());
-  const marketplaces = text === undefined ? undefined : parseToml(text).marketplaces;
+  const file = codexConfigFile();
+  // asset-io: install harness plugin settings
+  const marketplaces = fs.existsSync(file) ? parseToml(fs.readFileSync(file, "utf8")).marketplaces : undefined;
   return (marketplaces as Record<string, Record<string, unknown>> | undefined)?.[MARKETPLACE];
 }
 
@@ -63,13 +64,12 @@ function read(): PluginRead {
   const plugin = installed.find((item) => item?.pluginId === PLUGIN_ID);
   if (!plugin) return undefined;
   const ref = typeof marketplace?.ref === "string" ? marketplace.ref : undefined;
-  const has = { version: typeof plugin.version === "string" ? plugin.version : undefined, channel: refChannel(ref) };
   const source = marketplace.source_type === "git" ? marketplace.source : undefined;
-  // What another kind of marketplace holds is not what npm publishes: its owner updates it.
-  if (typeof source !== "string") return { skip: NOT_FROM_GIT, ...has };
   return {
-    ...has,
-    follow: (channel) => follow(source, ref, channel),
+    version: typeof plugin.version === "string" ? plugin.version : undefined,
+    // What another kind of marketplace holds is not on a channel: only Codex's own updater says what is newer there.
+    channel: typeof source === "string" ? refChannel(ref) : undefined,
+    follow: (channel) => (typeof source === "string" ? follow(source, ref, channel) : NOT_FROM_GIT),
     // Also refreshes the installed plugin's cache.
     update: () => failure(["plugin", "marketplace", "upgrade", MARKETPLACE]),
   };
@@ -107,6 +107,7 @@ async function state({ run }: PluginHostAccess): Promise<PluginState> {
 
 export const codexPlugin: HarnessPlugin = {
   id: "codex",
+  label: "Codex",
   pkg: "akm-opencode",
   read,
   state,

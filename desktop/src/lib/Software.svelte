@@ -14,12 +14,12 @@
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Time from "./ui/Time.svelte";
   import Unread from "./ui/Unread.svelte";
-  import { harnessLabel, pluginChannel, pluginLine, pluginPlan } from "./setup-model";
+  import { harnessLabel, pluginLine, pluginPlan } from "./setup-model";
   import {
     actSoftware as act,
     followSoftware,
     runSoftware,
-    savePreference,
+    saveUpdateChannel,
     software,
     type SoftwareSnapshot,
   } from "./state/software.svelte";
@@ -29,10 +29,8 @@
   let { answer }: { answer: Answer<SoftwareSnapshot> } = $props();
   const data = $derived(answer.current),
     submitting = $derived(software.submitting);
-  // The one release channel for the host's CLI and plugins (the same rule as setup).
-  const channel = $derived(
-    pluginChannel(data?.engine, data?.preferences?.pluginChannel, data?.host.upgrade?.currentChannel),
-  );
+  // The one release channel for the host's CLI and plugins: the one akm follows.
+  const channel = $derived(data?.channel ?? "latest");
   const hostBusy = $derived(submitting || Boolean(data && data.host.phase !== "idle"));
   const updateBusy = $derived(submitting || Boolean(data?.desktop.menu?.busy));
   const skew = $derived(data?.hostVersion?.skew);
@@ -86,17 +84,21 @@
   };
   // The Desktop choice that is saved but has not reached the running updater; Try again sends it again.
   let unapplied = $state<{ value: string; reason: string } | null>(null);
-  async function choose(key: "updateChannel" | "pluginChannel", value: string) {
-    if (key === "updateChannel") unapplied = null;
-    const result = await savePreference(key, value);
+  async function chooseDesktopChannel(value: string) {
+    unapplied = null;
+    const result = await saveUpdateChannel(value);
     if (!result) return;
     if (result.applied === false) {
       unapplied = { value, reason: result.applyError ?? "" };
       return;
     }
     showToast({ title: "Release channel saved" });
-    // The choice changes what Update does, so the plan for it is asked for at once.
-    if (key === "pluginChannel") await run("check", {}, "host-cli");
+  }
+  /** Record the channel chosen for akm and its plugins, and ask akm for its plan on it. */
+  async function chooseChannel(select: HTMLSelectElement) {
+    await run("check", { channel: select.value }, "akm-channel");
+    // The select says what akm follows: a choice made while something else runs, or one akm could not save, is not it.
+    select.value = channel;
   }
   /**
    * Run a host action from its button and wait for it. The button stays focusable while busy; if it is gone when the
@@ -282,7 +284,7 @@
                   id="desktop-channel"
                   value={updateChannel}
                   aria-describedby={waitsForStable ? "desktop-channel-hint" : undefined}
-                  onchange={(event) => choose("updateChannel", event.currentTarget.value)}
+                  onchange={(event) => chooseDesktopChannel(event.currentTarget.value)}
                   ><option value="stable">Stable</option><option value="prerelease">Prerelease</option></select
                 >
                 {#if waitsForStable}<p class="field-hint" id="desktop-channel-hint">
@@ -294,7 +296,8 @@
               <select
                 id="akm-channel"
                 value={channel}
-                onchange={(event) => choose("pluginChannel", event.currentTarget.value)}
+                aria-disabled={hostBusy}
+                onchange={(event) => chooseChannel(event.currentTarget)}
                 ><option value="latest">Stable</option><option value="next">Prerelease</option></select
               >
             </div>
@@ -304,11 +307,11 @@
               <button
                 class="btn-secondary"
                 aria-label="Try applying the update channel again"
-                onclick={() => unapplied && choose("updateChannel", unapplied.value)}>Try again</button
+                onclick={() => unapplied && chooseDesktopChannel(unapplied.value)}>Try again</button
               >
             </div>{/if}
           {#if data.preferences?.unreadable}<p class="notice notice-warn" role="alert">
-              The saved channel could not be read. Choose it again to check for updates.
+              The saved channel of AKM Desktop could not be read. Choose it again.
             </p>{/if}
         </section>
       </div>

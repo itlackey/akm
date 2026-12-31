@@ -11,6 +11,6 @@ import { z } from "zod";
  */
 export const UpgradeConfigSchema = z
   .object({
-    channel: z.enum(["latest", "next"]).optional().catch(undefined),
+    channel: z.enum(["latest", "next"]).optional(),
   })
   .passthrough();

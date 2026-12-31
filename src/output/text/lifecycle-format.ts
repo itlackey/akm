@@ -8,6 +8,7 @@
  */
 
 import type { IndexResponse } from "../../indexer/indexer";
+import { pluginLabel } from "../../integrations/harnesses";
 
 export function formatInitPlain(r: Record<string, unknown>): string {
   let out = `Bundle initialized at ${r.bundleDir ?? "unknown"}`;
@@ -279,11 +280,11 @@ export function formatUpdatePlain(r: Record<string, unknown>): string {
   return lines.length > 0 ? lines.join("\n") : `update: nothing to update`;
 }
 
-const HARNESS_LABELS: Record<string, string> = {
-  "claude-code": "Claude Code",
-  codex: "Codex",
-  opencode: "OpenCode",
-  "opencode-v2": "OpenCode 2",
+/** How a plugin akm did not change is said: what happened, before its reason. */
+const PLUGIN_OUTCOME_WORDS: Record<string, string> = {
+  failed: "failed",
+  skipped: "was left as it is",
+  unknown: "could not be checked",
 };
 
 /** The plugin lines worth printing: one for each plugin the run changed, will change, or left as it was for a reason. */
@@ -291,7 +292,7 @@ function formatUpgradePluginLines(r: Record<string, unknown>): string[] {
   const lines: string[] = [];
   const plugins = Array.isArray(r.plugins) ? (r.plugins as Array<Record<string, unknown>>) : [];
   for (const p of plugins) {
-    const name = `${HARNESS_LABELS[String(p.harness)] ?? p.harness} plugin`;
+    const name = `${pluginLabel(String(p.harness))} plugin`;
     // After a run `channel` is the one the plugin follows now; before it, the run's channel is where it would go.
     const channel = (p.outcome === "pending" && p.targetChannel) || p.channel;
     const move = `${p.from ? `v${p.from} → ` : ""}v${p.to}${channel ? ` (${channel})` : ""}`;
@@ -304,16 +305,20 @@ function formatUpgradePluginLines(r: Record<string, unknown>): string[] {
     else if (p.outcome !== "current")
       // A failed switch may have moved the plugin's channel before it stopped: the channel it follows now is said.
       lines.push(
-        `${name} ${p.outcome}${p.message ? `: ${p.message}` : ""}${p.outcome === "failed" && p.targetChannel && p.channel ? ` (it follows ${p.channel})` : ""}`,
+        `${name} ${PLUGIN_OUTCOME_WORDS[String(p.outcome)] ?? p.outcome}${p.message ? `: ${p.message}` : ""}${p.outcome === "failed" && p.targetChannel && p.channel ? ` (it follows ${p.channel})` : ""}`,
       );
     else if (p.targetChannel && p.channel !== p.targetChannel)
-      lines.push(`${name} stays on ${p.channel} at v${p.from}; ${p.targetChannel} has nothing newer`);
+      lines.push(
+        `${name} stays on ${p.channel} at v${p.from}; ${p.targetChannel} has nothing newer. Run this command again when it has, or add --allow-downgrade to move back now`,
+      );
   }
   return lines;
 }
 
 export function formatUpgradePlain(r: Record<string, unknown>): string | null {
   const lines = formatUpgradePluginLines(r);
+  if (r.channelNotRecorded)
+    lines.push(`akm could not save ${r.targetChannel} as the channel it follows: ${r.channelNotRecorded}`);
   const head = formatUpgradeHead(r);
   const all = head === null ? lines : [head, ...lines];
   return all.length > 0 ? all.join("\n") : null;

@@ -9,15 +9,16 @@
  */
 
 import * as childProcess from "node:child_process";
-import fs from "node:fs";
-import { applyEdits, modify } from "jsonc-parser";
-import { existingFileMode, tryParseJson, writeFileAtomic } from "../../core/common";
+import { tryParseJson } from "../../core/common";
+import { childProcessEnv } from "../../core/paths";
 import type { PluginHarness, UpgradeChannel } from "../../sources/types";
 
 /** The akm plugin of one harness. */
 export interface HarnessPlugin {
   /** How `akm upgrade` and `akm health` name the plugin. */
   readonly id: PluginHarness;
+  /** The harness's name for a person. */
+  readonly label: string;
   /**
    * The npm package whose `latest` and `next` tags name this plugin's newest release on each channel. The plugins'
    * release gives every akm plugin one version and publishes it as `akm-opencode`, so the Claude Code and Codex
@@ -50,7 +51,7 @@ type CommandResult = { ok: true; stdout: string } | CommandFailure;
 export function runCommand(command: string, args: string[], timeoutMs: number, opts?: { cwd?: string }): CommandResult {
   const result = childProcess.spawnSync(command, args, {
     encoding: "utf8",
-    env: process.env,
+    env: childProcessEnv(),
     stdio: "pipe",
     timeout: timeoutMs,
     killSignal: "SIGKILL",
@@ -71,24 +72,6 @@ export function runCommand(command: string, args: string[], timeoutMs: number, o
     return { ok: false, missing: false, error: `\`${label}\` failed: ${detail}` };
   }
   return { ok: true, stdout: result.stdout ?? "" };
-}
-
-/** Sets one key of a harness's JSON settings file (`undefined` removes it), keeping its comments and every other setting. */
-export function writeJsonKey(file: string, text: string, keys: (string | number)[], value: unknown): void {
-  const edits = modify(text, keys, value, { formattingOptions: { insertSpaces: true, tabSize: 2 } });
-  // asset-io: install harness plugin settings
-  writeFileAtomic(file, applyEdits(text, edits), existingFileMode(file));
-}
-
-/** A file's text, or `undefined` when there is no such file. */
-export function readIfPresent(file: string): string | undefined {
-  try {
-    // asset-io: install harness plugin settings
-    return fs.readFileSync(file, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw error;
-  }
 }
 
 // ── The akm-plugins marketplace (Claude Code, Codex) ────────────────────────
@@ -141,7 +124,8 @@ export function refChannel(ref: string | undefined): PluginChannel {
 export interface InstalledPlugin {
   /** The installed build; none when the harness has not fetched the plugin yet. */
   version: string | undefined;
-  channel: PluginChannel;
+  /** The channel the plugin follows; none when it comes from a source that has no release channels. */
+  channel: PluginChannel | undefined;
   /** Why the plugin cannot change now, for a harness that must not be running while it does. */
   busy?: () => string | undefined;
   /** Makes the harness follow `channel`. */
@@ -161,8 +145,11 @@ export interface SkippedPlugin {
 export const notOnPath = (bin: string, name: string) =>
   `\`${bin}\` is not on PATH, and only ${name} can update its plugin`;
 
-/** The skip reason of a marketplace that is not a Git one: only a Git marketplace has the `next` branch. */
-export const NOT_FROM_GIT = `the ${MARKETPLACE} marketplace does not come from Git, so it has no release channels; update the plugin from its source`;
+/**
+ * Why a check or a channel switch leaves a plugin whose marketplace is not a Git one: only a Git marketplace has the
+ * `next` branch, and npm does not say what another source holds.
+ */
+export const NOT_FROM_GIT = `the ${MARKETPLACE} marketplace does not come from Git, so it has no release channels; \`akm upgrade\` with no channel updates the plugin from its source`;
 
 /** What reading a harness gives: its plugin, why it could not be read, or nothing when the harness has no akm plugin. */
 export type PluginRead = InstalledPlugin | SkippedPlugin | { error: string } | undefined;

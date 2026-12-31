@@ -13,25 +13,11 @@ import {
   learningRuns,
   learnPlan,
   learnReceipt,
-  pluginChannel,
   pluginLine,
   pluginNeedsUpdate,
   pluginPlan,
   searchCount,
 } from "../src/lib/setup-model.ts";
-
-test("plugins follow Desktop's release stage", () => {
-  assert.equal(pluginChannel("0.10.261105"), "latest");
-  assert.equal(pluginChannel("0.10.261105-beta"), "next");
-  assert.equal(pluginChannel(undefined), "latest");
-  // A saved choice wins over the stage (F14).
-  assert.equal(pluginChannel("0.10.261105", "next"), "next");
-  assert.equal(pluginChannel("0.10.261105-beta", "latest"), "latest");
-  // With no saved choice, the channel akm reports the CLI follows comes before Desktop's own stage.
-  assert.equal(pluginChannel("0.10.261105", undefined, "next"), "next");
-  assert.equal(pluginChannel("0.10.261105-beta", undefined, "latest"), "latest");
-  assert.equal(pluginChannel("0.10.261105", "latest", "next"), "latest");
-});
 
 test("a plugin has an update for the person only when akm's own check says one, now or deferred; its version prefix says nothing", () => {
   assert.equal(pluginNeedsUpdate({ outcome: "pending" }), true);

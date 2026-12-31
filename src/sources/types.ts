@@ -653,6 +653,8 @@ export interface UpgradeResponse {
   channel?: UpgradeChannel;
   currentChannel?: UpgradeChannel;
   targetChannel?: UpgradeChannel;
+  /** Why the channel `--channel` asked for could not be saved as the one akm follows; the run did everything else. */
+  channelNotRecorded?: string;
   /** The per-harness plugin step that follows the CLI step. */
   plugins?: PluginUpgradeEntry[];
 }

@@ -45,9 +45,12 @@ export interface UpgradeSummary {
   channel?: string;
   currentChannel?: string;
   targetChannel?: string;
+  /** Why akm could not save the channel it was asked to follow. */
+  channelNotRecorded?: string;
   /**
    * Each harness plugin akm found: the channel it follows (`latest`, `next`, `pinned`), what it did or, under
-   * `--check`, would do (`outcome`, with the version it moves from and to), and akm's `reason` where it left one out.
+   * `--check`, would do (`outcome`, with the version it moves from and to), and akm's `reason` where it left one out
+   * or could not change it.
    */
   plugins?: Array<{
     harness: string;
@@ -106,7 +109,14 @@ function cliDirectory(platform: string, env: Env, home: string) {
     : { path: path.join(home, ".local/bin"), shown: "~/.local/bin" };
 }
 const versionOf = (text: string | undefined) => text?.match(/\b\d+\.\d+\.\d+(?:-[\w.-]+)?/)?.[0];
-class SoftwareError extends Error {}
+/** A failure said in words for the person; `detail` is akm's own reason, shown under it. */
+class SoftwareError extends Error {
+  readonly detail?: string;
+  constructor(message: string, detail?: string) {
+    super(message);
+    this.detail = detail;
+  }
+}
 
 export async function hostEnvironment(
   env: Env = process.env,
@@ -239,7 +249,7 @@ function errorMessage(error: Loose) {
 
 /** The underlying cause of a failure: its message and the end of the command's stderr, bounded. */
 export function errorDetail(error: unknown): string | undefined {
-  if (error instanceof SoftwareError) return undefined;
+  if (error instanceof SoftwareError) return error.detail;
   const cause = error as { message?: unknown; stderr?: unknown };
   const parts = [cause?.message, typeof cause?.stderr === "string" ? cause.stderr.trim().slice(-500) : undefined]
     .filter((part): part is string => typeof part === "string" && part.length > 0)
@@ -348,13 +358,14 @@ export class HostTools {
     Object.assign(this.state, { cli, bun, harnesses, cliManaged });
   }
   /**
+   * `channel` is a release channel the person just chose: akm records it before the action runs.
    * `checkUpgrade` applies the workspace version policy to the plan immediately before an upgrade.
    */
-  start(action: string, harness?: string, chosen?: string, options: StartOptions = {}) {
+  start(action: string, harness?: string, channel?: "latest" | "next", options: StartOptions = {}) {
     if (
       !["check", "install-cli", "upgrade-cli", "install-plugin"].includes(action) ||
       (action === "install-plugin" && !harnessIds.includes(harness as string)) ||
-      (chosen !== undefined && !["latest", "next"].includes(chosen))
+      (channel !== undefined && !["latest", "next"].includes(channel))
     )
       throw new Error("Invalid software action.");
     if (this.pending) throw new Error("A software operation is already running.");
@@ -362,23 +373,27 @@ export class HostTools {
       throw new Error(
         `The last installation was stopped and may still be running. Check for updates before you try again.`,
       );
+    if (channel)
+      try {
+        plugins.followChannel(channel);
+      } catch (error) {
+        // akm's reason names its config file and what is wrong in it.
+        throw new Error(`The channel was not saved. ${(error as Error).message}`);
+      }
     if (action !== "check" && process.send) process.send({ type: "desktop-host-operation", busy: true });
     this.state.phase = action;
     this.state.error = undefined;
     this.state.errorDetail = undefined;
     this.state.receipt = undefined;
     this.state.consent = undefined;
-    // The channel the page shows is the one akm is asked for: the saved choice, else the one the installed akm
-    // follows. akm moves itself and every plugin onto it, which changes nothing once they are there.
-    const flags = () => {
-      const shown = chosen ?? (this.state.cli?.version ? this.followedChannel() : undefined);
-      return shown ? ["--channel", shown] : [];
-    };
+    // The channel the page shows is the one akm is asked for: the one akm follows. akm moves itself and every plugin
+    // onto it, which changes nothing once they are there.
+    const flags = () => (this.state.cli?.version ? ["--channel", this.followedChannel()] : []);
     this.pending = Promise.resolve()
       .then(async () => {
         const env = await this.environment();
         await this.inventory(env);
-        let notDone: string | undefined;
+        let notDone: SoftwareError | undefined;
         if (action === "install-cli") await this.installCli(env, options);
         if (action === "upgrade-cli") {
           if (!this.state.cli?.runnable || !this.state.cli.path) throw new SoftwareError("Install akm first.");
@@ -388,15 +403,15 @@ export class HostTools {
           // and then the page says it did not finish.
           const upgraded = await this.upgrade(env, asked).catch((error) => {
             if (!(error instanceof SoftwareError)) throw error;
-            notDone = error.message;
+            notDone = error;
           });
           // akm's own word on itself; each plugin's row says its own state.
           if (upgraded?.upgraded && upgraded.newVersion)
             this.state.receipt = `akm is updated to ${upgraded.newVersion}.`;
         }
-        // A plugin is installed on the saved choice, else on the channel the host CLI follows.
+        // A plugin is installed on the channel akm follows.
         if (action === "install-plugin")
-          await this.installPlugin(harness as string, chosen ?? this.followedChannel(), env, options);
+          await this.installPlugin(harness as string, this.followedChannel(), env, options);
         // Installing a plugin has looked again itself, and a check has changed nothing.
         if (action === "install-cli" || action === "upgrade-cli") await this.inventory(env);
         if (this.state.cli?.runnable && this.state.cli.path) {
@@ -417,13 +432,16 @@ export class HostTools {
             if (action === "check") throw error;
             // The plan on the page was made before the change: with no new one, none is shown.
             this.state.upgrade = undefined;
-            this.state.error = notDone ?? "The change was made, but the check after it failed.";
-            if (!notDone) this.state.errorDetail = errorDetail(error);
+            this.state.error = notDone?.message ?? "The change was made, but the check after it failed.";
+            this.state.errorDetail = errorDetail(notDone ?? error);
             return;
           }
         }
         if (action === "check") this.state.unsettled = undefined;
-        if (notDone) this.state.error = notDone;
+        if (notDone) {
+          this.state.error = notDone.message;
+          this.state.errorDetail = notDone.detail;
+        }
       })
       .catch(async (error) => {
         this.state.error = errorMessage(error);
@@ -442,7 +460,7 @@ export class HostTools {
       });
     return this.snapshot();
   }
-  /** The channel with no saved choice: the one the installed CLI follows. */
+  /** The channel the installed akm follows. */
   followedChannel(): "latest" | "next" {
     const version = this.state.cli?.version;
     if (!version) throw new SoftwareError("Install akm and the agent first.");
@@ -466,11 +484,11 @@ export class HostTools {
         /* no structured result: the generic message and Details stand */
       }
       if (!partial) throw error;
-      throw new SoftwareError(upgradeFailure(partial) ?? unfinished(partial, said));
+      throw upgradeFailure(partial) ?? new SoftwareError(unfinished(partial, said));
     }
     const summary = summarizeUpgrade(result);
     const failure = upgradeFailure(summary);
-    if (failure) throw new SoftwareError(failure);
+    if (failure) throw failure;
     return summary;
   }
   /**
@@ -622,17 +640,34 @@ export class HostTools {
 const bounded = (value: unknown) =>
   typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, 400) : undefined;
 
-/** Why an upgrade did not finish, in words, from its summary; undefined when it finished. */
-function upgradeFailure(summary: UpgradeSummary): string | undefined {
-  const parts = [
+/**
+ * Why an upgrade did not finish, from its summary: the steps that failed, in words, with akm's own reason for each
+ * under them; undefined when it finished.
+ */
+function upgradeFailure(summary: UpgradeSummary): SoftwareError | undefined {
+  // akm prints more about these two than its result carries; for a plugin or the channel, its reason is all there is.
+  const inAkm = [
     summary.migration === "blocked" || summary.migration === "failed" ? `the migration ${summary.migration}` : "",
     summary.postUpgradeFailed ? "rebuilding the index failed" : "",
-    // Which plugin, and what to do, is in that plugin's row.
-    summary.plugins?.some((item) => item.outcome === "failed") ? "a plugin could not be updated" : "",
   ].filter(Boolean);
-  return parts.length
-    ? `The update did not finish: ${parts.join(", ")}. The versions shown are the ones installed now. Run akm upgrade${summary.targetChannel ? ` --channel ${summary.targetChannel}` : ""} in a terminal to see more.`
-    : undefined;
+  const failed = (summary.plugins ?? []).filter((item) => item.outcome === "failed");
+  const parts = [
+    ...inAkm,
+    summary.channelNotRecorded ? "akm could not save the release channel" : "",
+    ...failed.map((item) => `the ${plugins.label(item.harness)} plugin could not be updated`),
+  ].filter(Boolean);
+  if (!parts.length) return undefined;
+  const reasons = [
+    summary.channelNotRecorded,
+    ...failed.map((item) => item.reason && `${plugins.label(item.harness)}: ${item.reason}`),
+  ].filter(Boolean);
+  const more = inAkm.length
+    ? ` Run akm upgrade${summary.targetChannel ? ` --channel ${summary.targetChannel}` : ""} in a terminal to see more.`
+    : "";
+  return new SoftwareError(
+    `The update did not finish: ${parts.join(", ")}. The versions shown are the ones installed now.${more}`,
+    reasons.join("\n") || undefined,
+  );
 }
 
 /** A nonzero exit with no failed step: a plugin left as it was (its row says which, and what to do), else akm's own sentence. */
@@ -656,12 +691,14 @@ export function summarizeUpgrade(result: Loose): UpgradeSummary {
       "channel",
       "currentChannel",
       "targetChannel",
+      "channelNotRecorded",
     ]
       .filter((key) => ["string", "boolean"].includes(typeof result?.[key]))
       .map((key) => [key, result[key]]),
   );
-  // Which plugin follows which channel, what the run did or would do with it, and for one akm leaves alone its reason,
-  // which says what the person does. The host's akm may be an older one that wrote its log of the run into every entry.
+  // Which plugin follows which channel, what the run did or would do with it, and akm's reason for one it leaves alone
+  // (which says what the person does) or could not change. The host's akm may be an older one that wrote its log of the
+  // run into every entry.
   if (Array.isArray(result?.plugins)) {
     summary.plugins = result.plugins
       .filter((entry: Loose) => typeof entry?.harness === "string")
@@ -671,7 +708,9 @@ export function summarizeUpgrade(result: Loose): UpgradeSummary {
         ...(typeof entry.outcome === "string" ? { outcome: entry.outcome as string } : {}),
         ...(typeof entry.from === "string" ? { from: entry.from as string } : {}),
         ...(typeof entry.to === "string" ? { to: entry.to as string } : {}),
-        ...(entry.outcome === "skipped" && bounded(entry.message) ? { reason: bounded(entry.message) } : {}),
+        ...(["skipped", "failed"].includes(entry.outcome) && bounded(entry.message)
+          ? { reason: bounded(entry.message) }
+          : {}),
       }));
   }
   if (typeof result?.migration?.status === "string") summary.migration = result.migration.status;

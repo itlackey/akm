@@ -13,6 +13,20 @@ import { planIsFor, planText } from "../src/lib/upgrade-outcome.ts";
 
 const temporary = [];
 after(() => Promise.all(temporary.map((dir) => rm(dir, { recursive: true, force: true }))));
+// The channel akm follows is read from, and recorded in, akm's config: each fixture has its own, never this computer's.
+const akmDirs = {
+  XDG_CONFIG_HOME: ".config",
+  XDG_CACHE_HOME: ".cache",
+  XDG_DATA_HOME: ".data",
+  XDG_STATE_HOME: ".state",
+};
+/** Points akm's own directories (config, and the cache its config backups go to) under `home`. */
+const akmHome = (home) => {
+  for (const [key, dir] of Object.entries(akmDirs)) process.env[key] = path.join(home, dir);
+};
+for (const key of Object.keys(process.env)) if (/^AKM_.*_(DIR|FILE)$/.test(key)) delete process.env[key];
+temporary.push(await mkdtemp(path.join(os.tmpdir(), "akm-host-config-")));
+akmHome(temporary[0]);
 
 test("host environment finds conventional user tools without running profiles or leaking desktop/launcher state", async () => {
   const home = await mkdtemp(path.join(os.tmpdir(), "akm-host-env-"));
@@ -68,6 +82,7 @@ async function hostFixture({
     XDG_CONFIG_HOME: path.join(home, ".config"),
     LOCALAPPDATA: path.join(home, "AppData", "Local"),
   };
+  akmHome(home);
   const manager = new HostTools({
     home,
     env,
@@ -255,13 +270,13 @@ test("each entry of akm's plan reads in words from akm's fields alone: the plan,
       harness: "codex",
       outcome: "skipped",
       reason:
-        "the akm-plugins marketplace does not come from Git, so it has no release channels; update the plugin from its source",
+        "the akm-plugins marketplace does not come from Git, so it has no release channels; `akm upgrade` with no channel updates the plugin from its source",
     }),
-    "akm does not update it: the akm-plugins marketplace does not come from Git, so it has no release channels; update the plugin from its source.",
+    "Left as it is: the akm-plugins marketplace does not come from Git, so it has no release channels; `akm upgrade` with no channel updates the plugin from its source.",
   );
   assert.equal(
     planText({ harness: "codex", outcome: "failed", reason: "`codex plugin marketplace upgrade` failed: boom" }),
-    "akm could not read it. Run akm upgrade --check in a terminal to see why.",
+    "akm could not check it. Run akm upgrade --check in a terminal to see why.",
   );
 });
 
@@ -498,7 +513,12 @@ test("a nonzero upgrade says what did not finish, and the page's plan is a fresh
   f.manager.start("upgrade-cli");
   await f.manager.pending;
   const snapshot = f.manager.snapshot();
-  assert.match(snapshot.error, /the migration blocked, a plugin could not be updated\./);
+  // Each step that failed is named, and akm's own reason for the plugin is the detail under it.
+  assert.equal(
+    snapshot.error,
+    "The update did not finish: the migration blocked, the OpenCode plugin could not be updated. The versions shown are the ones installed now. Run akm upgrade in a terminal to see more.",
+  );
+  assert.equal(snapshot.errorDetail, "OpenCode: line one npm ERR");
   assert.equal(snapshot.cli.version, "0.10.261105", "inventory is refreshed after the partial change");
   // The plan is what akm answers after the update, never the update's own result: Update can be verified and tried again.
   assert.deepEqual(upgradeCalls(f).slice(-2), [
@@ -510,6 +530,77 @@ test("a nonzero upgrade says what did not finish, and the page's plan is a fresh
   assert.equal(snapshot.receipt, undefined);
   const shown = JSON.stringify(snapshot);
   assert.ok(!shown.includes("TOKEN-SENTINEL") && !shown.includes("/home/secret"), "no raw payloads");
+});
+
+test("a plugin akm could not update is named with akm's reason, and no terminal command is offered for it", async () => {
+  const install = "`claude plugin install akm@akm-plugins --scope user`";
+  const reason = `${install} failed: boom. Claude Code removed the plugin for the switch and it is not back as it was; run ${install}`;
+  const f = await hostFixture({
+    upgradeResult: {
+      exit: true,
+      body: {
+        currentVersion: "0.10.261104",
+        newVersion: "0.10.261104",
+        upgraded: false,
+        targetChannel: "next",
+        channelNotRecorded: "Failed to parse config JSON at /home/person/.config/akm/config.json",
+        migration: { status: "current" },
+        plugins: [
+          { harness: "claude-code", outcome: "failed", targetChannel: "next", message: reason },
+          {
+            harness: "opencode-v2",
+            outcome: "failed",
+            message: "`opencode plugin update akm-opencode-v2` failed: boom",
+          },
+          { harness: "codex", outcome: "updated", channel: "next" },
+        ],
+      },
+    },
+  });
+  f.manager.start("upgrade-cli");
+  await f.manager.pending;
+  const snapshot = f.manager.snapshot();
+  assert.equal(
+    snapshot.error,
+    "The update did not finish: akm could not save the release channel, the Claude Code plugin could not be updated, the OpenCode 2 plugin could not be updated. The versions shown are the ones installed now.",
+  );
+  assert.equal(
+    snapshot.errorDetail,
+    [
+      "Failed to parse config JSON at /home/person/.config/akm/config.json",
+      `Claude Code: ${reason}`,
+      "OpenCode 2: `opencode plugin update akm-opencode-v2` failed: boom",
+    ].join("\n"),
+  );
+});
+
+test("the channel of akm and its plugins is akm's own: akm is asked for the one it follows, and a choice is recorded in akm's config", async () => {
+  // With none recorded: the one the installed akm came from.
+  const f = await hostFixture();
+  f.manager.start("check");
+  await f.manager.pending;
+  assert.equal(upgradeCalls(f).at(-1), "upgrade --check --channel latest --format json");
+  const prerelease = await hostFixture({ cliVersion: "0.10.261105-beta.1" });
+  prerelease.manager.start("check");
+  await prerelease.manager.pending;
+  assert.equal(upgradeCalls(prerelease).at(-1), "upgrade --check --channel next --format json");
+  // A choice is recorded before the check, so the check and every later action ask akm for it.
+  const chosen = await hostFixture();
+  const config = path.join(chosen.home, ".config", "akm", "config.json");
+  chosen.manager.start("check", undefined, "next");
+  await chosen.manager.pending;
+  assert.equal(JSON.parse(await readFile(config, "utf8")).upgrade.channel, "next");
+  assert.equal(upgradeCalls(chosen).at(-1), "upgrade --check --channel next --format json");
+  chosen.manager.start("upgrade-cli");
+  await chosen.manager.pending;
+  assert.ok(upgradeCalls(chosen).includes("upgrade --channel next --format json"));
+  // A config akm cannot load cannot take the choice: nothing is started, and the reason names the file.
+  await writeFile(config, "{ not json");
+  assert.throws(
+    () => chosen.manager.start("check", undefined, "latest"),
+    /^Error: The channel was not saved\. Failed to parse config JSON at .*config\.json/,
+  );
+  assert.equal(chosen.manager.pending, undefined);
 });
 
 test("a nonzero upgrade with no failed step says a plugin was not updated, and leaves the reason to its row", async () => {

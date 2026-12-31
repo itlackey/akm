@@ -34,20 +34,6 @@ export interface HostSnapshot {
 export const harnessLabel = (harness: { id: string; major?: number }) =>
   harness.id === "opencode" && harness.major === 2 ? "OpenCode 2" : agentLabel(harness.id);
 
-/**
- * The one release channel for the host's CLI and plugins: the saved choice, else the channel akm reports the installed
- * CLI follows, else (no host CLI yet, so setup installs the release that matches this app) Desktop's own release stage.
- * Desktop never derives a channel from a host version.
- */
-export const pluginChannel = (
-  engine: string | undefined,
-  saved?: "latest" | "next",
-  reported?: string,
-): "latest" | "next" =>
-  saved ??
-  (reported === "latest" || reported === "next" ? reported : undefined) ??
-  (engine && /^\d+\.\d+\.\d+-/.test(engine) ? "next" : "latest");
-
 /** What the harness says about the akm plugin, in words. */
 export function pluginLine(harness: HostHarness): string {
   if (!harness.installed) return "Not installed";

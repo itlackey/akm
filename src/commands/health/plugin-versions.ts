@@ -8,6 +8,7 @@
  * what is newest, or whether an upgrade would change it.
  */
 
+import { pluginLabel } from "../../integrations/harnesses";
 import { type PluginRun, pluginRelease, upgradePlugins } from "../sources/plugin-upgrade";
 import type { HealthCheckResult } from "./types-checks";
 import { CLI_VERSION_CHECK_TIMEOUT_MS } from "./version-drift";
@@ -22,22 +23,23 @@ export async function collectPluginVersionAdvisories(
   const notProbed = () => Promise.reject(new Error("not probed"));
   // What `akm upgrade --check` reports: health and the upgrade read one answer.
   const plugins = await upgradePlugins({ dryRun: true, release: probe ? release : notProbed });
-  return plugins.flatMap((plugin): HealthCheckResult[] => {
-    const { harness, from, to, channel, outcome, message } = plugin;
+  return plugins.flatMap((entry): HealthCheckResult[] => {
+    const { harness, from, to, channel, outcome, message } = entry;
     const base = {
       name: harness === "claude-code" ? "plugin-version" : `${harness}-plugin-version`,
       kind: "deterministic",
       confidence: "high",
     } as const;
     const evidence = { harness, installedVersion: from ?? null, channel };
-    const installed = `The ${harness} plugin is ${from}`;
-    // A plugin akm leaves alone has nothing for `akm upgrade` to do; its reason says what the person does.
+    const plugin = `The ${pluginLabel(harness)} plugin`;
+    const installed = `${plugin} is ${from}`;
+    // A plugin a check leaves alone: its reason says why, and what the person does.
     if (outcome === "skipped") {
-      const text = `akm does not update the ${harness} plugin: ${message}`;
+      const text = `${plugin} was not checked: ${message}`;
       return [{ ...base, status: "unknown", reason: "blocked", message: text, evidence }];
     }
     if (outcome === "failed") {
-      const text = `The ${harness} plugin could not be read: ${message}`;
+      const text = `${plugin} could not be checked: ${message}`;
       return [{ ...base, status: "unknown", reason: "blocked", message: text, evidence }];
     }
     if (outcome === "unknown") {

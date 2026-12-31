@@ -11,21 +11,19 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { IS_WINDOWS, parseJsonc, toErrorMessage } from "../../../core/common";
+import { applyEdits, modify } from "jsonc-parser";
+import { existingFileMode, IS_WINDOWS, parseJsonc, toErrorMessage, writeFileAtomic } from "../../../core/common";
 import { moveToTrash } from "../../../core/trash";
 import { sleepSync } from "../../../runtime";
 import type { UpgradeChannel } from "../../../sources/types";
 import {
   type HarnessPlugin,
-  notOnPath,
   type PluginHostAccess,
   type PluginInstallPlan,
   type PluginRead,
   type PluginState,
   READ_TIMEOUT_MS,
-  readIfPresent,
   runCommand,
-  writeJsonKey,
 } from "../plugin";
 import { OPENCODE_V1, OPENCODE_V2, type OpenCodeFlavor, readPackageVersion } from "./plugin-layout";
 import { opencodeCacheDir, opencodeConfigDir } from "./roots";
@@ -136,11 +134,14 @@ function runsOpencode2(pid: string): boolean {
     const exe = fs.readlinkSync(`/proc/${pid}/exe`);
     // asset-io: host process table
     const argv = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
-    // A Node-wrapped OpenCode is a script of that name, run by its full path.
+    // A Node-wrapped OpenCode is a script of that name, run by its full path as the interpreter's first argument.
+    const script = argv[1] ?? "";
     const program =
       path.basename(exe) === "opencode"
         ? exe
-        : argv.find((arg) => path.isAbsolute(arg) && path.basename(arg) === "opencode");
+        : path.isAbsolute(script) && path.basename(script) === "opencode"
+          ? script
+          : undefined;
     return program !== undefined && isOpencode2(program);
   } catch {
     return false;
@@ -182,32 +183,47 @@ function openCode1Running(): boolean | undefined {
 
 const PREFETCH_TIMEOUT_MS = 180_000;
 
-/** Why OpenCode 1's plugin cannot change now: its cache would be replaced under a running OpenCode 1. */
+/**
+ * Why OpenCode 1's plugin cannot change now: its cache would be replaced under a running OpenCode 1. When akm cannot
+ * tell whether one is running, quitting OpenCode would not change that, so it is a failure and not a wait.
+ */
 function busy(): string | undefined {
   const running = openCode1Running();
-  if (running === false) return undefined;
-  return running ? "OpenCode is running" : "akm could not tell whether OpenCode is running";
+  if (running === undefined)
+    throw new Error("akm could not tell whether OpenCode is running, so it left the plugin's cache as it is");
+  return running ? "OpenCode is running" : undefined;
+}
+
+/** Sets one key of OpenCode's config file, keeping its comments and every other setting. */
+function writeJsonKey(file: string, keys: (string | number)[], value: unknown): void {
+  // asset-io: install harness plugin settings
+  const text = fs.readFileSync(file, "utf8");
+  const edits = modify(text, keys, value, { formattingOptions: { insertSpaces: true, tabSize: 2 } });
+  // asset-io: install harness plugin settings
+  writeFileAtomic(file, applyEdits(text, edits), existingFileMode(file));
 }
 
 function read(flavor: OpenCodeFlavor): PluginRead {
   const { found: configured, error } = scanOpenCodeConfig(flavor, process.env);
-  if (error !== undefined) return { error };
   // akm keeps current the plugin OpenCode's global config names: that is the one OpenCode fetches when akm asks it to.
-  if (!configured) return undefined;
+  if (error === undefined && !configured) return undefined;
+  // OpenCode 2 may sit beside an OpenCode 1 `opencode` as `opencode2`; OpenCode 1 is only ever `opencode`.
+  const bin = flavor.major === 2 ? resolveOpencodeBin() : OPENCODE_BIN;
+  const { runnable, reportedMajor } = detectOpencodeMajor(bin);
+  // The other major's plugin is not this one. An OpenCode that prints no version counts as OpenCode 1.
+  if (runnable && (reportedMajor === undefined ? flavor.major === 2 : reportedMajor !== flavor.major)) return undefined;
+  // A config that cannot be read is the failure of the OpenCode that is installed, not of the other major too. With no
+  // OpenCode to run, nothing says the plugin is there, and nothing could update it.
+  if (!configured) return runnable ? { error: error as string } : undefined;
   const { pkg } = flavor;
   const { spec } = configured;
   // OpenCode resolves a bare name to `@latest`.
   const folder = path.join(opencodeCacheDir(), flavor.cacheFolder(spec === pkg ? `${pkg}@latest` : spec));
-  // OpenCode 2 may sit beside an OpenCode 1 `opencode` as `opencode2`; OpenCode 1 is only ever `opencode`.
-  const bin = flavor.major === 2 ? resolveOpencodeBin() : OPENCODE_BIN;
-  const { runnable, reportedMajor } = detectOpencodeMajor(bin);
-  // The other major's leftovers are not this plugin. OpenCode 1 has always been assumed when the version is unreadable.
-  if (runnable && (reportedMajor === undefined ? flavor.major === 2 : reportedMajor !== flavor.major)) return undefined;
   // asset-io: install
   const cached = fs.existsSync(folder);
   const modules = cached ? flavor.nodeModulesDir(folder) : undefined;
   const skip = !runnable
-    ? notOnPath(bin, "OpenCode")
+    ? `\`${bin}\` is not on PATH or does not start, and only OpenCode can update its plugin`
     : flavor.globalConfigOnly && configured.key !== flavor.configKeys[0]
       ? `OpenCode loads "${spec}" from the "${configured.key}" key of its config; move it to "${flavor.configKeys[0]}"`
       : undefined;
@@ -221,9 +237,7 @@ function read(flavor: OpenCodeFlavor): PluginRead {
     ...(flavor.replacesCache ? { busy } : {}),
     // The one spec string in OpenCode's config; its comments, options and every other setting stay.
     follow: (channel) => {
-      const text = readIfPresent(configured.file);
-      if (text === undefined) return `${configured.file} is gone`;
-      writeJsonKey(configured.file, text, configured.jsonPath, channel === "next" ? `${pkg}@next` : pkg);
+      writeJsonKey(configured.file, configured.jsonPath, channel === "next" ? `${pkg}@next` : pkg);
       return undefined;
     },
     update: () => update(flavor, bin, spec, folder),
@@ -270,6 +284,7 @@ function update(flavor: OpenCodeFlavor, bin: string, spec: string, folder: strin
 function openCodePlugin(flavor: OpenCodeFlavor): HarnessPlugin {
   return {
     id: flavor.harness,
+    label: flavor.major === 2 ? "OpenCode 2" : "OpenCode",
     pkg: flavor.pkg,
     npm: true,
     major: flavor.major,

@@ -2,9 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { followedChannel as followed } from "../commands/sources/self-update";
+import { followedChannel as followed, recordChannel } from "../commands/sources/self-update";
 import { UsageError } from "../core/errors";
-import { getHarness } from "../integrations/harnesses";
+import { getHarness, pluginLabel } from "../integrations/harnesses";
 import type { HarnessPlugin, PluginHostAccess, PluginInstallPlan, PluginState } from "../integrations/harnesses/plugin";
 import type { UpgradeChannel } from "../sources/types";
 
@@ -26,6 +26,16 @@ export async function state(input: PluginHostAccess): Promise<PluginState> {
 /** The release channel akm follows: the one `akm upgrade --channel` last recorded, else the one the akm at `version` came from. */
 export function followedChannel(version: string): UpgradeChannel {
   return followed(version);
+}
+
+/** A plugin's harness as a person names it, from the id `akm upgrade` reports. */
+export function label(harness: string): string {
+  return pluginLabel(harness);
+}
+
+/** Records the release channel akm follows from now on, as `akm upgrade --channel` does. */
+export function followChannel(channel: UpgradeChannel): void {
+  recordChannel(channel);
 }
 
 /** The commands that install the akm plugin into a harness on a channel, as arguments for the harness's own program. Reads only. */

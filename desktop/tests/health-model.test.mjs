@@ -126,7 +126,7 @@ test("a plugin behind its channel's newest build says both builds and leads to S
   assert.deepEqual(
     checkSaid({
       name: "codex-plugin-version",
-      message: "The codex plugin is 0.10.1; 0.10.2 is published on latest. Run `akm upgrade`.",
+      message: "The Codex plugin is 0.10.1; 0.10.2 is published on latest. Run `akm upgrade`.",
       evidence: { harness: "codex", installedVersion: "0.10.1", availableVersion: "0.10.2", channel: "latest" },
     }),
     [

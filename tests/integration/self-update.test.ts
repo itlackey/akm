@@ -263,6 +263,23 @@ describe("the channel akm follows", () => {
       }
     });
   });
+
+  test("a config that does not load cannot record a channel: it says why and leaves the file as it was", async () => {
+    const dir = sandboxHome().dir;
+    const file = path.join(dir, "akm", "config.json");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    await withEnv({ XDG_CONFIG_HOME: dir, AKM_CONFIG_FILE: undefined }, async () => {
+      for (const [text, reason] of [
+        ["{ not json", "Failed to parse config JSON"],
+        ['{ "output": 5 }', "Invalid config"],
+        ['{ "upgrade": { "channel": "beta" } }', "Invalid config"],
+      ] as const) {
+        fs.writeFileSync(file, text);
+        expect(() => recordChannel("next")).toThrow(reason);
+        expect(fs.readFileSync(file, "utf8")).toBe(text);
+      }
+    });
+  });
 });
 
 describe("getAkmBinaryName", () => {

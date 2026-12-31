@@ -95,10 +95,9 @@ the first step this computer needs, and a step that finishes opens the next. Not
      `~/.local/bin` (`%LOCALAPPDATA%\akm` on Windows), so that an agent without a plugin can use akm from a shell. When one is installed, setup shows its
      version, and offers **Update akm and plugins** only when it is older than the engine built into the app.
    - One row per harness found (Claude Code, Codex, and OpenCode or OpenCode 2: the same `opencode` program, told
-     apart by its version), with the installed plugin's version. The plugin installs from the channel chosen on
-     Settings → Software (**Release channel → akm and its plugins**); until one is chosen, the channel the installed akm
-     follows, or with no akm installed the channel Desktop is on: a stable Desktop installs the stable plugin, and a
-     prerelease Desktop the `next` one. Plugins number their builds on their own. The restart note is shown
+     apart by its version), with the installed plugin's version. The plugin installs from the channel akm follows
+     (Settings → Software, **Release channel → akm and its plugins**), or with no akm installed the channel Desktop
+     is on: a stable Desktop installs the stable plugin, and a prerelease Desktop the `next` one. Plugins number their builds on their own. The restart note is shown
      only for a plugin this run installed.
    - **Let akm use** the agent (ticked) enables the agent in akm's config (`akm setup --yes --harness=<agents>` through
      `setup.apply`) so that `akm agent` and tasks can run on it. The first agent enabled is the default harness, so
@@ -137,17 +136,20 @@ the first step this computer needs, and a step that finishes opens the next. Not
    plugin update (also one that waits for its agent to close), and before any check has run. These run
    `akm upgrade --check` and `akm upgrade`, including AKM's migration and compatibility handling, and pass the
    release channel the page shows (below) as `--channel`, so akm and every installed plugin move onto it; where they
-   already follow it, that changes nothing. What the page shows of akm and the plugins is always akm's answer to
+   already follow it, that changes nothing. A Claude Code or Codex plugin whose marketplace is a folder has no
+   channel, so Update leaves it and its row says so; `akm upgrade` in a terminal updates it. What the page shows of akm and the plugins is always akm's answer to
    `akm upgrade --check`: after an update, finished or not, Desktop asks again. Desktop does not force
    downgrades or replace a package-local CLI.
 3. Install AKM for an existing Claude Code, Codex, OpenCode 1 or OpenCode 2
    harness using its native installer. Desktop asks akm (`plugins.state`, `plugins.installPlan`, in the engine built
    into the app) what each harness has and which commands install the plugin, then runs those commands through the
    harness's own program; it holds no plugin id, marketplace step or package name of its own. OpenCode 1 and 2 are one row, labelled by the
-   installed version. **Release channel → akm and its plugins** (Stable or Prerelease) is remembered with
-   Desktop's preferences and is what first-run setup installs too; until chosen it is
-   the channel the installed akm follows (the one its last `akm upgrade --channel` recorded, which Update sets, else
-   the one its version came from), or with no akm installed Desktop's own stage. Installing a plugin leaves an existing marketplace's channel unchanged, and once
+   installed version. **Release channel → akm and its plugins** (Stable or Prerelease) is the channel akm follows,
+   which akm keeps in its own config (`upgrade.channel`): the page shows it, choosing one records it there and checks
+   again at once, and first-run setup installs from it. With none recorded it is the channel the installed akm's
+   version came from, or with no akm installed the one Desktop's own akm came from. Desktop keeps no copy: a channel
+   an older Desktop saved in its preferences is recorded in akm the first time this one starts, and then removed
+   from the preferences. Installing a plugin leaves an existing marketplace's channel unchanged, and once
    **Check for updates** has run each installed plugin's row says what Update does with it, and when akm
    leaves an up-to-date plugin on another channel it names that channel (stable releases, prereleases, or
    pinned to one version). Claude/Codex

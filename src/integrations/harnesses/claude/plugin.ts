@@ -100,13 +100,13 @@ function read(): PluginRead {
   );
   if (!installations.length) return undefined;
   // Several scopes can hold different builds: the oldest is the one an update is for.
-  const versions = installations.flatMap((row) => row.version ?? []).sort(semverOrder);
-  const installed = { version: versions[0], channel: refChannel(marketplace.ref) };
-  // What another kind of marketplace holds is not what npm publishes: its owner updates it.
-  if (!sourceAt(marketplace, undefined)) return { skip: NOT_FROM_GIT, ...installed };
+  const version = installations.flatMap((row) => row.version ?? []).sort(semverOrder)[0];
+  const git = sourceAt(marketplace, undefined) !== undefined;
   return {
-    ...installed,
-    follow: (channel) => follow(marketplace, channel, installations),
+    version,
+    // What another kind of marketplace holds is not on a channel: only Claude's own updater says what is newer there.
+    channel: git ? refChannel(marketplace.ref) : undefined,
+    follow: (channel) => (git ? follow(marketplace, channel, installations) : NOT_FROM_GIT),
     update: () => update(installations),
   };
 }
@@ -131,7 +131,8 @@ function update(installations: ClaudePluginRow[]): string | undefined {
  * Claude Code has no command that moves a marketplace to another branch, so the marketplace is removed and added
  * again on the channel's branch. Removing it uninstalls the plugin and deletes the options and data Claude saved for
  * it, so every installation is installed again, and turned off again where it was off. A refused add puts the
- * marketplace back on the ref it had before the plugin is installed again.
+ * marketplace back on the ref it had before the plugin is installed again. Whatever Claude then refuses, every
+ * installation is still tried, and the reason carries the commands that finish what is left.
  */
 function follow(
   marketplace: MarketplaceRow,
@@ -145,14 +146,23 @@ function follow(
   const refused = failure(add(channel === "next" ? "next" : undefined));
   if (refused && failure(add(marketplace.ref)))
     return `${refused}. Claude Code no longer has the ${MARKETPLACE} marketplace or the plugin; add them again with \`claude plugin ${add(marketplace.ref).join(" ")}\` and \`claude plugin install ${PLUGIN_ID}\``;
+  let stopped = refused;
+  const left: string[] = [];
   for (const { scope, projectPath, enabled } of installations) {
     const at = scope ? ["--scope", scope] : [];
-    const installed =
-      failure(["install", PLUGIN_ID, ...at], projectPath) ??
-      (enabled === false ? failure(["disable", PLUGIN_ID, ...at], projectPath) : undefined);
-    if (installed) return refused ? `${refused}. ${installed}` : installed;
+    const steps = [["install", PLUGIN_ID, ...at], ...(enabled === false ? [["disable", PLUGIN_ID, ...at]] : [])];
+    const done = steps.findIndex((step) => {
+      const said = failure(step, projectPath);
+      stopped ??= said;
+      return said !== undefined;
+    });
+    if (done >= 0)
+      for (const step of steps.slice(done))
+        left.push(`\`claude plugin ${step.join(" ")}\`${projectPath ? ` in ${projectPath}` : ""}`);
   }
-  return refused;
+  return left.length
+    ? `${stopped}. Claude Code removed the plugin for the switch and it is not back as it was; run ${left.join(", then ")}`
+    : stopped;
 }
 
 /** The user-scope (or unscoped) installation, disabled when its row says so. */
@@ -165,6 +175,7 @@ async function state({ run }: PluginHostAccess): Promise<PluginState> {
 
 export const claudePlugin: HarnessPlugin = {
   id: "claude-code",
+  label: "Claude Code",
   pkg: "akm-opencode",
   read,
   state,

@@ -36,10 +36,10 @@ export function planText(item: PluginEntry): string {
         : `Update installs ${item.to ?? "a newer release"}`,
     current: "Up to date",
     // akm's reason for leaving a plugin alone names what the person does about it.
-    skipped: `akm does not update it${item.reason ? `: ${item.reason}` : ""}`,
+    skipped: `Left as it is${item.reason ? `: ${item.reason}` : ""}`,
     deferred: "Waiting. Close the agent, then update again",
-    // A check that fails for a plugin could not read the agent; what the agent printed is for a terminal.
-    failed: "akm could not read it. Run akm upgrade --check in a terminal to see why",
+    // What stopped the check for this plugin (the agent's own words, often) is for a terminal.
+    failed: "akm could not check it. Run akm upgrade --check in a terminal to see why",
     unknown: "Could not check for a newer release. Check for updates again",
   };
   return `${what[item.outcome ?? ""] ?? item.outcome ?? "No data"}.`;

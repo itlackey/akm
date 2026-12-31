@@ -49,7 +49,7 @@ posixOnly("the plugin advisories of akm health", () => {
         kind: "deterministic",
         confidence: "high",
         status: "warn",
-        message: `The claude-code plugin is ${OLD}; ${PRERELEASE} is published on next. Run \`akm upgrade\`.`,
+        message: `The Claude Code plugin is ${OLD}; ${PRERELEASE} is published on next. Run \`akm upgrade\`.`,
         evidence: {
           harness: "claude-code",
           installedVersion: OLD,
@@ -91,7 +91,19 @@ posixOnly("the plugin advisories of akm health", () => {
         status: "unknown",
         reason: "blocked",
         message:
-          "akm does not update the opencode plugin: `opencode` is not on PATH, and only OpenCode can update its plugin",
+          "The OpenCode plugin was not checked: `opencode` is not on PATH or does not start, and only OpenCode can update its plugin",
+      },
+    ]);
+  });
+
+  test("a plugin from a marketplace that is not a Git one is not checked, and the message says what updates it", async () => {
+    world.claude({ source: "directory" }, [{ version: OLD, scope: "user" }]);
+    expect(await advisories()).toMatchObject([
+      {
+        name: "plugin-version",
+        status: "unknown",
+        message:
+          "The Claude Code plugin was not checked: the akm-plugins marketplace does not come from Git, so it has no release channels; `akm upgrade` with no channel updates the plugin from its source",
       },
     ]);
   });
@@ -107,7 +119,7 @@ posixOnly("the plugin advisories of akm health", () => {
       {
         name: "opencode-plugin-version",
         status: "warn",
-        message: `The opencode plugin is ${OLD}; ${STABLE} is published on latest. Quit the agent, then run \`akm upgrade\`.`,
+        message: `The OpenCode plugin is ${OLD}; ${STABLE} is published on latest. Quit the agent, then run \`akm upgrade\`.`,
       },
     ]);
   });
