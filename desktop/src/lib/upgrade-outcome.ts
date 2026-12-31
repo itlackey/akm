@@ -30,7 +30,7 @@ export const channelWords = (channel: string | undefined): string | undefined =>
         ? "pinned to one version"
         : undefined;
 
-/** What akm reports for one plugin: the outcome in words, then akm's own message. Nothing is compared here. */
+/** What akm reports for one plugin: the outcome in words, then akm's reason where it left the plugin out. Nothing is compared here. */
 export function planText(item: PluginEntry): string {
   const what: Record<string, string> = {
     pending: `Update installs ${item.to ?? "a newer release"}`,

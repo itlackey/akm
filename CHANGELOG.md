@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- In AKM Desktop, **Settings → Software** and **Setup** say only the state of each agent plugin: up to date, an update, or what stopped it. They printed akm's whole message after every plugin, such as "stays at 0.10.261217; next has nothing newer; engine skew: …", and Software printed it a second time under akm after an update. After an update, Software now says "akm is updated to" the new version when akm changed, and lists only the plugins the update changed or could not change. It said "akm and its plugins are updated." every time and listed every plugin, also those of agents that are not installed.
+
 ## [0.10.261214] - 2026-12-31
 
 ### Added

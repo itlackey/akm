@@ -378,7 +378,7 @@ async function withHostTools(fixture, { akmVersion = "0.10.261104", plugins = []
   await writeFile(path.join(fixture.root, "claude.json"), JSON.stringify({ marketplace: true, installed: true }));
   await writeFile(
     path.join(bin, "akm"),
-    `#!${process.execPath}\nconst args = process.argv.slice(2);\nif (args[0] === '--version') console.log('${akmVersion}');\nelse console.log(JSON.stringify({ currentVersion: '${akmVersion}', latestVersion: '${akmVersion}', updateAvailable: false, currentChannel: "latest", channel: "latest", plugins: ${JSON.stringify(plugins)} }));\n`,
+    `#!${process.execPath}\nconst args = process.argv.slice(2);\nif (args[0] === '--version') console.log('${akmVersion}');\nelse console.log(JSON.stringify({ currentVersion: '${akmVersion}', latestVersion: '${akmVersion}', updateAvailable: false, currentChannel: "latest", channel: "latest", ...(args.includes('--check') ? {} : { upgraded: true, newVersion: '${akmVersion}' }), plugins: ${JSON.stringify(plugins)} }));\n`,
     { mode: 0o755 },
   );
   await writeFile(path.join(bin, "bun"), `#!${process.execPath}\nconsole.log('1.3.14');\n`, { mode: 0o755 });
@@ -410,7 +410,7 @@ test("run again on an existing machine shows live state, offers the CLI update o
   await expect(page.getByText(/older than the one in AKM Desktop/)).toBeVisible();
   await page.screenshot({ path: path.join(screenshots, "existing-machine-setup.png"), fullPage: true });
   await page.getByRole("button", { name: "Update akm and plugins" }).click();
-  await expect(page.getByText(/akm and its plugins are updated/)).toBeVisible();
+  await expect(page.getByText(/akm is updated to 0\.10\.261104/)).toBeVisible();
   // The plugin is there, but akm's config does not enable Claude Code yet: that is the one thing still offered.
   await expect(page.getByRole("checkbox", { name: "Let akm use Claude Code" })).toBeChecked();
   await expect(page.getByRole("button", { name: "Save choices" })).toBeEnabled();
@@ -431,7 +431,17 @@ test("run again on an existing machine shows live state, offers the CLI update o
 // "Up to date" on a plugin is akm's own answer: a plugin akm reports as current has it, one akm did not check
 // (or did not list) has none.
 for (const [name, plugins, ticked] of [
-  ["a plugin akm reports as current says so", [{ harness: "claude-code", outcome: "current" }], true],
+  [
+    "a plugin akm reports as current says so, without akm's log of the run",
+    [
+      {
+        harness: "claude-code",
+        outcome: "current",
+        message: "claude-code stays at 1.0.0; engine skew: bundles akm-cli",
+      },
+    ],
+    true,
+  ],
   ["a plugin akm did not check does not say it is up to date", [], false],
 ]) {
   test(`Setup: ${name}`, { timeout: 120000 }, async (t) => {
@@ -444,6 +454,7 @@ for (const [name, plugins, ticked] of [
     await page.goto(`${server.origin}/setup`);
     await expect(page.getByText(`akm plugin ${PLUGIN}`)).toBeVisible();
     await expect(page.getByText(`akm plugin ${PLUGIN}, up to date`)).toHaveCount(ticked ? 1 : 0);
+    await expect(page.getByText(/engine skew/)).toHaveCount(0);
   });
 }
 
