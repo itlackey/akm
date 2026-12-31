@@ -137,8 +137,7 @@ function storeVector(id: number): void {
 }
 
 /** Stamps the directories and the bundle as an akm before 0.10.261214 did, so the next index reads every file again. */
-function stampAsOlderAkm(): void {
-  const variant = "akm@0.10.1+content3";
+function stampAsOlderAkm(variant = "akm@0.10.1+content3"): void {
   const db = openIndexDatabase(getDbPath());
   try {
     setMeta(db, bundleVariantKey("stash"), variant);
@@ -306,7 +305,8 @@ describe("a read that indexes an asset on a miss does not hide its move", () => 
     put("knowledge/alpha.md", doc("same"));
     put("knowledge/twin.md", doc("same"));
     await indexWithHistory("stash//knowledge/alpha");
-    stampAsOlderAkm();
+    // An adapter version other than this akm's: a read types the row again.
+    stampAsOlderAkm("akm@0.10.0+content3");
     listEnvsRecursive();
     fs.rmSync(path.join(storage.stashDir, "knowledge/twin.md"));
 

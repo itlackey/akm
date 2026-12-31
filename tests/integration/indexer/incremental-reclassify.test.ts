@@ -17,15 +17,11 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { akmAdapter } from "../../../src/core/adapter/adapters/akm-adapter";
-import { INDEX_CONTENT_VERSION } from "../../../src/core/asset/index-variant";
 import { CONTENT_PROJECTION_VERSION } from "../../../src/core/asset/markdown-projection";
-import type { Asset } from "../../../src/core/assets/asset";
-import { assetType } from "../../../src/core/assets/type";
-import { resetConfigCache, saveConfig } from "../../../src/core/config/config";
-import { resolveRefOwner } from "../../../src/core/env-secret-ref";
+import { saveConfig } from "../../../src/core/config/config";
 import { getDbPath } from "../../../src/core/paths";
 import { akmIndex, lookupBundleRef } from "../../../src/indexer/indexer";
-import { computeDirFingerprint } from "../../../src/indexer/passes/dir-staleness";
+import { computeDirFingerprint, INDEX_CONTENT_VERSION } from "../../../src/indexer/passes/dir-staleness";
 import { openIndexDatabase } from "../../../src/storage/repositories/index-connection";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 
@@ -190,25 +186,4 @@ test("this akm reads once a directory a published akm filed, and leaves its hash
   expect(first.directoriesScanned).toBe(mine.length);
   expect(dirStates()).toEqual(mine);
   expect((await akmIndex({ stashDir: storage.stashDir })).directoriesScanned).toBe(0);
-});
-
-test("a read does not take the type a published akm gave a file under secrets/", async () => {
-  const dir = path.join(storage.stashDir, "secrets", "scripts");
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "run.sh"), "token=zebra-value\n");
-  await akmIndex({ stashDir: storage.stashDir });
-  resetConfigCache();
-  const ref = "primary//secrets/scripts/run.sh";
-  expect(assetType(resolveRefOwner(ref) as Asset)).toBe("secret");
-
-  // A published akm scans the folder after an edit: it files the file as a script and records itself. Until this akm's
-  // next index the row is that akm's.
-  const db = openIndexDatabase(getDbPath());
-  db.prepare(
-    "UPDATE entries SET type = 'script', document_json = json_set(document_json, '$.type', 'script') WHERE item_ref = ?",
-  ).run(ref);
-  db.prepare("UPDATE index_dir_state SET index_variant = ? WHERE dir_path = ?").run(PUBLISHED_VARIANT, dir);
-  db.close();
-
-  expect(assetType(resolveRefOwner(ref) as Asset)).toBe("secret");
 });

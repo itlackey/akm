@@ -134,7 +134,7 @@ the adapter's order is the asset for every reader, and `akm lint` reports the
 ignored files as `shadowed-spelling`.
 
 A classification change raises `INDEX_CONTENT_VERSION`
-(`src/core/asset/index-variant.ts`), which is part of what each directory's
+(`src/indexer/passes/dir-staleness.ts`), which is part of what each directory's
 row says filed it. The next ordinary `akm index` reclassifies unchanged
 documents and replaces stale refs; no full reset or source-file edit is needed.
 The AKM adapter version is not raised: it is part of the directory hash that

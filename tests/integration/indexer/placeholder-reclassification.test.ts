@@ -9,11 +9,10 @@ import path from "node:path";
 import { akmHealth } from "../../../src/commands/health";
 import { akmShowUnified } from "../../../src/commands/read/show";
 import { akmAdapter } from "../../../src/core/adapter/adapters/akm-adapter";
-import { INDEX_CONTENT_VERSION } from "../../../src/core/asset/index-variant";
 import { CONTENT_PROJECTION_VERSION } from "../../../src/core/asset/markdown-projection";
 import { getDbPath } from "../../../src/core/paths";
 import { akmIndex, lookupBundleRef } from "../../../src/indexer/indexer";
-import { computeDirFingerprint } from "../../../src/indexer/passes/dir-staleness";
+import { computeDirFingerprint, INDEX_CONTENT_VERSION } from "../../../src/indexer/passes/dir-staleness";
 import { openIndexDatabase } from "../../../src/storage/repositories/index-connection";
 import { withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 

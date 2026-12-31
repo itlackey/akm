@@ -455,9 +455,7 @@ where an asset is, never what it is.
 
 - `assetType(asset)` reads the row for `asset.ref`. An asset with no row, or a
   row an older adapter version described (`index_meta` records a `variant:<bundle>`
-  that is not the adapter's `<id>@<version>+`), or a row in a directory another akm
-  that shares the index filed (its `index_variant` is not one this akm writes), is
-  indexed first:
+  that is not the adapter's `<id>@<version>+`), is indexed first:
   one `recognize`, one upsert, under the index-writer lock without waiting. If
   the lock is held or the index cannot be written, the type is `recognize`'s for
   that call.

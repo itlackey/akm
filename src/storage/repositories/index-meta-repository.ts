@@ -79,16 +79,6 @@ export function getIndexDirState(db: Database, dirPath: string): IndexDirState |
   };
 }
 
-/** What filed the rows of each of `dirPaths` (`index_variant`), for those that have a row and a recorded variant. */
-export function getIndexVariantsOfDirs(db: Database, dirPaths: readonly string[]): Map<string, string> {
-  const rows = db
-    .prepare(
-      "SELECT dir_path, index_variant FROM index_dir_state WHERE index_variant IS NOT NULL AND dir_path IN (SELECT value FROM json_each(?))",
-    )
-    .all(JSON.stringify(dirPaths)) as Array<{ dir_path: string; index_variant: string }>;
-  return new Map(rows.map((row) => [row.dir_path, row.index_variant]));
-}
-
 export function upsertIndexDirState(db: Database, state: Omit<IndexDirState, "updatedAt">): void {
   db.prepare(
     `INSERT INTO index_dir_state (dir_path, file_set_hash, file_mtime_max_ms, reason, updated_at, row_count, index_variant, file_stats)

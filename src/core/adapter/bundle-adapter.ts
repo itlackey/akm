@@ -148,7 +148,7 @@ export interface BundleAdapter {
    * version, so two akms that differ in it write the store after each other at every index. For an adapter whose
    * bundles are directories it is also part of each directory's hash, and an akm skips a directory whose hash is the
    * one it computes: do not raise it, or two versions read the whole library after each other at every index. When a
-   * release files unchanged files differently, raise `INDEX_CONTENT_VERSION` (core/asset/index-variant.ts).
+   * release files unchanged files differently, raise `INDEX_CONTENT_VERSION` (indexer/passes/dir-staleness.ts).
    */
   readonly version: string;
   /** How config names the adapter's bundles: a directory by `path`/`git`/`website`/`npm`, a store by `location`. */

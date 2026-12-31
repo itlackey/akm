@@ -29,7 +29,6 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { filingVariant } from "../../core/asset/index-variant";
 import { compareCodePoints } from "../../core/common";
 import type { Database } from "../../storage/database";
 import { getStoredEntriesInDirectory } from "../../storage/repositories/index-entries-repository";
@@ -127,12 +126,21 @@ export function unchangedFileRefs(
 }
 
 /**
+ * Raise when a release gives a file that did not change another row: another type or ref, other search text, more
+ * fields. The next `akm index` then reads every directory again, once. It covers directories only: a store (a keyring,
+ * a vault) has no directory, and is listed whole at every index.
+ * 1 (0.10.261214): a note in a nested `skills` folder has its own ref, every file under `secrets/` is a secret, and
+ * Markdown is read by a parser with the links in its text.
+ */
+export const INDEX_CONTENT_VERSION = 1;
+
+/**
  * What filed one directory's rows: `bundleVariant` (the adapter and its version, which the directory's hash holds as
  * every akm computes it), `INDEX_CONTENT_VERSION`, and the stat of the file the adapter reads for every asset in the
  * directory (`describesDirectory`) when it is there, for it bears on each of their rows.
  */
 export function directoryVariant(bundleVariant: string, dirPath: string, describesDirectory: string | undefined) {
-  const indexVariant = filingVariant(bundleVariant);
+  const indexVariant = `${bundleVariant}+index${INDEX_CONTENT_VERSION}`;
   if (describesDirectory === undefined) return indexVariant;
   try {
     // asset-io: state the directory scan's incremental state (principled exception 6)
