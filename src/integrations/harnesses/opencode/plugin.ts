@@ -11,7 +11,6 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { applyEdits, modify } from "jsonc-parser";
 import { existingFileMode, IS_WINDOWS, parseJsonc, toErrorMessage, writeFileAtomic } from "../../../core/common";
 import { moveToTrash } from "../../../core/trash";
 import { sleepSync } from "../../../runtime";
@@ -195,7 +194,9 @@ function busy(): string | undefined {
 }
 
 /** Sets one key of OpenCode's config file, keeping its comments and every other setting. */
-function writeJsonKey(file: string, keys: (string | number)[], value: unknown): void {
+async function writeJsonKey(file: string, keys: (string | number)[], value: unknown): Promise<void> {
+  // Loaded here: every akm command loads this file, and only a channel switch needs the editor.
+  const { applyEdits, modify } = await import("jsonc-parser");
   // asset-io: install harness plugin settings
   const text = fs.readFileSync(file, "utf8");
   const edits = modify(text, keys, value, { formattingOptions: { insertSpaces: true, tabSize: 2 } });
@@ -236,8 +237,8 @@ function read(flavor: OpenCodeFlavor): PluginRead {
     ...installed,
     ...(flavor.replacesCache ? { busy } : {}),
     // The one spec string in OpenCode's config; its comments, options and every other setting stay.
-    follow: (channel) => {
-      writeJsonKey(configured.file, configured.jsonPath, channel === "next" ? `${pkg}@next` : pkg);
+    follow: async (channel) => {
+      await writeJsonKey(configured.file, configured.jsonPath, channel === "next" ? `${pkg}@next` : pkg);
       return undefined;
     },
     update: () => update(flavor, bin, spec, folder),
@@ -288,7 +289,7 @@ function openCodePlugin(flavor: OpenCodeFlavor): HarnessPlugin {
     pkg: flavor.pkg,
     npm: true,
     major: flavor.major,
-    read: () => read(flavor),
+    read: async () => read(flavor),
     /** The plugin the config names, `missing` when none does; rejects when the config cannot be read or has a plugin key that is not a list. */
     state: async ({ env }: PluginHostAccess): Promise<PluginState> => {
       const { found, error, notList } = scanOpenCodeConfig(flavor, env);

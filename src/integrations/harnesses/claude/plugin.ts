@@ -78,7 +78,7 @@ function sourceAt(marketplace: MarketplaceRow, ref: string | undefined): string 
   return undefined;
 }
 
-function read(): PluginRead {
+async function read(): Promise<PluginRead> {
   // Claude Code keeps this file once any marketplace is registered; without it there is no akm plugin to ask about.
   // asset-io: install
   if (!fs.existsSync(path.join(claudePluginsDir(), "known_marketplaces.json"))) return undefined;
@@ -106,7 +106,7 @@ function read(): PluginRead {
     version,
     // What another kind of marketplace holds is not on a channel: only Claude's own updater says what is newer there.
     channel: git ? refChannel(marketplace.ref) : undefined,
-    follow: (channel) => (git ? follow(marketplace, channel, installations) : NOT_FROM_GIT),
+    follow: async (channel) => (git ? follow(marketplace, channel, installations) : NOT_FROM_GIT),
     update: () => update(installations),
   };
 }
