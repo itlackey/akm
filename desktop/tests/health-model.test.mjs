@@ -122,6 +122,23 @@ test("a health check is titled by what it looks at, not its id; an unknown id is
   assert.equal(checkLabel("codex-plugin-version"), "Codex plugin");
   assert.equal(checkLabel("some-new-check"), "Some new check");
 });
+test("a plugin behind its channel's newest build says both builds and leads to Software", () => {
+  assert.deepEqual(
+    checkSaid({
+      name: "codex-plugin-version",
+      message: "The Codex plugin is 0.10.1; 0.10.2 is published on latest. Run `akm upgrade`.",
+      evidence: { harness: "codex", installedVersion: "0.10.1", availableVersion: "0.10.2", channel: "latest" },
+    }),
+    [
+      {
+        title: "The Codex plugin has an update",
+        detail: "0.10.1 is installed. 0.10.2 is the newest.",
+        href: "/settings/software",
+        action: "Open Software",
+      },
+    ],
+  );
+});
 test("a check that warns says what is wrong and what to do, and leads to exactly that", () => {
   const stuck = (...days) =>
     checkSaid({

@@ -54,6 +54,7 @@ import { SchedulerConfigSchema } from "./schema/scheduler";
 import { SearchConfigSchema } from "./schema/search";
 import { SetupConfigSchema } from "./schema/setup";
 import { BundlesConfigSchema, RegistryConfigEntrySchema } from "./schema/sources-bundles";
+import { UpgradeConfigSchema } from "./schema/upgrade";
 import { WorkflowConfigSchema } from "./schema/workflow";
 
 // ── Section re-exports (keep every `./config-schema` import path working) ────
@@ -134,6 +135,7 @@ export const AkmConfigShape = {
   search: SearchConfigSchema.optional(),
   feedback: FeedbackConfigSchema.optional(),
   usage: UsageConfigSchema.optional(),
+  upgrade: UpgradeConfigSchema.optional(),
   archiveRetentionDays: nonNegativeNumber.optional(),
   improve: ImproveConfigSchema.optional(),
   workflow: WorkflowConfigSchema.optional(),

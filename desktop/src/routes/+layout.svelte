@@ -188,7 +188,7 @@
         showToast({
           kind: "warning",
           title: "Saved preferences were unreadable",
-          detail: `The old file was moved to ${saved.movedAside}. Desktop's update and plugin channels are back to their defaults.`,
+          detail: `The old file was moved to ${saved.movedAside}. AKM Desktop's release channel is back to its default.`,
           key: "preferences-unreadable",
         });
     } catch {
@@ -223,7 +223,7 @@
       showToast({
         kind: "warning",
         title: "Saved preferences could not be read",
-        detail: `${unreadable.error} Channels show their defaults until you save a choice, which moves that file aside.`,
+        detail: "AKM Desktop's release channel shows its default until you choose one.",
         key: "preferences-unreadable",
       });
   });

@@ -206,6 +206,9 @@ function installSuiteWideSandbox(): void {
   process.env.CODEX_HOME = path.join(suiteSandboxRoot, "codex-home");
   // Likewise Claude Code's config directory, which holds the `projects` transcripts the Claude reader scans.
   process.env.CLAUDE_CONFIG_DIR = path.join(suiteSandboxRoot, "claude-home");
+  // A developer's export of either would point the plugin reads at the real Claude Code plugins or OpenCode config.
+  delete process.env.CLAUDE_CODE_PLUGIN_CACHE_DIR;
+  delete process.env.OPENCODE_CONFIG;
   // And OpenCode's home, which is `OPENCODE_TEST_HOME ?? os.homedir()`: without it the real-SDK suites load the
   // developer's `~/.agents`.
   process.env.OPENCODE_TEST_HOME = home;

@@ -97,7 +97,7 @@ describe("the agent runtime port", () => {
       ["src/integrations/agent/runtime.ts", 'import { runtime } from "../harnesses/opencode/runtime";\n'],
       ["src/integrations/harnesses/opencode/index.ts", 'import("./runtime/command");\n'],
       [
-        "src/commands/health/plugin-staleness.ts",
+        "src/commands/health/plugin-versions.ts",
         'import { opencodeCacheDir } from "../../integrations/harnesses/opencode/roots";\n',
       ],
     ]);

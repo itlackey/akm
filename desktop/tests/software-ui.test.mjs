@@ -4,16 +4,11 @@
 
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, expect } from "@playwright/test";
 import { launchFixture } from "./support.mjs";
-
-// The built-in engine is whatever akm-cli Desktop was built with, so its version follows each release.
-const engine = createRequire(import.meta.url)("akm-cli/package.json").version;
-const escaped = engine.replaceAll(".", "\\.");
 
 test("Software uses authenticated native actions, shows receipts, preserves the workspace and fits the established UI", {
   timeout: 240000,
@@ -33,11 +28,38 @@ import fs from 'node:fs';
 const args=process.argv.slice(2),name=${JSON.stringify(name)};
 fs.appendFileSync(${JSON.stringify(path.join(fixture.root, "commands.jsonl"))},JSON.stringify({name,args})+'\\n');
 const installed=${JSON.stringify(path.join(fixture.root, "plugin-installed"))};
-if(args[0]==='--version')console.log('0.10.261104');
-else if(name==='akm'){await new Promise((done)=>setTimeout(done,700));const channel=args.includes('--channel')?args[args.indexOf('--channel')+1]:'latest';console.log(JSON.stringify({currentVersion:'0.10.261104',latestVersion:'0.10.261105',updateAvailable:true,channel,currentChannel:'latest',plugins:[{harness:'codex',outcome:'pending',channel:'latest',from:'0.10.261104',to:'0.10.261105'}]}));}
+const upgraded=${JSON.stringify(path.join(fixture.root, "akm-upgraded"))};
+const failOnce=${JSON.stringify(path.join(fixture.root, "fail-once"))};
+const slowOnce=${JSON.stringify(path.join(fixture.root, "slow-once"))};
+const OLD='0.10.261104',NEW='0.10.261105';
+const plugin=fs.existsSync(installed)?fs.readFileSync(installed,'utf8'):undefined;
+if(args[0]==='--version')console.log(name==='akm'&&fs.existsSync(upgraded)?NEW:OLD);
+else if(name==='akm'){
+  // akm as it answers: a check says what an update would do, an update does it, and the next check finds nothing left.
+  const slow=args[0]==='upgrade'&&fs.existsSync(slowOnce);
+  if(slow)fs.rmSync(slowOnce);
+  await new Promise((done)=>setTimeout(done,slow?3000:700));
+  const channel=args.includes('--channel')?args[args.indexOf('--channel')+1]:'latest';
+  const check=args.includes('--check'),done=fs.existsSync(upgraded);
+  // The channel akm and the plugin follow: stable until an update moves them to the one asked for.
+  const follows=done?fs.readFileSync(upgraded,'utf8'):'latest';
+  const entry=(outcome,on,from,to)=>plugin?[{harness:'codex',outcome,channel:on,targetChannel:channel,from,to}]:[];
+  if(check)console.log(JSON.stringify({currentVersion:done?NEW:OLD,latestVersion:NEW,updateAvailable:!done,channel,currentChannel:follows,plugins:plugin===NEW?entry('current',follows,NEW,NEW):entry('pending',follows,OLD,NEW)}));
+  else if(fs.existsSync(failOnce)){
+    // An update that stops at the plugin: nothing changes, and akm exits nonzero with its result.
+    fs.rmSync(failOnce);
+    console.log(JSON.stringify({currentVersion:OLD,newVersion:OLD,upgraded:false,channel,currentChannel:follows,plugins:entry('failed',follows,OLD).map((item)=>({...item,message:'\`codex plugin marketplace upgrade akm-plugins\` failed: no network'}))}));
+    process.exitCode=1;
+  }
+  else{
+    fs.writeFileSync(upgraded,channel);
+    if(plugin)fs.writeFileSync(installed,NEW);
+    console.log(JSON.stringify({currentVersion:OLD,newVersion:NEW,upgraded:true,channel,currentChannel:'latest',plugins:entry('updated',channel,OLD,NEW)}));
+  }
+}
 else if(args[1]==='marketplace'&&args[2]==='list')console.log(JSON.stringify({marketplaces:[{name:'akm-plugins'}]}));
-else if(args[1]==='list')console.log(JSON.stringify({installed:fs.existsSync(installed)?[{pluginId:'akm@akm-plugins',version:'0.10.261105'}]:[]}));
-else if(args[1]==='add'){fs.writeFileSync(installed,'fixture');console.log('{}')}
+else if(args[1]==='list')console.log(JSON.stringify({installed:plugin?[{pluginId:'akm@akm-plugins',version:plugin}]:[]}));
+else if(args[1]==='add'){fs.writeFileSync(installed,OLD);console.log('{}')}
 else {process.exitCode=1}
 `,
           { mode: 0o755 },
@@ -60,9 +82,9 @@ else {process.exitCode=1}
     "href",
     "https://github.com/itlackey/akm/releases",
   );
-  // Paths, installers and commands are listed, with the akm that Desktop itself runs.
-  const engineLine = page.getByRole("definition").filter({ hasText: new RegExp(`^\\s*${escaped}\\s*$`) });
-  await expect(engineLine).toBeVisible();
+  // Nothing on the page is akm's own bookkeeping: no path, installer, command or time of the last check.
+  await expect(page.getByRole("definition")).toHaveCount(0);
+  await expect(page.getByText(/Last command|Installed by|akm upgrade/)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Add to application menu", exact: true })).toHaveCount(0);
   assert.equal((await server.call("/api/desktop/software", { action: "desktop-menu-install" })).status, 400);
 
@@ -70,40 +92,69 @@ else {process.exitCode=1}
   const channels = page.getByRole("region", { name: "Release channel" });
   const updates = channels.getByLabel("AKM Desktop", { exact: true });
   const pluginChannel = channels.getByLabel("akm and its plugins", { exact: true });
-  // A change is saved and said in a live region, focus stays on the control, and a reload shows the saved value.
+  // The channel of akm and its plugins is akm's own: a choice is recorded in akm's config, the plan for it is asked
+  // for at once, focus stays on the control, and a reload shows the recorded value.
   await pluginChannel.focus();
   await pluginChannel.selectOption("next");
-  await expect(page.getByRole("status").filter({ hasText: "Release channel saved" }).first()).toBeVisible();
-  // The plan for the new choice is asked for at once, and focus stays on the control.
   await expect(page.locator('section[aria-labelledby="host-cli"]')).toHaveAttribute("aria-busy", "false");
-  await expect(page.locator("dd", { hasText: "akm upgrade --check --channel next --format json" })).toHaveCount(1);
+  assert.equal(
+    JSON.parse(await readFile(path.join(server.root, "config", "config.json"), "utf8")).upgrade.channel,
+    "next",
+  );
+  const ran = async () =>
+    (await readFile(path.join(server.root, "commands.jsonl"), "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line))
+      .filter((item) => item.name === "akm")
+      .map((item) => item.args.join(" "));
+  assert.ok((await ran()).includes("upgrade --check --channel next --format json"));
   await expect(pluginChannel).toBeFocused();
+  // A choice made while the check of an earlier one runs is not taken: the select goes back to the channel akm follows.
+  const recorded = async () =>
+    JSON.parse(await readFile(path.join(server.root, "config", "config.json"), "utf8")).upgrade.channel;
+  await writeFile(path.join(server.root, "slow-once"), "");
+  await pluginChannel.selectOption("latest");
+  await expect.poll(recorded).toBe("latest");
+  await expect(pluginChannel).toHaveAttribute("aria-disabled", "true");
+  // The select stays focusable and can be changed while busy. From the keyboard: `selectOption` waits until it is free.
+  await pluginChannel.evaluate((select) =>
+    select.addEventListener("change", () => (select.dataset.chosen = select.value), { once: true }),
+  );
+  await pluginChannel.press("ArrowDown");
+  await expect(pluginChannel).toHaveAttribute("data-chosen", "next");
+  await expect(pluginChannel).toHaveValue("latest");
+  await expect(pluginChannel).toHaveAttribute("aria-disabled", "false");
+  assert.equal(await recorded(), "latest");
+  await pluginChannel.selectOption("next");
+  await expect.poll(recorded).toBe("next");
+  await expect(pluginChannel).toHaveAttribute("aria-disabled", "false");
+  // AKM Desktop's own channel is its preference: saved, and said in a live region.
   await updates.focus();
   const savedChannel = page.waitForResponse("**/api/desktop/preferences");
   await updates.selectOption("prerelease");
   assert.equal((await savedChannel).status(), 200);
+  await expect(page.getByRole("status").filter({ hasText: "Release channel saved" }).first()).toBeVisible();
   await expect(updates).toBeFocused();
   await page.reload();
   await expect(updates).toHaveValue("prerelease");
   await expect(pluginChannel).toHaveValue("next");
 
-  // A saved file that cannot be read is said beside the choice, Check is refused with the reason, and choosing again
-  // moves the file aside and recovers.
+  // Saved preferences that cannot be read are said beside AKM Desktop's choice, and choosing it again moves the file
+  // aside and recovers. akm's channel is not in that file: it still shows, and a check still runs.
   await writeFile(path.join(server.root, "xdg-config", "akm-desktop", "preferences.json"), "{ not json");
   await page.reload();
-  const unreadable = page.getByRole("alert").filter({ hasText: "The saved channel could not be read" });
+  const unreadable = page.getByRole("alert").filter({ hasText: "The saved channel of AKM Desktop could not be read" });
   await expect(unreadable).toBeVisible();
-  await page.getByRole("button", { name: "Check for updates" }).click();
-  await expect(
-    page
-      .getByRole("alert")
-      .filter({ hasText: /preferences\.json could not be read/ })
-      .first(),
-  ).toBeVisible();
-  await pluginChannel.selectOption("next");
-  await expect(unreadable).toHaveCount(0);
-  await expect(page.locator('section[aria-labelledby="host-cli"]')).toHaveAttribute("aria-busy", "false");
   await expect(pluginChannel).toHaveValue("next");
+  const checksBefore = (await ran()).length;
+  await page.getByRole("button", { name: "Check for updates" }).click();
+  await expect(page.locator('section[aria-labelledby="host-cli"]')).toHaveAttribute("aria-busy", "false");
+  assert.ok((await ran()).length > checksBefore, "the check ran");
+  assert.equal((await ran()).at(-1), "upgrade --check --channel next --format json");
+  await expect(page.locator('section[aria-labelledby="host-cli"]').getByRole("alert")).toHaveCount(0);
+  await updates.selectOption("prerelease");
+  await expect(unreadable).toHaveCount(0);
 
   // The harness rows are a list; each item starts with the harness and says its state in words.
   const rows = page.getByRole("list", { name: "Agent plugins" }).getByRole("listitem");
@@ -145,18 +196,14 @@ else {process.exitCode=1}
   ).toBeVisible();
   await expect(install).toHaveCount(0);
   await expect(page.getByRole("heading", { name: /^Codex/ })).toBeFocused();
-  await expect(rows.filter({ hasText: "Codex" })).toHaveText(/akm plugin 0\.10\.261105/);
-  // akm's plan for the installed plugin shows under it once the CLI has been checked for the chosen channel.
-  await check.focus();
-  await page.keyboard.press("Enter");
-  await expect(rows.filter({ hasText: "Codex" })).toHaveText(/on stable releases[\s\S]*Update installs 0\.10\.261105/);
+  // The row is the agent, its plugin's version, and one sentence: what Update does with the plugin on the chosen
+  // channel, as akm's check after the install answered.
+  await expect(rows.filter({ hasText: "Codex" })).toHaveText(
+    /^\s*Codex\s*0\.10\.261104\s*Update installs 0\.10\.261105\./,
+  );
   await expect(hostCli).toHaveAttribute("aria-busy", "false");
 
   const upgrade = page.getByRole("button", { name: "Update akm and plugins", exact: true });
-  await upgrade.focus();
-  await page.keyboard.press("Enter");
-  await expect(page.getByText("akm and its plugins are updated.", { exact: true })).toBeVisible();
-  await expect(upgrade).toBeFocused();
   // A button's label colour changes together with its fill, so coming back from busy it has no frame of an enabled
   // label on the disabled fill.
   const changing = await upgrade.evaluate((button) => getComputedStyle(button).transitionProperty.split(", "));
@@ -164,8 +211,41 @@ else {process.exitCode=1}
     !changing.includes("background-color") || changing.includes("color"),
     `label and fill change together: ${changing.join(", ")}`,
   );
-  // The upgrade ends with a re-check. axe reads the settled page: idle, and the buttons' 120 ms colour change over.
+  const output = process.env.AKM_DESKTOP_SCREENSHOTS || path.join(server.root, "screenshots");
+  await mkdir(output, { recursive: true });
+  // The page as a person finds it: the notifications of the steps above are dismissed.
+  const dismiss = page.getByRole("button", { name: "Dismiss notification" });
+  while (await dismiss.count()) await dismiss.first().click();
+  await page.waitForFunction(() => document.getAnimations().length === 0);
+  await page.screenshot({ path: path.join(output, "software-update-available.png"), fullPage: true });
+  // An update akm reports as not finished: the page says so, shows what a fresh check found, and Update is still
+  // there to try again. The update's own result is never read as the plan.
+  await writeFile(path.join(server.root, "fail-once"), "");
+  await upgrade.focus();
+  await page.keyboard.press("Enter");
+  // The plugin that failed is named, with akm's reason for it under the sentence.
+  await expect(hostCli.getByRole("alert")).toContainText(
+    "The update did not finish: the Codex plugin could not be updated. The versions shown are the ones installed now.",
+  );
+  await expect(hostCli.locator("pre.original")).toHaveText(
+    "Codex: `codex plugin marketplace upgrade akm-plugins` failed: no network",
+  );
   await expect(hostCli).toHaveAttribute("aria-busy", "false");
+  await expect(page.getByText(/could not be verified/)).toHaveCount(0);
+  await expect(upgrade).toHaveAttribute("aria-disabled", "false");
+  await expect(rows.filter({ hasText: "Codex" })).toContainText("Update installs 0.10.261105.");
+  await page.screenshot({ path: path.join(output, "software-update-failed.png"), fullPage: true });
+  await upgrade.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("akm is updated to 0.10.261105.", { exact: true })).toBeVisible();
+  // The upgrade ends with a re-check, and then the page says one thing: what is installed is the newest, with nothing
+  // left to press. The button is gone, so focus is on the row it belonged to.
+  await expect(hostCli).toHaveAttribute("aria-busy", "false");
+  await expect(upgrade).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: /^akm/ })).toBeFocused();
+  await expect(hostCli).toContainText(/akm\s*0\.10\.261105\s*Up to date/);
+  await expect(page.getByText(/is available/)).toHaveCount(0);
+  await expect(rows.filter({ hasText: "Codex" })).toHaveText(/^\s*Codex\s*0\.10\.261105\s*Up to date\./);
   await page.waitForFunction(() => document.getAnimations().length === 0);
   const commands = (await readFile(path.join(server.root, "commands.jsonl"), "utf8"))
     .trim()
@@ -179,8 +259,6 @@ else {process.exitCode=1}
   assert.ok(!commands.some((item) => item.name === "akm" && item.args.includes("--next")));
   assert.ok(!commands.some((item) => item.args.includes("trust") || item.args.includes("--allow-downgrade")));
 
-  const output = process.env.AKM_DESKTOP_SCREENSHOTS || path.join(server.root, "screenshots");
-  await mkdir(output, { recursive: true });
   for (const [width, height] of [
     [1280, 860],
     [900, 593],
@@ -210,6 +288,7 @@ else {process.exitCode=1}
   let prereleaseBuild = false;
   let refused = false;
   let unverifiedTarget = false;
+  let otherAgents = false;
   await page.route("**/api/desktop/software", async (route) => {
     if (route.request().method() !== "GET") return route.continue();
     const response = await route.fetch();
@@ -218,8 +297,25 @@ else {process.exitCode=1}
     if (unverifiedTarget) {
       body.data.hostVersion.upgrade = "unknown";
       body.data.host.upgrade.updateAvailable = true;
-      body.data.host.upgrade.channel = body.data.preferences?.pluginChannel ?? "latest";
+      body.data.host.upgrade.channel = body.data.channel;
       delete body.data.host.upgrade.latestVersion;
+    }
+    if (otherAgents) {
+      const on = body.data.host.upgrade.channel;
+      // OpenCode's config names the plugin, and akm read the build OpenCode fetched.
+      Object.assign(
+        body.data.host.harnesses.find((item) => item.id === "opencode"),
+        { installed: true, runnable: true, plugin: { state: "configured" } },
+      );
+      // Claude Code lists the user's installation; akm's plan is for the oldest one, in a project.
+      Object.assign(
+        body.data.host.harnesses.find((item) => item.id === "claude"),
+        { installed: true, runnable: true, plugin: { state: "installed", version: "0.10.200" } },
+      );
+      body.data.host.upgrade.plugins.push(
+        { harness: "opencode", outcome: "current", channel: on, from: "0.10.261105", to: "0.10.261105" },
+        { harness: "claude-code", outcome: "pending", channel: on, from: "0.10.100", to: "0.10.200" },
+      );
     }
     if (prereleaseBuild) body.data.desktop.version = "0.10.261106-beta.1";
     if (refused) {
@@ -246,21 +342,16 @@ else {process.exitCode=1}
     element.dataset.sameNode = "yes";
   });
   const version = "0.10.261106";
-  // Why this copy does not check is a detail, and it is there.
-  const why = {
-    off: "Turned off by AKM_DESKTOP_UPDATES=off",
-    "not-appimage": "On Linux, only the AppImage checks for updates",
-    development: "A development run does not check for updates",
-  };
   // Strings, so the comparison ignores how the template wraps its lines.
   for (const [next, text] of [
     [{ state: "downloading", version }, "Downloading version 0.10.261106. It installs when you quit AKM Desktop."],
     [{ state: "downloaded", version }, "Version 0.10.261106 is ready. It installs when you quit AKM Desktop."],
     [{ state: "error", during: "download", version, error: "disk full" }, "Could not download version 0.10.261106."],
     [{ state: "error", during: "check", error: "offline" }, "Could not check for updates."],
-    [{ state: "unsupported", reason: "off" }, "Update checks are turned off."],
-    [{ state: "unsupported", reason: "not-appimage" }, "It does not update by itself."],
-    [{ state: "unsupported", reason: "development" }, "It does not update by itself."],
+    // Why this copy does not update is the state, said once.
+    [{ state: "unsupported", reason: "off" }, "Update checks are turned off by AKM_DESKTOP_UPDATES=off."],
+    [{ state: "unsupported", reason: "not-appimage" }, "On Linux, only the AppImage updates itself."],
+    [{ state: "unsupported", reason: "development" }, "A development run does not update itself."],
     [{ state: "current" }, "Up to date"],
     [{ state: "available", version }, "Version 0.10.261106 is available."],
   ]) {
@@ -268,8 +359,6 @@ else {process.exitCode=1}
     update = { ...next, channel: "stable" };
     await readAgain(following);
     await expect(status).toContainText(text);
-    if (why[next.reason])
-      await expect(page.getByRole("definition").filter({ hasText: why[next.reason] }), next.reason).toBeVisible();
     assert.equal(await status.getAttribute("data-same-node"), "yes", `${next.state}: the same live region`);
   }
   await expect(page.getByRole("link", { name: "Download version 0.10.261106", exact: true })).toHaveAttribute(
@@ -294,9 +383,21 @@ else {process.exitCode=1}
   const installUpdate = page.getByRole("button", { name: "Update akm and plugins", exact: true });
   await expect(installUpdate).toBeDisabled();
   await expect(installUpdate).toHaveAccessibleDescription(/could not/);
+  // Verified, and akm and the plugin are already the newest: nothing is left to press.
   unverifiedTarget = false;
   await readAgain(false);
+  await expect(installUpdate).toHaveCount(0);
+  // A row's version is the build its sentence is about, and the sentence is one state: an OpenCode plugin akm read
+  // says only that, and a Claude Code plugin with an older installation in a project shows that one.
+  otherAgents = true;
+  await readAgain(false);
+  await expect(rows.filter({ hasText: "OpenCode" })).toHaveText(/^\s*OpenCode\s*0\.10\.261105\s*Up to date\.\s*$/);
+  await expect(rows.filter({ hasText: "Claude Code" })).toHaveText(
+    /^\s*Claude Code\s*0\.10\.100\s*Update installs 0\.10\.200\.\s*$/,
+  );
   await expect(installUpdate).toBeEnabled();
+  otherAgents = false;
+  await readAgain(false);
   // An install the host will refuse is not a dead button (it used to be disabled with no reason given when the host
   // CLI could not run): it is operable, the reason arrives as an alert, and focus stays on the button.
   refused = true;

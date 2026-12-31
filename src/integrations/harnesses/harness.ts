@@ -20,6 +20,7 @@
 
 import type { LoweringNotice } from "../../execution/resolved-request";
 import type { SessionLogHarness } from "../session-logs/types";
+import type { HarnessPlugin } from "./plugin";
 
 /** What a request is lowered for: a harness, or akm's own runtime. */
 export interface LowerTarget {
@@ -126,6 +127,8 @@ export interface AkmHarness extends LowerTarget {
    */
   readonly presenceEnv?: readonly string[];
   readonly sessionLogProvider?: () => SessionLogHarness;
+  /** The akm plugins this harness loads, which `akm upgrade` keeps current. Absent: akm ships no plugin for it. */
+  readonly plugins?: readonly HarnessPlugin[];
   /** Turn one request into the command to spawn. */
   build(spawn: HarnessSpawn, request: AgentDispatchRequest): BuiltCommand;
 }

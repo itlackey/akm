@@ -16,21 +16,15 @@ const file = path.join(
 export type Theme = "system" | "light" | "dark";
 /** Which release line Desktop's own updater follows; absent means the stage of the embedded version. */
 export type UpdateChannel = "stable" | "prerelease";
-/** The npm/marketplace channel new harness plugins install from; absent means the stage of the embedded version. */
-export type PluginChannel = "latest" | "next";
 export interface Preferences {
   theme: Theme;
   updateChannel?: UpdateChannel;
-  pluginChannel?: PluginChannel;
 }
 export function validTheme(value: unknown): value is Theme {
   return value === "system" || value === "light" || value === "dark";
 }
 export function validUpdateChannel(value: unknown): value is UpdateChannel {
   return value === "stable" || value === "prerelease";
-}
-export function validPluginChannel(value: unknown): value is PluginChannel {
-  return value === "latest" || value === "next";
 }
 /** The saved file exists but cannot be used. `damaged` is a file that was read and is not a preferences object; otherwise it could not be read at all. */
 export class PreferencesUnreadable extends Error {
@@ -56,10 +50,19 @@ export async function readPreferences(): Promise<Preferences> {
     return {
       theme: validTheme(value?.theme) ? value.theme : "system",
       ...(validUpdateChannel(value?.updateChannel) ? { updateChannel: value.updateChannel } : {}),
-      ...(validPluginChannel(value?.pluginChannel) ? { pluginChannel: value.pluginChannel } : {}),
     };
   } catch (error) {
     throw new PreferencesUnreadable(error, true);
+  }
+}
+// TODO(0.11:reader-conversions): remove with its caller, once no preferences file from before akm recorded its own channel is left.
+/** The channel an older AKM Desktop saved here for akm and its plugins; akm records it now (`upgrade.channel`). */
+export async function savedPluginChannel(): Promise<"latest" | "next" | undefined> {
+  try {
+    const saved = JSON.parse(await readFile(file, "utf8"))?.pluginChannel;
+    return saved === "latest" || saved === "next" ? saved : undefined;
+  } catch {
+    return undefined;
   }
 }
 /** What the views show: the saved preferences, or the defaults with `unreadable` saying which file could not be read and why. */

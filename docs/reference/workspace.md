@@ -1021,8 +1021,11 @@ it takes. akm decides what to ask and how to read the answer, from the same tabl
 runs the program, so it keeps its own PATH, environment, process group and time limits. The first two only read, and both reject
 when the harness fails, answers something unrecognised, or is an OpenCode of an unsupported major.
 
-`plugins.followedChannel(version)` is the release channel (`latest` or `next`) the akm at that version follows while no
-other is chosen.
+`plugins.followedChannel(version)` is the release channel (`latest` or `next`) akm follows: the one the last
+`akm upgrade --channel` recorded as `upgrade.channel` in the config file, else the one the akm at that version came
+from. `plugins.followChannel(channel)` records one, as `akm upgrade --channel` does, and throws when the config cannot
+be loaded. `plugins.label(harness)` is the name a person knows a plugin's harness by (`Claude Code`, `OpenCode 2`),
+from the `harness` id of an `akm upgrade` result.
 
 Input, for the other two:
 

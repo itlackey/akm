@@ -152,13 +152,13 @@ opencode plugin add akm-opencode-v2
 
 This installs the package and adds it to `plugins` in the global config.
 
-**Updating.** `akm upgrade` refreshes the cached plugin of each major it finds,
-holds the CLI to the `akm-cli` those plugins pin, and leaves a plugin alone
-whose config pins another spec such as `akm-opencode@0.8.0`. Use
-`akm upgrade --channel next` with `akm-opencode@next` / `akm-opencode-v2@next` in the
-config to follow prereleases. The exact rules are in the
+**Updating.** `akm upgrade` updates the plugin the global OpenCode config names
+for each major it finds, and leaves one alone whose config holds it to one
+build, such as `akm-opencode@0.8.0`. `akm upgrade --channel next` changes the
+config to `akm-opencode@next` / `akm-opencode-v2@next`, which follow
+prereleases. The exact rules are in the
 [`akm upgrade` reference](../reference/cli.md#harness-plugins). `akm doctor`
-warns when either plugin's bundled `akm-cli` differs from the running CLI.
+warns when either plugin is behind the newest build of its channel.
 
 **Which OpenCode akm runs** does not depend on the plugin: the `opencode`
 harness runs your OpenCode through its CLI (OpenCode 2; OpenCode 1 still runs through 0.10 and prints a deprecation notice), and akm's own

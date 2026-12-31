@@ -9,10 +9,24 @@ import path from "node:path";
 import test, { after } from "node:test";
 import { activity } from "akm-cli/workspace";
 import { HostTools, hostEnvironment, runHost, summarizeUpgrade } from "../src/lib/server/features/host-tools.ts";
-import { planIsFor, planText, upgradeOutcomeText } from "../src/lib/upgrade-outcome.ts";
+import { planIsFor, planText } from "../src/lib/upgrade-outcome.ts";
 
 const temporary = [];
 after(() => Promise.all(temporary.map((dir) => rm(dir, { recursive: true, force: true }))));
+// The channel akm follows is read from, and recorded in, akm's config: each fixture has its own, never this computer's.
+const akmDirs = {
+  XDG_CONFIG_HOME: ".config",
+  XDG_CACHE_HOME: ".cache",
+  XDG_DATA_HOME: ".data",
+  XDG_STATE_HOME: ".state",
+};
+/** Points akm's own directories (config, and the cache its config backups go to) under `home`. */
+const akmHome = (home) => {
+  for (const [key, dir] of Object.entries(akmDirs)) process.env[key] = path.join(home, dir);
+};
+for (const key of Object.keys(process.env)) if (/^AKM_.*_(DIR|FILE)$/.test(key)) delete process.env[key];
+temporary.push(await mkdtemp(path.join(os.tmpdir(), "akm-host-config-")));
+akmHome(temporary[0]);
 
 test("host environment finds conventional user tools without running profiles or leaking desktop/launcher state", async () => {
   const home = await mkdtemp(path.join(os.tmpdir(), "akm-host-env-"));
@@ -68,6 +82,7 @@ async function hostFixture({
     XDG_CONFIG_HOME: path.join(home, ".config"),
     LOCALAPPDATA: path.join(home, "AppData", "Local"),
   };
+  akmHome(home);
   const manager = new HostTools({
     home,
     env,
@@ -159,8 +174,13 @@ async function hostFixture({
   return { manager, home, calls, installed, configured, installerUrls, installBun: () => (hasBun = true) };
 }
 
+const UPGRADED = {
+  after: "0.10.261105",
+  body: { currentVersion: "0.10.261104", newVersion: "0.10.261105", upgraded: true, plugins: [] },
+};
+
 test("host checks are read-only and upgrades invoke the existing CLI, not the bundled engine", async () => {
-  const f = await hostFixture();
+  const f = await hostFixture({ upgradeResult: UPGRADED });
   f.manager.start("check");
   await f.manager.pending;
   assert.equal(f.manager.snapshot().upgrade.updateAvailable, true);
@@ -179,7 +199,7 @@ test("host checks are read-only and upgrades invoke the existing CLI, not the bu
     ),
   );
   assert.ok(!f.calls.some((call) => call.args.includes("--allow-downgrade") || call.args.includes("--next")));
-  assert.match(f.manager.snapshot().receipt, /akm and its plugins are updated/);
+  assert.equal(f.manager.snapshot().receipt, "akm is updated to 0.10.261105.");
   assert.deepEqual(
     summarizeUpgrade({ latestVersion: "1.0.0", credentials: "secret", migration: { files: ["private"] } }),
     { latestVersion: "1.0.0" },
@@ -219,22 +239,44 @@ test("each entry of akm's plan reads in words from akm's fields alone: the plan,
         to: "0.10.261131-beta",
         message: "would configure channel latest → next",
       },
-      { harness: "codex", outcome: "current", channel: "next", from: "0.10.261131-beta", to: "0.10.261131-beta" },
+      {
+        harness: "codex",
+        outcome: "current",
+        channel: "next",
+        from: "0.10.261131-beta",
+        to: "0.10.261131-beta",
+        // What akm 0.10.261214 sends for a plugin it leaves alone: its own log of the run, not a reason.
+        message:
+          "codex stays at 0.10.261131-beta; next has nothing newer; engine skew: akm@akm-plugins (Codex): installed 0.10.261131-beta (next channel) — newest release was not probed — bundles akm-cli 0.10.261130, older than the running CLI 0.10.261131; both share the same databases",
+      },
       { harness: "opencode", outcome: "deferred", channel: "latest", message: "OpenCode is running" },
       { harness: "opencode-v2", outcome: "unknown", channel: "next" },
       { harness: "codex", outcome: "unknown", channel: "latest", message: "the newest release could not be read" },
+      // The channel asked for holds the build the plugin has: only the channel changes.
+      { harness: "claude-code", outcome: "pending", channel: "latest", from: "0.10.261130", to: "0.10.261130" },
     ],
   });
   assert.deepEqual(plugins.map(planText), [
-    "Update installs 0.10.261131-beta (would configure channel latest → next).",
+    "Update installs 0.10.261131-beta.",
     "Up to date.",
-    "Waiting. Close the agent, then update again (OpenCode is running).",
-    "Not checked.",
-    "Not checked (the newest release could not be read).",
+    "Waiting. Close the agent, then update again.",
+    "Could not check for a newer release. Check for updates again.",
+    "Could not check for a newer release. Check for updates again.",
+    "Update changes its release channel.",
   ]);
+  // A plugin akm leaves alone says what to do about it, in akm's words; one it could not update says where to look.
   assert.equal(
-    upgradeOutcomeText(plugins[0]),
-    "Claude Code plugin, on stable releases: Update installs 0.10.261131-beta (would configure channel latest → next).",
+    planText({
+      harness: "codex",
+      outcome: "skipped",
+      reason:
+        "the akm-plugins marketplace does not come from Git, so it has no release channels; `akm upgrade` with no channel updates the plugin from its source",
+    }),
+    "Left as it is: the akm-plugins marketplace does not come from Git, so it has no release channels; `akm upgrade` with no channel updates the plugin from its source.",
+  );
+  assert.equal(
+    planText({ harness: "codex", outcome: "failed", reason: "`codex plugin marketplace upgrade` failed: boom" }),
+    "akm could not check it. Run akm upgrade --check in a terminal to see why.",
   );
 });
 
@@ -453,7 +495,7 @@ test("the CLI upgrade asks akm for its target right before it runs and refuses o
   assert.ok(there.calls.some((call) => call.args.join(" ") === "upgrade --channel latest --format json"));
 });
 
-test("a nonzero upgrade keeps akm's redacted result and shows the version actually installed (#1609-6)", async () => {
+test("a nonzero upgrade says what did not finish, and the page's plan is a fresh check with the version installed now (#1609-6)", async () => {
   const f = await hostFixture({
     upgradeResult: {
       exit: true,
@@ -471,15 +513,97 @@ test("a nonzero upgrade keeps akm's redacted result and shows the version actual
   f.manager.start("upgrade-cli");
   await f.manager.pending;
   const snapshot = f.manager.snapshot();
-  assert.match(snapshot.error, /the migration blocked, the opencode plugin failed/);
+  // Each step that failed is named, and akm's own reason for the plugin is the detail under it.
+  assert.equal(
+    snapshot.error,
+    "The update did not finish: the migration blocked, the OpenCode plugin could not be updated. The versions shown are the ones installed now. Run akm upgrade in a terminal to see more.",
+  );
+  assert.equal(snapshot.errorDetail, "OpenCode: line one npm ERR");
   assert.equal(snapshot.cli.version, "0.10.261105", "inventory is refreshed after the partial change");
-  assert.equal(snapshot.action.upgrade.migration, "blocked");
+  // The plan is what akm answers after the update, never the update's own result: Update can be verified and tried again.
+  assert.deepEqual(upgradeCalls(f).slice(-2), [
+    "upgrade --channel latest --format json",
+    "upgrade --check --channel latest --format json",
+  ]);
+  assert.equal(typeof snapshot.upgrade.latestVersion, "string");
+  assert.notEqual(snapshot.upgrade.migration, "blocked");
   assert.equal(snapshot.receipt, undefined);
   const shown = JSON.stringify(snapshot);
   assert.ok(!shown.includes("TOKEN-SENTINEL") && !shown.includes("/home/secret"), "no raw payloads");
 });
 
-test("a nonzero upgrade with no failed step shows what akm reported as not done", async () => {
+test("a plugin akm could not update is named with akm's reason, and no terminal command is offered for it", async () => {
+  const install = "`claude plugin install akm@akm-plugins --scope user`";
+  const reason = `${install} failed: boom. Claude Code removed the plugin for the switch and it is not back as it was; run ${install}`;
+  const f = await hostFixture({
+    upgradeResult: {
+      exit: true,
+      body: {
+        currentVersion: "0.10.261104",
+        newVersion: "0.10.261104",
+        upgraded: false,
+        targetChannel: "next",
+        channelNotRecorded: "Failed to parse config JSON at /home/person/.config/akm/config.json",
+        migration: { status: "current" },
+        plugins: [
+          { harness: "claude-code", outcome: "failed", targetChannel: "next", message: reason },
+          {
+            harness: "opencode-v2",
+            outcome: "failed",
+            message: "`opencode plugin update akm-opencode-v2` failed: boom",
+          },
+          { harness: "codex", outcome: "updated", channel: "next" },
+        ],
+      },
+    },
+  });
+  f.manager.start("upgrade-cli");
+  await f.manager.pending;
+  const snapshot = f.manager.snapshot();
+  assert.equal(
+    snapshot.error,
+    "The update did not finish: akm could not save the release channel, the Claude Code plugin could not be updated, the OpenCode 2 plugin could not be updated. The versions shown are the ones installed now.",
+  );
+  assert.equal(
+    snapshot.errorDetail,
+    [
+      "Failed to parse config JSON at /home/person/.config/akm/config.json",
+      `Claude Code: ${reason}`,
+      "OpenCode 2: `opencode plugin update akm-opencode-v2` failed: boom",
+    ].join("\n"),
+  );
+});
+
+test("the channel of akm and its plugins is akm's own: akm is asked for the one it follows, and a choice is recorded in akm's config", async () => {
+  // With none recorded: the one the installed akm came from.
+  const f = await hostFixture();
+  f.manager.start("check");
+  await f.manager.pending;
+  assert.equal(upgradeCalls(f).at(-1), "upgrade --check --channel latest --format json");
+  const prerelease = await hostFixture({ cliVersion: "0.10.261105-beta.1" });
+  prerelease.manager.start("check");
+  await prerelease.manager.pending;
+  assert.equal(upgradeCalls(prerelease).at(-1), "upgrade --check --channel next --format json");
+  // A choice is recorded before the check, so the check and every later action ask akm for it.
+  const chosen = await hostFixture();
+  const config = path.join(chosen.home, ".config", "akm", "config.json");
+  chosen.manager.start("check", undefined, "next");
+  await chosen.manager.pending;
+  assert.equal(JSON.parse(await readFile(config, "utf8")).upgrade.channel, "next");
+  assert.equal(upgradeCalls(chosen).at(-1), "upgrade --check --channel next --format json");
+  chosen.manager.start("upgrade-cli");
+  await chosen.manager.pending;
+  assert.ok(upgradeCalls(chosen).includes("upgrade --channel next --format json"));
+  // A config akm cannot load cannot take the choice: nothing is started, and the reason names the file.
+  await writeFile(config, "{ not json");
+  assert.throws(
+    () => chosen.manager.start("check", undefined, "latest"),
+    /^Error: The channel was not saved\. Failed to parse config JSON at .*config\.json/,
+  );
+  assert.equal(chosen.manager.pending, undefined);
+});
+
+test("a nonzero upgrade with no failed step says a plugin was not updated, and leaves the reason to its row", async () => {
   const f = await hostFixture({
     upgradeResult: {
       exit: true,
@@ -499,12 +623,8 @@ test("a nonzero upgrade with no failed step shows what akm reported as not done"
   f.manager.start("upgrade-cli");
   await f.manager.pending;
   const snapshot = f.manager.snapshot();
-  assert.equal(
-    snapshot.error,
-    "The update did not finish. akm reported: akm v0.10.261104 is already the latest version; " +
-      "the opencode plugin was deferred (OpenCode is running). The versions shown are the ones installed now.",
-  );
-  assert.equal(snapshot.action.upgrade.plugins[1].outcome, "deferred");
+  assert.equal(snapshot.error, "The update did not finish: a plugin was not updated. Its row says what to do.");
+  assert.equal(upgradeCalls(f).at(-1), "upgrade --check --channel latest --format json");
 });
 
 test("a nonzero upgrade that reports nothing unfinished says akm gave no reason", async () => {
@@ -516,31 +636,23 @@ test("a nonzero upgrade that reports nothing unfinished says akm gave no reason"
   assert.match(f.manager.snapshot().error, /did not finish, and akm gave no reason/);
 });
 
-test("deferred plugins keep their reasons, apart from the check that follows (#1609-7)", async () => {
-  const f = await hostFixture({
-    upgradeResult: {
-      body: {
-        currentVersion: "0.10.261104",
-        latestVersion: "0.10.261104",
-        updateAvailable: false,
-        plugins: [{ harness: "opencode", outcome: "deferred", message: "OpenCode is running", backups: ["/secret"] }],
-      },
-    },
-  });
+test("a plugin akm deferred is in the plan after the update, from the check that follows (#1609-7)", async () => {
+  // akm defers the plugin of a running agent in the update and in the check after it.
+  const body = {
+    currentVersion: "0.10.261104",
+    latestVersion: "0.10.261104",
+    updateAvailable: false,
+    plugins: [{ harness: "opencode", outcome: "deferred", message: "OpenCode is running", backups: ["/secret"] }],
+  };
+  const f = await hostFixture({ extra: (args) => (args[0] === "upgrade" ? JSON.stringify(body) : undefined) });
   f.manager.start("upgrade-cli");
   await f.manager.pending;
   let snapshot = f.manager.snapshot();
-  assert.deepEqual(snapshot.action.upgrade.plugins, [
-    { harness: "opencode", outcome: "deferred", reason: "OpenCode is running" },
-  ]);
-  assert.equal(
-    snapshot.command,
-    "akm upgrade --channel latest --format json",
-    "the check does not replace the action's command",
-  );
-  assert.match(snapshot.receipt, /akm and its plugins are updated/);
+  assert.deepEqual(snapshot.upgrade.plugins, [{ harness: "opencode", outcome: "deferred" }]);
+  assert.equal(snapshot.receipt, undefined, "akm stayed where it was, so nothing is said of it");
   // The follow-up check fails after the action went through: a partial outcome, the receipt stays.
   const g = await hostFixture({
+    upgradeResult: UPGRADED,
     extra: (args) => {
       if (args.includes("--check") && g.after) throw new Error("offline");
       if (args[0] === "upgrade" && !args.includes("--check")) g.after = true;
@@ -550,9 +662,10 @@ test("deferred plugins keep their reasons, apart from the check that follows (#1
   g.manager.start("upgrade-cli");
   await g.manager.pending;
   snapshot = g.manager.snapshot();
-  assert.match(snapshot.receipt, /akm and its plugins are updated/);
+  assert.equal(snapshot.receipt, "akm is updated to 0.10.261105.");
   assert.match(snapshot.error, /change was made, but the check after it failed/);
-  assert.equal(snapshot.command, "akm upgrade --channel latest --format json");
+  // The plan made before the update is not left on the page as if it still held.
+  assert.equal(snapshot.upgrade, undefined);
 });
 
 test("a timed-out parent and its descendants are ended, and no overlapping retry starts until a check (#1609-9)", async (t) => {
@@ -621,51 +734,40 @@ test("a prerelease choice is not silently dropped when akm-plugins already exist
   assert.ok(fresh.calls.some((call) => call.args.includes("itlackey/akm-plugins@next")));
 });
 
-test("Check and Update run akm's one plan for the chosen channel: --check --channel, then --channel, never --next", async () => {
-  for (const channel of ["latest", "next"]) {
-    const f = await hostFixture();
+const upgradeCalls = (f) => f.calls.filter((call) => call.args[0] === "upgrade").map((call) => call.args.join(" "));
+
+test("Check and Update ask akm for the channel the page shows: the saved one, else the one the installed akm follows", async () => {
+  for (const [channel, flag, cliVersion] of [
+    [undefined, " --channel latest", "0.10.261104"],
+    [undefined, " --channel next", "0.10.261104-beta.1"],
+    ["latest", " --channel latest", "0.10.261104-beta.1"],
+    ["next", " --channel next", "0.10.261104"],
+  ]) {
+    const f = await hostFixture({ cliVersion });
     f.manager.start("check", undefined, channel);
     await f.manager.pending;
     f.manager.start("upgrade-cli", undefined, channel);
     await f.manager.pending;
-    const upgrades = f.calls.filter((call) => call.args[0] === "upgrade").map((call) => call.args.join(" "));
-    assert.deepEqual(upgrades, [
-      `upgrade --check --channel ${channel} --format json`,
-      `upgrade --channel ${channel} --format json`,
-      `upgrade --check --channel ${channel} --format json`,
+    assert.deepEqual(upgradeCalls(f), [
+      `upgrade --check${flag} --format json`,
+      `upgrade${flag} --format json`,
+      `upgrade --check${flag} --format json`,
     ]);
     assert.ok(!f.calls.some((call) => call.args.includes("--next") || call.args.includes("--quiet")));
-    assert.equal(f.manager.snapshot().command, `akm upgrade --channel ${channel} --format json`);
   }
   const f = await hostFixture();
   assert.throws(() => f.manager.start("upgrade-cli", undefined, "beta"), /Invalid software action/);
 });
 
-test("with no saved choice the channel is the one the installed akm follows, and no command is run to learn it", async () => {
-  const calls = (f) => f.calls.filter((call) => call.args[0] === "upgrade").map((call) => call.args.join(" "));
-  const f = await hostFixture({ cliVersion: "0.10.261104-beta" });
-  f.manager.start("check");
-  await f.manager.pending;
-  assert.deepEqual(calls(f), ["upgrade --check --channel next --format json"]);
-  f.calls.length = 0;
-  f.manager.start("upgrade-cli");
-  await f.manager.pending;
-  assert.deepEqual(calls(f), ["upgrade --channel next --format json", "upgrade --check --channel next --format json"]);
-  // A stable CLI is followed the same way.
-  const stable = await hostFixture();
-  stable.manager.start("check");
-  await stable.manager.pending;
-  assert.deepEqual(calls(stable), ["upgrade --check --channel latest --format json"]);
-  // No host CLI: there is nothing to follow and nothing to install a plugin into, so no akm command runs.
+test("with no host akm there is nothing to check and nothing to install a plugin into", async () => {
   const bare = await hostFixture({ absent: true });
   bare.manager.start("install-plugin", "claude");
   await bare.manager.pending;
   assert.match(bare.manager.snapshot().error, /Install akm and the agent first/);
-  assert.deepEqual(calls(bare), []);
-  // Installing the CLI makes it a host CLI to follow, so the check after it is for the channel of the new one.
+  assert.deepEqual(upgradeCalls(bare), []);
   bare.manager.start("install-cli");
   await bare.manager.pending;
-  assert.deepEqual(calls(bare), ["upgrade --check --channel latest --format json"]);
+  assert.deepEqual(upgradeCalls(bare), ["upgrade --check --channel latest --format json"]);
 });
 
 test("a check runs each program once", async () => {
@@ -685,9 +787,10 @@ test("a prerelease CLI with Claude and Codex on stable and the channel on Prerel
     targetChannel: "next",
     ...(updated
       ? { outcome: "current", from: "0.10.261131-beta", to: "0.10.261131-beta" }
-      : { outcome: "pending", from, to: "0.10.261131-beta", message: "would configure channel latest → next" }),
+      : { outcome: "pending", from, to: "0.10.261131-beta" }),
   });
   const f = await hostFixture({
+    cliVersion: "0.10.261131-beta",
     extra: (args) => {
       if (args[0] !== "upgrade") return undefined;
       if (!args.includes("--check")) updated = true;
@@ -706,6 +809,7 @@ test("a prerelease CLI with Claude and Codex on stable and the channel on Prerel
   });
   f.manager.start("check", undefined, "next");
   await f.manager.pending;
+  assert.deepEqual(upgradeCalls(f), ["upgrade --check --channel next --format json"]);
   const plan = f.manager.snapshot().upgrade;
   assert.deepEqual(
     plan.plugins.map((item) => [item.harness, item.channel, item.outcome, item.from, item.to]),
@@ -825,7 +929,7 @@ test("a link in the install directory is another installer's: never Desktop's to
   assert.equal(regular.manager.state.cliManaged, true);
 });
 
-test("an Update checks the chosen channel afterwards, a timed-out check is not unsettled, output over the cap is, and a new check clears the old action (#1609)", async () => {
+test("an Update checks the chosen channel afterwards, a timed-out check is not unsettled, and output over the cap is (#1609)", async () => {
   const f = await hostFixture();
   f.manager.start("upgrade-cli", undefined, "next");
   await f.manager.pending;
@@ -835,10 +939,6 @@ test("an Update checks the chosen channel afterwards, a timed-out check is not u
     .at(-1)
     .args.join(" ");
   assert.equal(last, "upgrade --check --channel next --format json");
-  assert.ok(f.manager.snapshot().action);
-  f.manager.start("check");
-  assert.equal(f.manager.snapshot().action, undefined, "the earlier action's outcome lines go when a new check starts");
-  await f.manager.pending;
   let hang = true;
   const g = await hostFixture({
     extra: (args) => {

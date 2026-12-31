@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { fork, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import http from "node:http";
 import { createRequire } from "node:module";
 import net from "node:net";
@@ -31,10 +31,11 @@ async function login(origin, secret) {
   return response.headers.get("set-cookie").split(";")[0];
 }
 
-async function launch(t, { runtime = process.execPath, electronMode = false } = {}) {
+async function launch(t, { runtime = process.execPath, electronMode = false, configure } = {}) {
   const secret = randomBytes(32).toString("hex");
   const fixture = await createFixture({ packageRoot: appRoot });
   t.after(() => fixture.cleanup());
+  await configure?.(fixture);
   const child = fork(path.join(appRoot, "server/server.mjs"), [], {
     execPath: runtime,
     execArgv: [],
@@ -164,19 +165,17 @@ test("loopback session, authentication and strict write origin", async (t) => {
       .theme,
     "dark",
   );
-  // The update and plugin channels are saved beside the theme, validated, and reported with the software snapshot (F3, F14).
+  // Desktop's own update channel is saved beside the theme and validated (F3).
   assert.equal((await app.request("/desktop/preferences", { updateChannel: "weekly" })).status, 400);
-  assert.equal((await app.request("/desktop/preferences", { pluginChannel: "beta" })).status, 400);
-  assert.equal(
-    (await app.request("/desktop/preferences", { updateChannel: "prerelease", pluginChannel: "next" })).status,
-    200,
-  );
+  assert.equal((await app.request("/desktop/preferences", { updateChannel: "prerelease" })).status, 200);
   assert.deepEqual((await (await app.request("/desktop/preferences")).json()).data, {
     theme: "dark",
     updateChannel: "prerelease",
-    pluginChannel: "next",
   });
-  assert.equal((await (await app.request("/desktop/software")).json()).data.preferences.pluginChannel, "next");
+  // The channel of akm and its plugins is akm's own (F14): with none recorded and no akm checked yet, the one this
+  // app's akm came from. Only a channel akm has can be chosen.
+  assert.equal(software.channel, /-/.test(desktop.data.akmVersion) ? "next" : "latest");
+  assert.equal((await app.request("/desktop/software", { action: "check", channel: "beta" })).status, 400);
   const configResponse = await app.request("/config");
   const configText = await configResponse.text();
   assert.ok(!configText.includes(app.secret), "The secret must never be returned by AKM config inspection");
@@ -307,6 +306,26 @@ export const handler = (req, res) => res.end('loaded');
  * Starts the server with the flags `argsFor(port)` gives for a free port (see `withFreePort`), then talks to its bind
  * address while claiming the configured host name.
  */
+test("the channel an older AKM Desktop saved for akm and its plugins is recorded in akm once, and leaves the preferences", async (t) => {
+  let preferences;
+  const app = await launch(t, {
+    configure: async (fixture) => {
+      preferences = path.join(fixture.env.XDG_CONFIG_HOME, "akm-desktop/preferences.json");
+      await mkdir(path.dirname(preferences), { recursive: true });
+      await writeFile(preferences, '{"theme":"dark","updateChannel":"stable","pluginChannel":"next"}\n');
+    },
+  });
+  const config = path.join(app.fixture.env.AKM_CONFIG_DIR, "config.json");
+  const carried = async () => JSON.parse(await readFile(config, "utf8")).upgrade?.channel === "next";
+  for (let tries = 0; tries < 100 && !(await carried().catch(() => false)); tries++)
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.ok(await carried(), "akm's config has the channel");
+  for (let tries = 0; tries < 100 && (await readFile(preferences, "utf8")).includes("pluginChannel"); tries++)
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(await readFile(preferences, "utf8"), '{"theme":"dark","updateChannel":"stable"}\n');
+  assert.equal((await (await app.request("/desktop/software")).json()).data.channel, "next");
+});
+
 async function launchWith(t, argsFor) {
   const secret = randomBytes(32).toString("hex");
   const fixture = await createFixture({ packageRoot: appRoot });

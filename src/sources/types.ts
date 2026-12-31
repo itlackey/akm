@@ -586,22 +586,21 @@ export interface ShowResponse extends FragmentProvenance {
   contentBudget?: { maxTokens: number; estimatedTokens: number; truncated: boolean };
 }
 
-/** The agent harnesses whose akm plugin `akm upgrade` keeps current: one row of `PLUGIN_HOSTS` each. */
+/** The akm plugins `akm upgrade` keeps current, as its result names them; each is declared by its harness (`HarnessPlugin`). */
 export const PLUGIN_HARNESSES = ["claude-code", "codex", "opencode", "opencode-v2"] as const;
 export type PluginHarness = (typeof PLUGIN_HARNESSES)[number];
 
 /**
- * What `akm upgrade` did (or, under `--check`, would do) for one harness's akm
- * plugin. `pending` and `unknown` appear only in a `--check` result: `pending` is an
- * exact comparison (`to` is the version the update installs), `unknown` means the marketplace could not be read.
+ * What `akm upgrade` did (or, under `--check`, would do) for one harness's akm plugin: the build it moved `from` and
+ * `to`, and the `channel` the plugin follows afterwards. `pending` and `unknown` appear only under `--check`: `pending`
+ * names in `to` the build an update installs, `unknown` means the newest release could not be read. `message` is set
+ * only where the plugin was left as it was for a reason: `skipped`, `deferred`, `failed` and `unknown`.
  */
 export interface PluginUpgradeEntry {
   harness: PluginHarness;
-  channel?: UpgradeChannel | "pinned" | "unknown";
-  previousChannel?: UpgradeChannel | "pinned" | "unknown";
+  channel?: UpgradeChannel | "pinned";
+  /** The channel `--channel` asked for. */
   targetChannel?: UpgradeChannel;
-  channelMismatch?: boolean;
-  backups?: string[];
   outcome: "updated" | "current" | "skipped" | "deferred" | "failed" | "pending" | "unknown";
   from?: string;
   to?: string;
@@ -654,6 +653,8 @@ export interface UpgradeResponse {
   channel?: UpgradeChannel;
   currentChannel?: UpgradeChannel;
   targetChannel?: UpgradeChannel;
+  /** Why the channel `--channel` asked for could not be saved as the one akm follows; the run did everything else. */
+  channelNotRecorded?: string;
   /** The per-harness plugin step that follows the CLI step. */
   plugins?: PluginUpgradeEntry[];
 }

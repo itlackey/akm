@@ -14,23 +14,21 @@
  * that could disagree with it during the gap between a GitHub release and
  * its npm publish step.
  *
- * Modelled 1:1 on `plugin-staleness.ts`'s shape: an injectable network seam,
+ * The shape of the other network advisories: an injectable network seam,
  * best-effort, silent-on-failure (never a false positive, never a hang — the
  * network call is bounded to {@link CLI_VERSION_CHECK_TIMEOUT_MS} with no
  * retries, not `checkForUpdate`'s own 30s/3-retry defaults, which are tuned
  * for the deliberate, explicit `akm upgrade` command rather than a
- * `--probe`-default-on health check). This is the SECOND deliberate network
- * exception in `akm health` (see
- * `plugin-staleness.ts` and `docs/architecture/internals/health-advisories.md`)
- * — unlike plugin-staleness's unconditional `git ls-remote`, this one is
- * gated behind the same `--probe`/`--no-probe` flag the engine-reachability
- * checks already use, so an air-gapped host's existing `--no-probe` habit
- * suppresses it too, and offline/rate-limited failures degrade to `unknown`
- * (never a false `warn`).
+ * `--probe`-default-on health check). Like the plugin advisories
+ * (`plugin-versions.ts`, `docs/architecture/internals/health-advisories.md`) it
+ * is gated behind the same `--probe`/`--no-probe` flag the engine-reachability
+ * checks use, so an air-gapped host's existing `--no-probe` habit suppresses
+ * it too, and offline/rate-limited failures degrade to `unknown` (never a
+ * false `warn`).
  */
 
 import { pkgVersion } from "../../version";
-import { checkForUpdate, installedChannel } from "../sources/self-update";
+import { checkForUpdate, followedChannel } from "../sources/self-update";
 import type { HealthCheckResult } from "./types";
 
 /**
@@ -40,11 +38,11 @@ import type { HealthCheckResult } from "./types";
  * long wait is acceptable. `akm health --probe` defaults to `true` and is
  * not such a gate, so this advisory overrides both to match the bounded,
  * single-attempt discipline every other network-touching health check uses
- * (`plugin-staleness.ts`'s 5s `git ls-remote`, `probeLlmEndpoint`'s 3s
+ * (the plugin advisories' npm lookup, `probeLlmEndpoint`'s 3s
  * `AbortSignal.timeout`): a stale or air-gapped host must degrade to
  * `unknown` in seconds, never block `akm health` for minutes.
  */
-const CLI_VERSION_CHECK_TIMEOUT_MS = 5_000;
+export const CLI_VERSION_CHECK_TIMEOUT_MS = 5_000;
 
 /** Options for {@link collectVersionDriftAdvisory}. */
 export interface VersionDriftDependencies {
@@ -77,7 +75,7 @@ export async function collectVersionDriftAdvisory(
     };
   }
   try {
-    const channel = installedChannel(cliVersion);
+    const channel = followedChannel(cliVersion);
     const result = await (deps.checkForUpdate ?? checkForUpdate)(
       cliVersion,
       { timeout: CLI_VERSION_CHECK_TIMEOUT_MS, retries: 0 },

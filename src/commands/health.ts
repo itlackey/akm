@@ -36,6 +36,7 @@ import { runConnectionsAndHarnessesCheck } from "./health/connections-and-harnes
 import { roundOrNull, type TaskRunCounts } from "./health/improve-metrics";
 import { collectIndexSourcesCheck } from "./health/index-sources";
 import { readLlmUsageAggregate } from "./health/llm-usage";
+import { collectPluginVersionAdvisories } from "./health/plugin-versions";
 import { proposalQueueState } from "./health/proposal-queue";
 import { collectSchedulerBinaryAdvisory } from "./health/scheduler-binary";
 import { readSemanticSearchHealth } from "./health/semantic-search-check";
@@ -535,6 +536,8 @@ export async function akmHealth(options: AkmHealthOptions = {}): Promise<AkmHeal
     // above — started here, alongside it, and awaited later.
     const versionDriftPromise = collectVersionDriftAdvisory(Boolean(options.probe), { cliVersion: pkgVersion });
     versionDriftPromise.catch(() => undefined);
+    const pluginVersionsPromise = collectPluginVersionAdvisories(Boolean(options.probe));
+    pluginVersionsPromise.catch(() => undefined);
     // #953: same --probe-gated, best-effort discipline as versionDriftPromise
     // above.
     const schedulerBinaryDriftPromise = collectSchedulerBinaryAdvisory(Boolean(options.probe), {
@@ -559,6 +562,8 @@ export async function akmHealth(options: AkmHealthOptions = {}): Promise<AkmHeal
 
     const connectionsAndHarnesses = await connectionsAndHarnessesPromise;
     const versionDrift = await versionDriftPromise;
+    // Best-effort like every advisory: a plugin that cannot be read never costs the rest of the report.
+    const pluginVersions = await pluginVersionsPromise.catch(() => []);
     const schedulerBinaryDrift = await schedulerBinaryDriftPromise;
 
     // The `metrics.llmUsage` report field below.
@@ -593,6 +598,7 @@ export async function akmHealth(options: AkmHealthOptions = {}): Promise<AkmHeal
       connectionsAndHarnesses,
       semanticSearch: readSemanticSearchHealth(gatherSemanticSearchMode()),
       versionDrift,
+      pluginVersions,
       schedulerBinaryDrift,
     };
     const { hardChecks, advisories } = runHealthChecks(checkContext);

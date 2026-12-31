@@ -57,13 +57,13 @@ export async function actSoftware(action: string, details: Record<string, unknow
 }
 
 /**
- * Save one Desktop choice (the update or plugin channel) and show the state it leads to. The result says whether the
- * running app has it (`applied: false`: saved, but not reached the updater yet), or is undefined when it was not saved.
+ * Save the release channel AKM Desktop follows and show the state it leads to. The result says whether the running app
+ * has it (`applied: false`: saved, but not reached the updater yet), or is undefined when it was not saved.
  */
-export async function savePreference(key: "updateChannel" | "pluginChannel", value: string) {
+export async function saveUpdateChannel(updateChannel: string) {
   software.error = "";
   try {
-    const saved = await apiPost("/desktop/preferences", { [key]: value });
+    const saved = await apiPost("/desktop/preferences", { updateChannel });
     await snapshot.refresh();
     return saved;
   } catch (cause) {
