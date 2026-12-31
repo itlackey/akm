@@ -94,9 +94,10 @@ Enforced by: `tests/harnesses-registry.test.ts` for the registry;
 lowering and dispatch reach only through the `AgentRuntime` port
 (`src/integrations/agent/runtime-port.ts`), composed in
 `src/integrations/agent/runtime.ts`. The write chokepoint and the
-no-direct-harness-imports rule are held by review; the OpenCode plugin upgrade
-and staleness checks still import the OpenCode folder's installation helpers
-directly, which is open work.
+no-direct-harness-imports rule are held by review. A harness that has an akm
+plugin declares it as `plugins` on its registry entry
+(`src/integrations/harnesses/plugin.ts`); `akm upgrade` and `akm health` ask
+the registry and hold no harness's commands, files or paths.
 
 ### 3. One current shape per format, one converter
 
@@ -264,8 +265,9 @@ Why: heavy machinery and tight coupling are the opposite of akm's goals.
 
 Enforced by: review. The seam is `HARNESS_REGISTRY` (principle 2); akm's own
 runtime sits behind the `AgentRuntime` port (pinned by
-`tests/contracts/runtime-port-boundary.test.ts`), and only the OpenCode plugin
-checks still bypass the seam.
+`tests/contracts/runtime-port-boundary.test.ts`), and only `akm health`'s
+OpenCode version check (`src/commands/health/opencode-major.ts`) still bypasses
+the seam.
 
 ### 11. Simple is not sloppy
 

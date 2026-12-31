@@ -165,10 +165,9 @@ function connectionProblems(rows: Evidence[]): CheckSaid[] {
   return found;
 }
 
-const plugin = (name: string) => (_: Evidence, message: string) => ({
-  ...(message.includes("newer than the running CLI")
-    ? { title: `akm is older than the ${name} plugin`, detail: "Update akm to the version the plugin was made for." }
-    : { title: `The ${name} plugin needs an update`, detail: "It was made for another version of akm." }),
+const plugin = (name: string) => (e: Evidence) => ({
+  title: `The ${name} plugin has an update`,
+  detail: `${e.installedVersion} is installed. ${e.availableVersion} is the newest.`,
   ...software,
 });
 

@@ -50,7 +50,7 @@ describe("plugins.state", () => {
     expect(await ask(claudeList({ scope: undefined }))).toMatchObject({ state: "installed" });
     expect(await ask(claudeList({ enabled: false }))).toEqual({ state: "disabled", version: "0.10.1" });
     expect(await ask(claudeList({ scope: "project" }))).toEqual({ state: "missing" });
-    await expect(ask('{"not":"a list"}')).rejects.toThrow("Unrecognized plugin inventory");
+    await expect(ask('{"not":"a list"}')).rejects.toThrow("Claude Code printed a plugin list akm cannot read");
     await expect(ask(new Error("claude failed"))).rejects.toThrow("claude failed");
   });
 
@@ -62,7 +62,7 @@ describe("plugins.state", () => {
       state: "installed",
       version: "0.10.1",
     });
-    await expect(ask("[]")).rejects.toThrow("Unrecognized plugin inventory");
+    await expect(ask("[]")).rejects.toThrow("Codex printed a plugin list akm cannot read");
     await expect(ask(new Error("codex failed"))).rejects.toThrow("codex failed");
   });
 
@@ -106,7 +106,7 @@ describe("plugins.state", () => {
       await expect(ask("1.18.34")).rejects.toThrow("could not parse");
       write("opencode.json", { plugin: "akm-opencode" });
       await expect(ask("1.18.34")).rejects.toThrow("not a list");
-      await expect(ask("3.0.0")).rejects.toThrow("Unsupported OpenCode major");
+      await expect(ask("3.0.0")).rejects.toThrow("akm has no plugin for opencode 3.0.0.");
     });
   });
 });
@@ -165,6 +165,6 @@ describe("plugins.installPlan", () => {
       steps: [["plugin", "akm-opencode@next", "--global"]],
     });
     expect((await opencode("2.1.4", "latest")).steps).toEqual([["plugin", "add", "akm-opencode-v2@latest"]]);
-    await expect(opencode("3.0.0", "latest")).rejects.toThrow("Unsupported OpenCode major");
+    await expect(opencode("3.0.0", "latest")).rejects.toThrow("akm has no plugin for opencode 3.0.0.");
   });
 });

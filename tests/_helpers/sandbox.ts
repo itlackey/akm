@@ -374,10 +374,6 @@ export interface IsolatedAkmStorage {
   readonly stateDir: string;
   /** Isolated Claude session-log root (`AKM_CLAUDE_PROJECTS_DIR`), empty by default. */
   readonly sessionLogsDir: string;
-  /** Isolated Claude plugins root (`AKM_CLAUDE_PLUGINS_DIR`), empty by default. */
-  readonly claudePluginsDir: string;
-  /** Isolated OpenCode cache root (`AKM_OPENCODE_CACHE_DIR`), empty by default. */
-  readonly opencodeCacheDir: string;
   /** Isolated Codex home (`CODEX_HOME`), empty by default; its `sessions/` is the rollout root. */
   readonly codexHomeDir: string;
   /** The single per-call temp root that contains every dir above. */
@@ -436,12 +432,6 @@ export function withIsolatedAkmStorage(overrides?: Record<string, string | undef
   const sessionLogsDir = path.join(root, "claude-projects");
   fs.mkdirSync(sessionLogsDir, { recursive: true });
 
-  const claudePluginsDir = path.join(root, "claude-plugins");
-  fs.mkdirSync(claudePluginsDir, { recursive: true });
-
-  const opencodeCacheDir = path.join(root, "opencode-cache");
-  fs.mkdirSync(opencodeCacheDir, { recursive: true });
-
   const codexHomeDir = path.join(root, "codex-home");
   fs.mkdirSync(codexHomeDir, { recursive: true });
 
@@ -455,14 +445,6 @@ export function withIsolatedAkmStorage(overrides?: Record<string, string | undef
     // synchronous `akm health` session-log scan stays hermetic and fast
     // instead of walking the host's real (and potentially huge) history.
     AKM_CLAUDE_PROJECTS_DIR: sessionLogsDir,
-    // Same reasoning for the `plugin-version` advisory (itlackey/akm#832): an
-    // empty fixture dir means "no plugin installed" instead of scanning the
-    // host's real `~/.claude/plugins` cache.
-    AKM_CLAUDE_PLUGINS_DIR: claudePluginsDir,
-    // Same reasoning for the `opencode-plugin-version` advisory: an empty
-    // fixture dir means "no OpenCode plugin installed" instead of reading
-    // the host's real `~/.cache/opencode` package cache.
-    AKM_OPENCODE_CACHE_DIR: opencodeCacheDir,
     // Same reasoning for the Codex session-log scan: `CODEX_HOME` is Codex's own
     // override of `~/.codex`, so a developer who exports it would otherwise have
     // `extract --auto` and `improve` read their real rollouts.
@@ -501,8 +483,6 @@ export function withIsolatedAkmStorage(overrides?: Record<string, string | undef
     configDir,
     stateDir,
     sessionLogsDir,
-    claudePluginsDir,
-    opencodeCacheDir,
     codexHomeDir,
     root,
     cleanup,

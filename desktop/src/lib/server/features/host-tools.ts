@@ -46,7 +46,7 @@ export interface UpgradeSummary {
   currentChannel?: string;
   targetChannel?: string;
   /**
-   * Each harness plugin akm found: the channel it follows (`latest`, `next`, `pinned`, `unknown`), what it did or, under
+   * Each harness plugin akm found: the channel it follows (`latest`, `next`, `pinned`), what it did or, under
    * `--check`, would do (`outcome`, with the version it moves from and to), and akm's `reason` where it left one out.
    */
   plugins?: Array<{
@@ -74,16 +74,14 @@ export interface HostState {
   /** The Claude Code and Codex plugin hooks run on Bun (`bun akm-hook.ts`); the standalone akm CLI does not provide it. */
   bun: (Detected & { installCommand: string }) | null;
   harnesses: Detected[];
-  checkedAt?: string;
   /** What went wrong, in words for the person using the app. */
   error?: string;
-  /** The underlying cause (message and the command's stderr tail), shown under Details. */
+  /** The underlying cause (message and the command's stderr tail), shown under the error. */
   errorDetail?: string;
   receipt?: string;
-  command?: string;
   upgrade?: UpgradeSummary;
-  /** The last action's own command and result, kept apart from the check that follows it. */
-  action?: { command: string; upgrade?: UpgradeSummary };
+  /** When akm last answered what an update would do. */
+  checkedAt?: string;
   /** Where Install AKM CLI would put akm is where the detected akm is, so Desktop may repair it with consent. */
   cliManaged?: boolean;
   /** What waits for the person's consent (`cli` or a harness id) after its action stopped to ask. */
@@ -233,10 +231,10 @@ function errorMessage(error: Loose) {
   if (error?.code === "EACCES" || error?.code === "EPERM")
     return "Permission denied. Use the installer that owns this CLI; Desktop will not use sudo.";
   if (error?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER")
-    return "The command produced too much output and was stopped. Check its native status before retrying.";
+    return "The command produced too much output and was stopped. Check for updates before you try again.";
   if (error?.killed || error?.code === "ETIMEDOUT")
-    return "The command timed out. Check its native status before retrying.";
-  return "The native command did not complete successfully. Check the connection and use the command shown in Details for diagnostics.";
+    return "The command timed out. Check for updates before you try again.";
+  return "The command did not complete. What it printed is below.";
 }
 
 /** The underlying cause of a failure: its message and the end of the command's stderr, bounded. */
@@ -290,7 +288,6 @@ export class HostTools {
       cliDirectory: cliDirectory(platform, env, home).shown,
       bun: null,
       harnesses: [],
-      checkedAt: undefined,
       error: undefined,
       receipt: undefined,
     };
@@ -334,7 +331,7 @@ export class HostTools {
         } catch (error) {
           harness.plugin = {
             state: "unknown",
-            note: "Native inventory could not verify the plugin. Review it in the harness before installing.",
+            note: "Look at the plugin in the agent before you install it.",
             detail: errorDetail(error),
           };
         }
@@ -370,62 +367,63 @@ export class HostTools {
     this.state.error = undefined;
     this.state.errorDetail = undefined;
     this.state.receipt = undefined;
-    this.state.command = undefined;
     this.state.consent = undefined;
-    this.state.action = undefined;
-    // The one release channel for the whole action: the saved choice, else the one the host CLI follows as it starts.
-    let resolved = chosen as "latest" | "next" | undefined;
-    const channelOf = () => (resolved ??= this.followedChannel());
+    // The channel the page shows is the one akm is asked for: the saved choice, else the one the installed akm
+    // follows. akm moves itself and every plugin onto it, which changes nothing once they are there.
+    const flags = () => {
+      const shown = chosen ?? (this.state.cli?.version ? this.followedChannel() : undefined);
+      return shown ? ["--channel", shown] : [];
+    };
     this.pending = Promise.resolve()
       .then(async () => {
         const env = await this.environment();
         await this.inventory(env);
+        let notDone: string | undefined;
         if (action === "install-cli") await this.installCli(env, options);
         if (action === "upgrade-cli") {
           if (!this.state.cli?.runnable || !this.state.cli.path) throw new SoftwareError("Install akm first.");
-          const flags = ["--channel", channelOf()];
-          await this.verifyTarget(env, flags, options.checkUpgrade);
-          this.state.command = ["akm upgrade", ...flags, "--format json"].join(" ");
-          const upgraded = await this.upgrade(env, flags);
-          // Summarize only lifecycle fields, not complete migration/file payloads.
-          this.state.upgrade = upgraded;
-          this.state.action = { command: this.state.command, upgrade: upgraded };
-          // akm's own word on itself; the plugins the run acted on are listed from the same result.
-          if (upgraded.upgraded && upgraded.newVersion)
+          const asked = flags();
+          await this.verifyTarget(env, asked, options.checkUpgrade);
+          // An update akm reports as not finished may still have changed things: what is there is read again below,
+          // and then the page says it did not finish.
+          const upgraded = await this.upgrade(env, asked).catch((error) => {
+            if (!(error instanceof SoftwareError)) throw error;
+            notDone = error.message;
+          });
+          // akm's own word on itself; each plugin's row says its own state.
+          if (upgraded?.upgraded && upgraded.newVersion)
             this.state.receipt = `akm is updated to ${upgraded.newVersion}.`;
         }
-        if (action === "install-plugin") await this.installPlugin(harness as string, channelOf(), env, options);
+        // A plugin is installed on the saved choice, else on the channel the host CLI follows.
+        if (action === "install-plugin")
+          await this.installPlugin(harness as string, chosen ?? this.followedChannel(), env, options);
         // Installing a plugin has looked again itself, and a check has changed nothing.
         if (action === "install-cli" || action === "upgrade-cli") await this.inventory(env);
         if (this.state.cli?.runnable && this.state.cli.path) {
-          const acted = this.state.command;
           try {
-            const flags = ["--channel", channelOf()];
-            this.state.command = ["akm upgrade --check", ...flags, "--format json"].join(" ");
             const summary = summarizeUpgrade(
               json(
                 await this.invoke(
                   this.state.cli.path,
-                  ["upgrade", "--check", ...flags, "--format", "json"],
+                  ["upgrade", "--check", ...flags(), "--format", "json"],
                   env,
                   120_000,
                 ),
               ),
             );
             this.state.upgrade = summary;
+            this.state.checkedAt = new Date().toISOString();
           } catch (error) {
             if (action === "check") throw error;
-            // The change itself went through; only looking again failed.
-            this.state.error = "The change was made, but the check after it failed.";
-            this.state.errorDetail = errorDetail(error);
+            // The plan on the page was made before the change: with no new one, none is shown.
+            this.state.upgrade = undefined;
+            this.state.error = notDone ?? "The change was made, but the check after it failed.";
+            if (!notDone) this.state.errorDetail = errorDetail(error);
             return;
-          } finally {
-            // A check that follows an action does not replace the command that did the work.
-            if (action !== "check" && acted) this.state.command = acted;
           }
         }
-        this.state.checkedAt = new Date().toISOString();
         if (action === "check") this.state.unsettled = undefined;
+        if (notDone) this.state.error = notDone;
       })
       .catch(async (error) => {
         this.state.error = errorMessage(error);
@@ -450,7 +448,7 @@ export class HostTools {
     if (!version) throw new SoftwareError("Install akm and the agent first.");
     return plugins.followedChannel(version);
   }
-  /** Run `akm upgrade`; a nonzero exit still carries akm's own result, so its lifecycle fields are kept. */
+  /** Run `akm upgrade`; a nonzero exit still carries akm's own result, which is where the reason comes from. */
   async upgrade(env: Env, flags: string[]): Promise<UpgradeSummary> {
     let result: Loose;
     try {
@@ -468,17 +466,11 @@ export class HostTools {
         /* no structured result: the generic message and Details stand */
       }
       if (!partial) throw error;
-      this.state.upgrade = partial;
-      this.state.action = { command: this.state.command as string, upgrade: partial };
       throw new SoftwareError(upgradeFailure(partial) ?? unfinished(partial, said));
     }
     const summary = summarizeUpgrade(result);
     const failure = upgradeFailure(summary);
-    if (failure) {
-      this.state.upgrade = summary;
-      this.state.action = { command: this.state.command as string, upgrade: summary };
-      throw new SoftwareError(failure);
-    }
+    if (failure) throw new SoftwareError(failure);
     return summary;
   }
   /**
@@ -487,7 +479,6 @@ export class HostTools {
    */
   async verifyTarget(env: Env, flags: string[], checkUpgrade?: StartOptions["checkUpgrade"]) {
     if (!checkUpgrade || !this.state.cli?.path) return;
-    this.state.command = ["akm upgrade --check", ...flags, "--format json"].join(" ");
     let summary: UpgradeSummary;
     try {
       summary = summarizeUpgrade(
@@ -549,7 +540,6 @@ export class HostTools {
     // release and takes the latest.
     const stamped = this.desktopVersion && this.desktopVersion !== "0.0.0" ? this.desktopVersion : undefined;
     const tag = stamped ? [`v${stamped}`] : [];
-    const shown = tag.map((item) => ` ${item}`).join("");
     const release = stamped ? `download/v${stamped}` : "latest/download";
     const script = windows ? "install.ps1" : "install.sh";
     const response = await this.fetcher(`https://github.com/itlackey/akm/releases/${release}/${script}`, {
@@ -567,7 +557,6 @@ export class HostTools {
       const installEnv = { ...env, AKM_INSTALL_DIR: directory };
       if (windows) {
         // A downloaded script is blocked by the default execution policy; Bypass applies to this one process only.
-        this.state.command = `powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1${shown} (official release installer)`;
         await this.invoke(
           "powershell.exe",
           ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", file, ...tag],
@@ -575,7 +564,6 @@ export class HostTools {
           10 * 60_000,
         );
       } else {
-        this.state.command = `AKM_INSTALL_DIR="$HOME/.local/bin" bash install.sh${shown} (official release installer)`;
         await this.invoke("/bin/bash", [file, ...tag], installEnv, 10 * 60_000);
       }
     } finally {
@@ -599,10 +587,7 @@ export class HostTools {
     const harnessPath = harness.path;
     if (harness.plugin?.state !== "missing")
       throw new SoftwareError("Nothing was changed. The plugin is already there or could not be checked.");
-    const command = async (args: string[]) => {
-      this.state.command = [harnessId, ...args].join(" ");
-      await this.invoke(harnessPath, args, env, 180_000);
-    };
+    const command = (args: string[]) => this.invoke(harnessPath, args, env, 180_000);
     if (harnessId !== "opencode" && !this.state.bun?.installed)
       throw new SoftwareError("Install Bun first. The akm plugin needs it.");
     const plan = await plugins.installPlan({
@@ -642,25 +627,20 @@ function upgradeFailure(summary: UpgradeSummary): string | undefined {
   const parts = [
     summary.migration === "blocked" || summary.migration === "failed" ? `the migration ${summary.migration}` : "",
     summary.postUpgradeFailed ? "rebuilding the index failed" : "",
-    ...(summary.plugins ?? [])
-      .filter((item) => item.outcome === "failed")
-      .map((item) => `the ${item.harness} plugin failed`),
+    // Which plugin, and what to do, is in that plugin's row.
+    summary.plugins?.some((item) => item.outcome === "failed") ? "a plugin could not be updated" : "",
   ].filter(Boolean);
   return parts.length
-    ? `The update did not finish: ${parts.join(", ")}. The versions shown are the ones installed now. Run akm upgrade in a terminal to see more.`
+    ? `The update did not finish: ${parts.join(", ")}. The versions shown are the ones installed now. Run akm upgrade${summary.targetChannel ? ` --channel ${summary.targetChannel}` : ""} in a terminal to see more.`
     : undefined;
 }
 
-/** A nonzero exit with no failed step: what akm reported as not done, in its own words. */
+/** A nonzero exit with no failed step: a plugin left as it was (its row says which, and what to do), else akm's own sentence. */
 function unfinished(summary: UpgradeSummary, message: string | undefined): string {
-  const reported = [
-    summary.upgraded === false ? message : undefined,
-    ...(summary.plugins ?? [])
-      .filter((item) => item.outcome === "deferred" || item.outcome === "skipped")
-      .map((item) => `the ${item.harness} plugin was ${item.outcome}${item.reason ? ` (${item.reason})` : ""}`),
-  ].filter(Boolean);
-  return reported.length
-    ? `The update did not finish. akm reported: ${reported.join("; ")}. The versions shown are the ones installed now.`
+  if (summary.plugins?.some((item) => item.outcome === "deferred" || item.outcome === "skipped"))
+    return "The update did not finish: a plugin was not updated. Its row says what to do.";
+  return summary.upgraded === false && message
+    ? `The update did not finish. akm reported: ${message.replace(/\.$/, "")}.`
     : "The update did not finish, and akm gave no reason. Run akm upgrade in a terminal to see more.";
 }
 
@@ -680,9 +660,8 @@ export function summarizeUpgrade(result: Loose): UpgradeSummary {
       .filter((key) => ["string", "boolean"].includes(typeof result?.[key]))
       .map((key) => [key, result[key]]),
   );
-  // Which plugin follows which channel and what the run did or would do with it. akm's message is kept only where it
-  // says why a plugin was deferred, failed, skipped or not checked; on any other entry it is akm's own log of the run.
-  // The entries' backups and file paths stay out of the snapshot.
+  // Which plugin follows which channel, what the run did or would do with it, and for one akm leaves alone its reason,
+  // which says what the person does. The host's akm may be an older one that wrote its log of the run into every entry.
   if (Array.isArray(result?.plugins)) {
     summary.plugins = result.plugins
       .filter((entry: Loose) => typeof entry?.harness === "string")
@@ -692,9 +671,7 @@ export function summarizeUpgrade(result: Loose): UpgradeSummary {
         ...(typeof entry.outcome === "string" ? { outcome: entry.outcome as string } : {}),
         ...(typeof entry.from === "string" ? { from: entry.from as string } : {}),
         ...(typeof entry.to === "string" ? { to: entry.to as string } : {}),
-        ...(["deferred", "failed", "skipped", "unknown"].includes(entry.outcome) && bounded(entry.message)
-          ? { reason: bounded(entry.message) }
-          : {}),
+        ...(entry.outcome === "skipped" && bounded(entry.message) ? { reason: bounded(entry.message) } : {}),
       }));
   }
   if (typeof result?.migration?.status === "string") summary.migration = result.migration.status;

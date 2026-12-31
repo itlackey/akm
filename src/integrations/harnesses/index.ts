@@ -26,6 +26,7 @@ import type { VALID_HARNESS_IDS } from "./ids";
 import { OpencodeHarness } from "./opencode";
 import { OpenhandsHarness } from "./openhands";
 import { PiHarness } from "./pi";
+import type { HarnessPlugin } from "./plugin";
 
 export type { AkmHarness } from "./harness";
 
@@ -56,6 +57,9 @@ type SessionLogCapable = AkmHarness & { readonly sessionLogProvider: () => Sessi
 export const SESSION_LOG_HARNESSES: readonly SessionLogCapable[] = HARNESS_REGISTRY.filter(
   (h): h is SessionLogCapable => h.sessionLogProvider !== undefined,
 );
+
+/** Every akm plugin a harness declares, in registry order. */
+export const HARNESS_PLUGINS: readonly HarnessPlugin[] = HARNESS_REGISTRY.flatMap((h) => h.plugins ?? []);
 
 /** Harness ids that can run a named native agent, so a harness may name a default `agent`. */
 export const HARNESS_NATIVE_AGENT_IDS: ReadonlySet<string> = new Set(

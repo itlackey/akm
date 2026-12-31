@@ -24,6 +24,7 @@
 import type { SessionLogHarness } from "../../session-logs/types";
 import type { AkmHarness } from "../harness";
 import { opencodeBuilder } from "./agent-builder";
+import { openCodePlugins } from "./plugin";
 import { OpenCodeProvider } from "./session-log";
 import { OPENCODE_BIN } from "./version";
 
@@ -47,6 +48,7 @@ export class OpencodeHarness implements AkmHarness {
   // Session-id env marker for run attribution.
   readonly identityEnv = ["OPENCODE_SESSION_ID"] as const;
   readonly sessionLogProvider = (): SessionLogHarness => new OpenCodeProvider();
+  readonly plugins = openCodePlugins;
   readonly systemPrompt = false;
   readonly nativeAgent = true;
   // Model work has its tools limited to reading and searching on both majors: the CLI takes an agent defined inline

@@ -1,1147 +1,1082 @@
-// Integration (spawns real processes): `akm upgrade`'s plugin step runs
-// against stand-in `claude`, `codex`, `opencode`, `npm`, `pgrep` and
-// `trash-put` scripts on a PATH that holds nothing else. No network, no real
-// harness is touched.
+// Integration (spawns real processes): `akm upgrade`'s plugin step runs against stand-ins for `claude`, `codex` and
+// `opencode` on a PATH that holds nothing else (`tests/_helpers/stub-agents.ts`). Each test says what the agents hold,
+// runs the step, and reads which of the agents' own commands akm ran and what it reports. No network, no real agent.
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { collectPluginStalenessAdvisories } from "../../src/commands/health/plugin-staleness";
+import { parse as parseJsonc } from "jsonc-parser";
 import { runUpgrade, type UpgradeRunDependencies } from "../../src/commands/sources/plugin-upgrade";
-import { openCodeConfigSpec, usesHostCache } from "../../src/commands/sources/plugin-upgrade-opencode";
-import { moveToTrash } from "../../src/core/trash";
-import { OPENCODE_V1 } from "../../src/integrations/harnesses/opencode/plugin-layout";
-import { shapeForCommand } from "../../src/output/shapes";
+import { usesHostCache } from "../../src/integrations/harnesses/opencode/plugin";
+import { _setOpencodeVersionProbeForTests } from "../../src/integrations/harnesses/opencode/version";
 import { formatUpgradePlain } from "../../src/output/text/lifecycle-format";
-import type { UpgradeCheckResponse, UpgradeResponse } from "../../src/sources/types";
-import { makeSandboxDir, withEnv } from "../_helpers/sandbox";
+import type { PluginUpgradeEntry, UpgradeResponse } from "../../src/sources/types";
+import { withEnv } from "../_helpers/sandbox";
+import { type AgentWorld, makeAgentWorld } from "../_helpers/stub-agents";
 
 const posixOnly = process.platform === "win32" ? describe.skip : describe;
 
-interface World {
-  root: string;
-  bin: string;
-  state: string;
-  cache: string;
-  log: string;
-  env: Record<string, string>;
-  cleanup: () => void;
-}
+const OLD = "0.10.100";
+const STABLE = "0.10.200";
+const PRERELEASE = "0.10.300-beta.1";
+const REPO = "itlackey/akm-plugins";
+const CLAUDE_READS = ["claude plugin marketplace list --json", "claude plugin list --json"];
+const CODEX_READ = "codex plugin list --marketplace akm-plugins --json";
 
-let world: World;
-
+let world: AgentWorld;
 beforeEach(() => {
-  const sandbox = makeSandboxDir("akm-upgrade-plugins");
-  const root = sandbox.dir;
-  const bin = path.join(root, "bin");
-  const state = path.join(root, "state");
-  const cache = path.join(root, "xdg-cache");
-  fs.mkdirSync(bin);
-  fs.mkdirSync(state);
-  fs.mkdirSync(cache);
-  const log = path.join(root, "commands.log");
-  fs.writeFileSync(log, "");
-  world = {
-    root,
-    bin,
-    state,
-    cache,
-    log,
-    cleanup: sandbox.cleanup,
-    env: {
-      PATH: bin,
-      XDG_CACHE_HOME: cache,
-      XDG_CONFIG_HOME: path.join(root, "xdg-config"),
-      OPENCODE_CONFIG: "",
-      XDG_DATA_HOME: path.join(root, "xdg-data"),
-      CODEX_HOME: path.join(root, "codex-home"),
-      STUB_LOG: log,
-      STUB_STATE: state,
-    },
-  };
+  world = makeAgentWorld({ latest: STABLE, next: PRERELEASE });
+  // Each test has its own PATH: forget which `opencode` the last one found.
+  _setOpencodeVersionProbeForTests(undefined);
 });
+afterEach(() => world.cleanup());
 
-afterEach(() => {
-  world.cleanup();
-});
-
-function stub(name: string, body: string): void {
-  const file = path.join(world.bin, name);
-  fs.writeFileSync(file, `#!/bin/sh\necho "${name} $*" >> "$STUB_LOG"\n${body}\n`);
-  fs.chmodSync(file, 0o755);
+interface Run {
+  check?: boolean;
+  channel?: string;
+  next?: boolean;
+  allowDowngrade?: boolean;
+  /** akm's own version, and the newest akm its channel offers. */
+  akm?: string;
+  akmNewest?: string;
+  /** The plugins' newest release cannot be read. */
+  offline?: boolean;
+  upgraded?: Partial<UpgradeResponse>;
 }
 
-function setState(key: string, value: string): void {
-  fs.writeFileSync(path.join(world.state, key), value);
-}
-
-/** A `claude` whose installed akm plugin sits at `from` and moves to `to` on `plugin update`. */
-function stubClaude(opts: {
-  from: string;
-  to: string;
-  marketplace?: boolean;
-  /** The ref the marketplace follows; none means the default branch. */
-  ref?: string;
-  installed?: boolean;
-  failOn?: string;
-}): void {
-  setState("claude-version", opts.from);
-  setState("claude-next", opts.to);
-  const refField = opts.ref ? `,"ref":"${opts.ref}"` : "";
-  const marketplaces = opts.marketplace === false ? "[]" : `[{"name":"akm-plugins"${refField}}]`;
-  const plugins = opts.installed === false ? "[]" : '[{"id":"akm@akm-plugins","version":"%s"}]';
-  stub(
-    "claude",
-    `case "$*" in
-"plugin marketplace list --json") printf '%s\\n' '${marketplaces}';;
-"plugin list --json") read v < "$STUB_STATE/claude-version"; printf '${plugins}\\n' "$v";;
-"plugin marketplace update akm-plugins") ${opts.failOn === "marketplace" ? 'echo "git fetch failed" >&2; exit 1' : ":"};;
-"plugin update akm@akm-plugins") read n < "$STUB_STATE/claude-next"; printf '%s' "$n" > "$STUB_STATE/claude-version";;
-*) exit 2;;
-esac`,
-  );
-}
-
-/** The akm-cli Codex's plugin cache holds for an installed plugin version (omitted: no package). */
-function writeCodexEngine(plugin: string, engine?: string): void {
-  const dir = path.join(
-    world.root,
-    "codex-home",
-    "plugins",
-    "cache",
-    "akm-plugins",
-    "akm",
-    plugin,
-    "node_modules",
-    "akm-cli",
-  );
-  fs.mkdirSync(dir, { recursive: true });
-  if (engine) fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "akm-cli", version: engine }));
-}
-
-function stubCodex(opts: { from: string; to: string; installed?: boolean }): void {
-  setState("codex-version", opts.from);
-  setState("codex-next", opts.to);
-  const installed =
-    opts.installed === false
-      ? '{"installed":[],"available":[]}'
-      : '{"installed":[{"pluginId":"akm@akm-plugins","version":"%s"}],"available":[]}';
-  stub(
-    "codex",
-    `case "$*" in
-"plugin list --marketplace akm-plugins --json") read v < "$STUB_STATE/codex-version"; printf '${installed}\\n' "$v";;
-"plugin marketplace upgrade akm-plugins") read n < "$STUB_STATE/codex-next"; printf '%s' "$n" > "$STUB_STATE/codex-version";;
-*) exit 2;;
-esac`,
-  );
-}
-
-/** Codex's config.toml, as `codex plugin marketplace add` writes the akm-plugins entry. */
-function writeCodexConfig(ref?: string): void {
-  const dir = path.join(world.root, "codex-home");
-  fs.mkdirSync(dir, { recursive: true });
-  const refLine = ref ? `ref = "${ref}"\n` : "";
-  fs.writeFileSync(
-    path.join(dir, "config.toml"),
-    `[marketplaces.other]\nref = "other"\n\n[marketplaces.akm-plugins]\nsource_type = "git"\n${refLine}\n[features]\nx = true\n`,
-  );
-}
-
-function cacheDir(tag = "latest"): string {
-  return path.join(world.cache, "opencode", "packages", `akm-opencode@${tag}`);
-}
-
-function writeCachedOpenCode(version: string, tag = "latest"): void {
-  const dir = path.join(cacheDir(tag), "node_modules", "akm-opencode");
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "akm-opencode", version }));
-}
-
-/**
- * `npm view akm-opencode@latest ...` answers `latest`/`pin`; `opencode debug config`
- * re-creates the cache at `latest`; `pgrep` reports OpenCode running or not;
- * `trash-put` moves its argument into the stub trash.
- */
-function stubOpenCode(opts: { latest: string; pin: string; running: boolean; npmFails?: boolean }): void {
-  stub(
-    "npm",
-    opts.npmFails
-      ? 'echo "registry unreachable" >&2; exit 1'
-      : `printf '{"version":"${opts.latest}","dependencies.akm-cli":"${opts.pin}"}\\n'`,
-  );
-  const pkgDir = path.join(cacheDir(), "node_modules", "akm-opencode");
-  stub(
-    "opencode",
-    `case "$*" in
-"--version") echo 1.0.0;;
-"debug config") pwd >> "$STUB_LOG"; /bin/mkdir -p "${pkgDir}"; printf '{"version":"${opts.latest}"}' > "${pkgDir}/package.json";;
-*) exit 2;;
-esac`,
-  );
-  stub("pgrep", opts.running ? `echo ${process.pid}` : "exit 1");
-  stub("trash-put", `/bin/mkdir -p "$STUB_STATE/trash" && /bin/mv "$1" "$STUB_STATE/trash/"`);
-}
-
-function commands(): string[] {
-  return fs.readFileSync(world.log, "utf8").split("\n").filter(Boolean);
-}
-
-const MUTATING = [
-  "claude plugin marketplace update",
-  "claude plugin update",
-  "codex plugin marketplace upgrade",
-  "trash-put",
-  "opencode debug config",
-];
-
-function mutations(): string[] {
-  return commands().filter((line) => MUTATING.some((m) => line.startsWith(m)));
-}
-
-function fakeDeps(
-  latest: string,
-  current = "0.9.20",
-): UpgradeRunDependencies & {
-  upgradeCalls: UpgradeCheckResponse[];
-  channels: string[];
-  targets: Array<string | undefined>;
-} {
-  const upgradeCalls: UpgradeCheckResponse[] = [];
-  const channels: string[] = [];
-  const targets: Array<string | undefined> = [];
-  return {
-    upgradeCalls,
-    channels,
-    targets,
-    checkForUpdate: async (_version, channel) => {
-      channels.push(channel);
-      return {
-        currentVersion: current,
-        latestVersion: latest,
-        updateAvailable: current !== latest,
-        installMethod: "npm",
-      };
+/** `akm upgrade` with the CLI step stood in for: only the plugin step runs for real. */
+async function upgrade(run: Run = {}) {
+  const akm = run.akm ?? "0.10.200";
+  const asked: { channel?: string; install?: unknown; releases: string[]; recorded?: string } = { releases: [] };
+  const deps: UpgradeRunDependencies = {
+    checkForUpdate: async (currentVersion, channel) => {
+      asked.channel = channel;
+      const latestVersion = run.akmNewest ?? currentVersion;
+      return { currentVersion, latestVersion, updateAvailable: latestVersion !== currentVersion, installMethod: "npm" };
     },
-    performUpgrade: async (check, opts): Promise<UpgradeResponse> => {
-      upgradeCalls.push(check);
-      targets.push(opts.targetVersion);
+    performUpgrade: async (check, options) => {
+      asked.install = options;
       return {
         currentVersion: check.currentVersion,
         newVersion: check.latestVersion,
         upgraded: check.updateAvailable,
-        installMethod: check.installMethod,
-        migration: { status: "current" },
+        installMethod: "npm",
+        ...run.upgraded,
       };
     },
+    pluginRelease: async (_pkg, channel) => {
+      asked.releases.push(channel);
+      if (run.offline) throw new Error("npm did not answer");
+      return world.state().releases[channel];
+    },
+    recordChannel: (channel) => {
+      asked.recorded = channel;
+    },
+  };
+  world.clearLog();
+  const done = await withEnv(world.env, () =>
+    runUpgrade(
+      {
+        check: run.check === true,
+        force: false,
+        skipPostUpgrade: true,
+        next: run.next,
+        channel: run.channel,
+        allowDowngrade: run.allowDowngrade,
+      },
+      akm,
+      deps,
+    ),
+  );
+  const plugins = done.result.plugins as PluginUpgradeEntry[];
+  return {
+    ...done,
+    asked,
+    plugins,
+    of: (harness: string) => plugins.find((entry) => entry.harness === harness),
+    failed: done.mode === "upgrade" && done.failed,
   };
 }
 
-const UPGRADE = { check: false, force: false, skipPostUpgrade: true };
-const CHECK = { check: true, force: false, skipPostUpgrade: true };
+const claudeGithub = (ref?: string) => ({ source: "github" as const, repo: REPO, ...(ref ? { ref } : {}) });
+const user = (version: string) => ({ version, scope: "user" });
 
-async function upgrade(args = UPGRADE, deps = fakeDeps("0.9.28", "0.9.28")) {
-  return withEnv(world.env, () => runUpgrade(args, "0.9.28", deps));
+function writeOpenCodeConfig(text: string, name = "opencode.json"): string {
+  const file = path.join(world.opencodeConfigDir, name);
+  fs.writeFileSync(file, text);
+  return file;
 }
 
-function entry(run: Awaited<ReturnType<typeof upgrade>>, harness: string) {
-  const found = run.result.plugins.find((p) => p.harness === harness);
-  if (!found) throw new Error(`no ${harness} entry`);
-  return found;
-}
-
-posixOnly("akm upgrade: plugin step", () => {
-  test("a package manager that installs the wrong version makes the upgrade incomplete", async () => {
-    stubClaude({ from: "0.9.26", to: "0.9.27" });
-    const deps = fakeDeps("0.9.29", "0.9.28");
-    deps.performUpgrade = async (check) => ({
-      currentVersion: check.currentVersion,
-      newVersion: check.latestVersion,
-      upgraded: false,
-      installationFailed: true,
-      installMethod: check.installMethod,
-      message: "npm install succeeded, but akm still reports v0.9.28",
-      migration: { status: "current" },
-    });
-
-    const run = await upgrade(UPGRADE, deps);
-
-    expect(run.mode === "upgrade" && run.failed).toBe(true);
-    expect(run.result.plugins).toEqual([]);
-    expect(mutations()).toEqual([]);
-  });
-
-  test("every harness absent: all skipped, nothing run, exit clean", async () => {
+posixOnly("a host with no akm plugin", () => {
+  test("has no entries, and no agent is run", async () => {
     const run = await upgrade();
-    expect(run.result.plugins.map((p) => p.outcome)).toEqual(["skipped", "skipped", "skipped"]);
-    expect(entry(run, "claude-code").message).toContain("not on PATH");
-    expect(mutations()).toEqual([]);
-    expect(run.mode === "upgrade" && run.failed).toBe(false);
+    expect(run.plugins).toEqual([]);
+    expect(run.failed).toBe(false);
+    expect(world.log()).toEqual([]);
   });
 
-  describe("Claude Code", () => {
-    test("refreshes the marketplace, then the plugin, and reports the version move", async () => {
-      stubClaude({ from: "0.9.26", to: "0.9.27" });
-      const run = await upgrade();
-      expect(entry(run, "claude-code")).toMatchObject({ outcome: "updated", from: "0.9.26", to: "0.9.27" });
-      expect(mutations()).toEqual([
-        "claude plugin marketplace update akm-plugins",
-        "claude plugin update akm@akm-plugins",
-      ]);
-    });
-
-    test("current when the refresh changes nothing", async () => {
-      stubClaude({ from: "0.9.27", to: "0.9.27" });
-      const run = await upgrade();
-      expect(entry(run, "claude-code")).toMatchObject({ outcome: "current", from: "0.9.27", to: "0.9.27" });
-    });
-
-    test("skipped, and nothing run, when the akm-plugins marketplace is not configured", async () => {
-      stubClaude({ from: "0.9.26", to: "0.9.27", marketplace: false });
-      const run = await upgrade();
-      expect(entry(run, "claude-code")).toMatchObject({ outcome: "skipped" });
-      expect(mutations()).toEqual([]);
-    });
-
-    test("skipped, and never installed, when the akm plugin is not installed", async () => {
-      stubClaude({ from: "0.9.26", to: "0.9.27", installed: false });
-      const run = await upgrade();
-      expect(entry(run, "claude-code")).toMatchObject({ outcome: "skipped" });
-      expect(mutations()).toEqual([]);
-    });
-
-    test("the engine-skew note after an upgrade names the plugin's new bundled akm-cli, not the one it replaced", async () => {
-      const pluginsRoot = path.join(world.root, "claude-plugins");
-      fs.mkdirSync(path.join(pluginsRoot, "cache"), { recursive: true });
-      for (const [version, pin] of [
-        ["0.9.26", "0.9.20"],
-        ["0.9.27", "0.9.25"],
-      ]) {
-        const dir = path.join(world.root, `claude-plugin-${version}`);
-        fs.mkdirSync(dir, { recursive: true });
-        fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ dependencies: { "akm-cli": pin } }));
-      }
-      setState("claude-version", "0.9.26");
-      setState("claude-next", "0.9.27");
-      stub(
-        "claude",
-        `case "$*" in
-"plugin marketplace list --json") printf '%s\\n' '[{"name":"akm-plugins"}]';;
-"plugin list --json") read v < "$STUB_STATE/claude-version"; printf '[{"id":"akm@akm-plugins","version":"%s","folderVersion":"%s","readFromFolder":"${world.root}/claude-plugin-%s","scope":"user","enabled":true}]\\n' "$v" "$v" "$v";;
-"plugin marketplace update akm-plugins") :;;
-"plugin update akm@akm-plugins") read n < "$STUB_STATE/claude-next"; printf '%s' "$n" > "$STUB_STATE/claude-version";;
-*) exit 2;;
-esac`,
-      );
-      const run = await withEnv({ ...world.env, AKM_CLAUDE_PLUGINS_DIR: pluginsRoot }, () =>
-        runUpgrade(UPGRADE, "0.9.28", fakeDeps("0.9.28", "0.9.28")),
-      );
-      expect(entry(run, "claude-code")).toMatchObject({ outcome: "updated", from: "0.9.26", to: "0.9.27" });
-      expect(entry(run, "claude-code").message).toContain("bundles akm-cli 0.9.25, older than the running CLI 0.9.28");
-      expect(entry(run, "claude-code").message).not.toContain("0.9.20");
-    });
-
-    test("a failing refresh is captured on the entry and fails the run without losing the CLI step", async () => {
-      stubClaude({ from: "0.9.26", to: "0.9.27", failOn: "marketplace" });
-      const deps = fakeDeps("0.9.28");
-      const run = await withEnv(world.env, () => runUpgrade(UPGRADE, "0.9.20", deps));
-      expect(entry(run, "claude-code")).toMatchObject({ outcome: "failed" });
-      expect(entry(run, "claude-code").message).toContain("git fetch failed");
-      expect(deps.upgradeCalls).toHaveLength(1);
-      expect(run.mode === "upgrade" && run.failed).toBe(true);
-    });
-  });
-
-  describe("Codex", () => {
-    test("upgrades the marketplace, which refreshes the installed plugin", async () => {
-      stubCodex({ from: "0.9.26", to: "0.9.27" });
-      const run = await upgrade();
-      expect(entry(run, "codex")).toMatchObject({ outcome: "updated", from: "0.9.26", to: "0.9.27" });
-      expect(mutations()).toEqual(["codex plugin marketplace upgrade akm-plugins"]);
-    });
-
-    test("current when nothing moved", async () => {
-      stubCodex({ from: "0.9.27", to: "0.9.27" });
-      expect(entry(await upgrade(), "codex").outcome).toBe("current");
-    });
-
-    test("skipped, and nothing run, when the plugin is not installed from akm-plugins", async () => {
-      stubCodex({ from: "0.9.26", to: "0.9.27", installed: false });
-      const run = await upgrade();
-      expect(entry(run, "codex").outcome).toBe("skipped");
-      expect(mutations()).toEqual([]);
-    });
-  });
-
-  describe("OpenCode", () => {
-    test("moves the stale cache to the trash and prefetches the latest from a temp dir", async () => {
-      writeCachedOpenCode("0.9.26");
-      stubOpenCode({ latest: "0.9.27", pin: "0.9.27", running: false });
-      const run = await upgrade();
-      expect(entry(run, "opencode")).toMatchObject({ outcome: "updated", from: "0.9.26", to: "0.9.27" });
-      const log = commands();
-      expect(log).toContain(`trash-put ${cacheDir()}`);
-      expect(fs.existsSync(path.join(world.state, "trash", "akm-opencode@latest"))).toBe(true);
-      const prefetchAt = log.indexOf("opencode debug config");
-      expect(prefetchAt).toBeGreaterThan(log.indexOf(`trash-put ${cacheDir()}`));
-      // `pwd` ran in a temp dir, not the test's cwd.
-      expect(log[prefetchAt + 1]).toContain("akm-opencode-prefetch-");
-      expect(fs.existsSync(log[prefetchAt + 1] as string)).toBe(false);
-    });
-
-    test("deferred while OpenCode is running: the cache is untouched", async () => {
-      writeCachedOpenCode("0.9.26");
-      stubOpenCode({ latest: "0.9.27", pin: "0.9.27", running: true });
-      const run = await upgrade();
-      expect(entry(run, "opencode")).toMatchObject({ outcome: "deferred", from: "0.9.26", to: "0.9.27" });
-      expect(entry(run, "opencode").message).toContain("running");
-      expect(mutations()).toEqual([]);
-      expect(fs.existsSync(cacheDir())).toBe(true);
-      expect(run.mode === "upgrade" && run.failed).toBe(false);
-    });
-
-    test("deferred when the matched process cannot be inspected: no way to rule it out", async () => {
-      writeCachedOpenCode("0.9.26");
-      stubOpenCode({ latest: "0.9.27", pin: "0.9.27", running: false });
-      stub("pgrep", "echo 999999999");
-      const run = await upgrade();
-      expect(entry(run, "opencode").outcome).toBe("deferred");
-      expect(mutations()).toEqual([]);
-    });
-
-    test("current when the cache already holds npm's latest: no process probe, no trash", async () => {
-      writeCachedOpenCode("0.9.27");
-      stubOpenCode({ latest: "0.9.27", pin: "0.9.27", running: true });
-      const run = await upgrade();
-      expect(entry(run, "opencode").outcome).toBe("current");
-      expect(commands().some((c) => c.startsWith("pgrep"))).toBe(false);
-      expect(mutations()).toEqual([]);
-    });
-
-    test("skipped, and npm never asked, when OpenCode has no cached akm-opencode", async () => {
-      stubOpenCode({ latest: "0.9.27", pin: "0.9.27", running: false });
-      const run = await upgrade();
-      expect(entry(run, "opencode").outcome).toBe("skipped");
-      expect(commands().some((c) => c.startsWith("npm"))).toBe(false);
-    });
-
-    test("an unreachable npm fails the OpenCode entry only", async () => {
-      writeCachedOpenCode("0.9.26");
-      stubOpenCode({ latest: "0.9.27", pin: "0.9.27", running: false, npmFails: true });
-      stubClaude({ from: "0.9.27", to: "0.9.27" });
-      const run = await upgrade();
-      expect(entry(run, "opencode")).toMatchObject({ outcome: "failed" });
-      expect(entry(run, "claude-code").outcome).toBe("current");
-    });
-  });
-
-  describe("the CLI target does not depend on the plugin", () => {
-    test("with the OpenCode plugin present the CLI target is the newest akm, whatever the plugin pins", async () => {
-      writeCachedOpenCode("0.9.26");
-      stubOpenCode({ latest: "0.9.27", pin: "0.9.27", running: true });
-      const deps = fakeDeps("0.9.28", "0.9.25");
-      const run = await withEnv(world.env, () => runUpgrade(UPGRADE, "0.9.25", deps));
-      expect(deps.upgradeCalls[0]).toMatchObject({ latestVersion: "0.9.28", updateAvailable: true });
-      expect(formatUpgradePlain(run.result as unknown as Record<string, unknown>) ?? "").not.toContain("held");
-    });
-
-    test("npm failing to answer for the plugin fails its entry only; the CLI still upgrades", async () => {
-      writeCachedOpenCode("0.9.26");
-      stubOpenCode({ latest: "0.9.27", pin: "0.9.27", running: true, npmFails: true });
-      const deps = fakeDeps("0.9.28", "0.9.25");
-      const run = await withEnv(world.env, () => runUpgrade(UPGRADE, "0.9.25", deps));
-      expect(deps.upgradeCalls[0]).toMatchObject({ latestVersion: "0.9.28", updateAvailable: true });
-      expect(entry(run, "opencode").outcome).toBe("failed");
-      expect(run.mode === "upgrade" && run.failed).toBe(true);
-    });
-
-    test("a plain upgrade names no install version", async () => {
-      writeCachedOpenCode("0.9.26");
-      stubOpenCode({ latest: "0.9.27", pin: "0.9.27", running: true });
-      const deps = fakeDeps("0.9.28", "0.9.25");
-      await withEnv(world.env, () => runUpgrade(UPGRADE, "0.9.25", deps));
-      expect(deps.targets).toEqual([undefined]);
-    });
-
-    test("without the OpenCode plugin the CLI goes to the newest release", async () => {
-      stubOpenCode({ latest: "0.9.27", pin: "0.9.27", running: false });
-      const deps = fakeDeps("0.9.28", "0.9.25");
-      await withEnv(world.env, () => runUpgrade(UPGRADE, "0.9.25", deps));
-      expect(deps.upgradeCalls[0]?.latestVersion).toBe("0.9.28");
-    });
-  });
-
-  describe("--next", () => {
-    const NEXT = { check: false, force: false, skipPostUpgrade: true, next: true };
-    const NEXT_CHECK = { check: true, force: false, skipPostUpgrade: true, next: true };
-
-    function writeConfig(plugin: unknown[], file = "opencode.json"): void {
-      const dir = path.join(world.root, "xdg-config", "opencode");
-      fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(path.join(dir, file), `// comments are fine\n${JSON.stringify({ plugin })}`);
-    }
-
-    /** `npm view akm-opencode@<tag>` answers per tag; a tag set to null fails like an unpublished one. */
-    function stubNpm(tags: { latest: [string, string?]; next: [string, string?] | null }): void {
-      const answer = (t: [string, string?] | null) =>
-        t === null
-          ? 'echo "E404 no such tag" >&2; exit 1'
-          : `printf '${JSON.stringify(t[1] ? { version: t[0], "dependencies.akm-cli": t[1] } : { version: t[0] })}\\n'`;
-      stub(
-        "npm",
-        `case "$2" in
-akm-opencode@next) ${answer(tags.next)};;
-akm-opencode@latest) ${answer(tags.latest)};;
-*) exit 2;;
-esac`,
-      );
-    }
-
-    /** `opencode debug config` re-creates the @next cache at `version`. */
-    function stubOpenCodeNext(version: string, running = false): void {
-      const pkgDir = path.join(cacheDir("next"), "node_modules", "akm-opencode");
-      stub(
-        "opencode",
-        `case "$*" in
-"--version") echo 1.0.0;;
-"debug config") /bin/mkdir -p "${pkgDir}"; printf '{"version":"${version}"}' > "${pkgDir}/package.json";;
-*) exit 2;;
-esac`,
-      );
-      stub("pgrep", running ? `echo ${process.pid}` : "exit 1");
-      stub("trash-put", `/bin/mkdir -p "$STUB_STATE/trash" && /bin/mv "$1" "$STUB_STATE/trash/"`);
-    }
-
-    test("asks for the next channel, names the exact version to the install step, and reports the channel", async () => {
-      const deps = fakeDeps("0.9.27-rc.1", "0.9.26");
-      const run = await withEnv(world.env, () => runUpgrade(NEXT, "0.9.26", deps));
-      expect(deps.channels).toEqual(["next"]);
-      expect(deps.targets).toEqual(["0.9.27-rc.1"]);
-      expect(run.result.channel).toBe("next");
-    });
-
-    test("the default run asks for latest and names no version", async () => {
-      const deps = fakeDeps("0.9.28", "0.9.26");
-      const run = await withEnv(world.env, () => runUpgrade(UPGRADE, "0.9.26", deps));
-      expect(deps.channels).toEqual(["latest"]);
-      expect(deps.targets).toEqual([undefined]);
-      expect(run.result.channel).toBe("latest");
-    });
-
-    test("with the config naming akm-opencode@next: the cache refresh follows @next", async () => {
-      writeConfig(["akm-opencode@next"]);
-      writeCachedOpenCode("0.9.27-rc.1", "next");
-      stubNpm({ latest: ["0.9.26", "0.9.26"], next: ["0.9.27-rc.2", "0.9.27-rc.2"] });
-      stubOpenCodeNext("0.9.27-rc.2");
-      const deps = fakeDeps("0.9.27-rc.3", "0.9.27-rc.1");
-      const run = await withEnv(world.env, () => runUpgrade(NEXT, "0.9.27-rc.1", deps));
-      expect(deps.targets).toEqual(["0.9.27-rc.3"]);
-      expect(entry(run, "opencode")).toMatchObject({ outcome: "updated", from: "0.9.27-rc.1", to: "0.9.27-rc.2" });
-      expect(commands()).toContain(`trash-put ${cacheDir("next")}`);
-      expect(fs.existsSync(cacheDir("latest"))).toBe(false);
-    });
-
-    test("a [spec, options] plugin entry in a .jsonc config counts", async () => {
-      writeConfig([["akm-opencode@next", { x: 1 }]], "opencode.jsonc");
-      writeCachedOpenCode("0.9.27-rc.2", "next");
-      stubNpm({ latest: ["0.9.26", "0.9.26"], next: ["0.9.27-rc.2", "0.9.27-rc.2"] });
-      stubOpenCodeNext("0.9.27-rc.2");
-      const run = await withEnv(world.env, () =>
-        runUpgrade(NEXT, "0.9.27-rc.2", fakeDeps("0.9.27-rc.2", "0.9.27-rc.2")),
-      );
-      expect(entry(run, "opencode")).toMatchObject({ outcome: "current", to: "0.9.27-rc.2" });
-    });
-
-    test("with both opencode.json and opencode.jsonc naming the plugin, the .jsonc spec is the effective one", async () => {
-      writeConfig(["akm-opencode"]);
-      writeConfig(["akm-opencode@next"], "opencode.jsonc");
-      const found = await withEnv(world.env, async () => openCodeConfigSpec(OPENCODE_V1));
-      expect(found).toMatchObject({
-        spec: "akm-opencode@next",
-        file: path.join(world.root, "xdg-config", "opencode", "opencode.jsonc"),
-      });
-    });
-
-    test("a bare akm-opencode in the config: the entry is skipped with the line to add", async () => {
-      writeConfig(["akm-opencode"]);
-      writeCachedOpenCode("0.9.26");
-      stubNpm({ latest: ["0.9.26", "0.9.26"], next: ["0.9.27-rc.2", "0.9.27-rc.2"] });
-      stubOpenCodeNext("0.9.27-rc.2");
-      const deps = fakeDeps("0.9.27-rc.2", "0.9.25");
-      const run = await withEnv(world.env, () => runUpgrade(NEXT, "0.9.25", deps));
-      expect(entry(run, "opencode").outcome).toBe("skipped");
-      expect(entry(run, "opencode").message).toContain('"plugin": ["akm-opencode@next"]');
-      expect(deps.targets).toEqual(["0.9.27-rc.2"]);
-      expect(mutations()).toEqual([]);
-      expect(commands().some((c) => c.startsWith("npm view akm-opencode@next"))).toBe(false);
-    });
-
-    test("a plain run with the config naming akm-opencode@next refreshes @next, the cache OpenCode re-creates, and leaves @latest alone (#1115)", async () => {
-      writeConfig(["akm-opencode@next"]);
-      writeCachedOpenCode("0.9.26");
-      writeCachedOpenCode("0.9.27-rc.2", "next");
-      stubNpm({ latest: ["0.9.27", "0.9.27"], next: ["0.9.28-rc.1", "0.9.28-rc.1"] });
-      stubOpenCodeNext("0.9.28-rc.1");
-      const run = await withEnv(world.env, () =>
-        runUpgrade(UPGRADE, "0.9.28-rc.1", fakeDeps("0.9.28-rc.1", "0.9.28-rc.1")),
-      );
-      expect(entry(run, "opencode")).toMatchObject({ outcome: "updated", from: "0.9.27-rc.2", to: "0.9.28-rc.1" });
-      expect(commands()).toContain(`trash-put ${cacheDir("next")}`);
-      expect(commands()).not.toContain(`trash-put ${cacheDir("latest")}`);
-      expect(fs.existsSync(cacheDir("latest"))).toBe(true);
-    });
-
-    test("a config pinning an exact akm-opencode version is left alone on any run (#1117)", async () => {
-      writeConfig(["akm-opencode@0.8.0"]);
-      writeCachedOpenCode("0.9.26");
-      writeCachedOpenCode("0.9.27-rc.2", "next");
-      stubNpm({ latest: ["0.9.27", "0.9.27"], next: ["0.9.28-rc.1", "0.9.28-rc.1"] });
-      stubOpenCodeNext("0.9.28-rc.1");
-      for (const args of [UPGRADE, NEXT]) {
-        const run = await withEnv(world.env, () => runUpgrade(args, "0.9.27", fakeDeps("0.9.28", "0.9.27")));
-        expect(entry(run, "opencode").outcome).toBe("skipped");
-        expect(entry(run, "opencode").message).toContain('OpenCode loads "akm-opencode@0.8.0"');
-      }
-      expect(mutations()).toEqual([]);
-      expect(commands().some((c) => c.startsWith("npm view akm-opencode"))).toBe(false);
-      expect(fs.existsSync(cacheDir("latest"))).toBe(true);
-      expect(fs.existsSync(cacheDir("next"))).toBe(true);
-    });
-
-    test("no OpenCode config at all behaves like a bare one", async () => {
-      writeCachedOpenCode("0.9.26");
-      stubNpm({ latest: ["0.9.26", "0.9.26"], next: ["0.9.27-rc.2", "0.9.27-rc.2"] });
-      const run = await withEnv(world.env, () => runUpgrade(NEXT, "0.9.25", fakeDeps("0.9.27-rc.2", "0.9.25")));
-      expect(entry(run, "opencode").outcome).toBe("skipped");
-    });
-
-    test("akm-opencode@next pinning an older akm-cli than @latest is still followed: --next asked for the prerelease channel", async () => {
-      writeConfig(["akm-opencode@next"]);
-      writeCachedOpenCode("0.9.26-rc.1", "next");
-      stubNpm({ latest: ["0.9.26", "0.9.26"], next: ["0.9.26-rc.2", "0.9.26-rc.2"] });
-      stubOpenCodeNext("0.9.26-rc.2");
-      const deps = fakeDeps("0.9.27-rc.1", "0.9.25");
-      const run = await withEnv(world.env, () => runUpgrade(NEXT, "0.9.25", deps));
-      expect(deps.upgradeCalls[0]).toMatchObject({ latestVersion: "0.9.27-rc.1", updateAvailable: true });
-      expect(entry(run, "opencode")).toMatchObject({ outcome: "updated", to: "0.9.26-rc.2" });
-      expect(commands().some((c) => c.startsWith("npm view akm-opencode@latest"))).toBe(false);
-    });
-
-    test("real version shapes: a prerelease plugin build is not behind the stable one, the pins decide (#1089)", async () => {
-      writeConfig(["akm-opencode@next"]);
-      writeCachedOpenCode("0.9.28-alpha.8.202610071200", "next");
-      // By semver the dotted prerelease sorts below the concatenated-patch stable build.
-      stubNpm({
-        latest: ["0.9.27202610072331", "0.9.27"],
-        next: ["0.9.28-alpha.8.202610081938", "0.9.28-alpha.8"],
-      });
-      stubOpenCodeNext("0.9.28-alpha.8.202610081938");
-      const deps = fakeDeps("0.9.28-alpha.8", "0.9.27");
-      const run = await withEnv(world.env, () => runUpgrade(NEXT, "0.9.27", deps));
-      expect(deps.upgradeCalls[0]).toMatchObject({ latestVersion: "0.9.28-alpha.8", updateAvailable: true });
-      expect(entry(run, "opencode")).toMatchObject({
-        outcome: "updated",
-        from: "0.9.28-alpha.8.202610071200",
-        to: "0.9.28-alpha.8.202610081938",
-      });
-    });
-
-    test("real version shapes: @next whose pin is older than @latest's pin is still followed", async () => {
-      writeConfig(["akm-opencode@next"]);
-      writeCachedOpenCode("0.9.26-alpha.1.202610010000", "next");
-      stubNpm({
-        latest: ["0.9.27202610072331", "0.9.27"],
-        next: ["0.9.27-alpha.1.202610081938", "0.9.26"],
-      });
-      stubOpenCodeNext("0.9.27-alpha.1.202610081938");
-      const deps = fakeDeps("0.9.28-alpha.8", "0.9.25");
-      const run = await withEnv(world.env, () => runUpgrade(NEXT, "0.9.25", deps));
-      expect(entry(run, "opencode")).toMatchObject({ outcome: "updated", to: "0.9.27-alpha.1.202610081938" });
-    });
-
-    test("an @next cache that already holds npm's @next build is current: plugin versions are compared for equality only", async () => {
-      writeConfig(["akm-opencode@next"]);
-      writeCachedOpenCode("0.9.28-alpha.8.202610081938", "next");
-      stubNpm({
-        latest: ["0.9.27202610072331", "0.9.27"],
-        next: ["0.9.28-alpha.8.202610081938", "0.9.28-alpha.8"],
-      });
-      stubOpenCodeNext("0.9.28-alpha.8.202610081938");
-      const run = await withEnv(world.env, () =>
-        runUpgrade(NEXT, "0.9.28-alpha.8", fakeDeps("0.9.28-alpha.8", "0.9.27")),
-      );
-      expect(entry(run, "opencode").outcome).toBe("current");
-    });
-
-    test("the stable cache is compared by equality with npm @latest: a concatenated-patch build is stale or current", async () => {
-      writeCachedOpenCode("0.9.27202610062331");
-      stubOpenCode({ latest: "0.9.27202610072331", pin: "0.9.27", running: false });
-      const run = await upgrade();
-      expect(entry(run, "opencode")).toMatchObject({
-        outcome: "updated",
-        from: "0.9.27202610062331",
-        to: "0.9.27202610072331",
-      });
-    });
-
-    test("a missing akm-opencode@next fails its entry; the CLI is unaffected", async () => {
-      writeConfig(["akm-opencode@next"]);
-      writeCachedOpenCode("0.9.26", "next");
-      stubNpm({ latest: ["0.9.26", "0.9.26"], next: null });
-      const deps = fakeDeps("0.9.27-rc.1", "0.9.25");
-      const run = await withEnv(world.env, () => runUpgrade(NEXT, "0.9.25", deps));
-      expect(deps.upgradeCalls[0]).toMatchObject({ latestVersion: "0.9.27-rc.1", updateAvailable: true });
-      expect(entry(run, "opencode").outcome).toBe("failed");
-    });
-
-    test("without the OpenCode plugin the CLI goes to the --next target", async () => {
-      const deps = fakeDeps("0.9.27-rc.1", "0.9.25");
-      await withEnv(world.env, () => runUpgrade(NEXT, "0.9.25", deps));
-      expect(deps.upgradeCalls[0]?.latestVersion).toBe("0.9.27-rc.1");
-    });
-
-    test("Claude Code and Codex are refreshed as usual and the note names the prerelease ref they follow", async () => {
-      stubClaude({ from: "0.9.26", to: "0.9.27", ref: "next" });
-      stubCodex({ from: "0.9.27", to: "0.9.27" });
-      writeCodexConfig("next");
-      const run = await withEnv(world.env, () => runUpgrade(NEXT, "0.9.25", fakeDeps("0.9.27-rc.1", "0.9.25")));
-      expect(entry(run, "claude-code")).toMatchObject({ outcome: "updated" });
-      expect(entry(run, "claude-code").message).toContain("follows ref next, the prerelease channel");
-      expect(entry(run, "codex")).toMatchObject({ outcome: "current" });
-      expect(entry(run, "codex").message).toContain("follows ref next, the prerelease channel");
-      expect(mutations()).toEqual([
-        "claude plugin marketplace update akm-plugins",
-        "claude plugin update akm@akm-plugins",
-        "codex plugin marketplace upgrade akm-plugins",
-      ]);
-    });
-
-    test("a marketplace on the default branch is reported as stable, with how to switch", async () => {
-      stubClaude({ from: "0.9.26", to: "0.9.27" });
-      stubCodex({ from: "0.9.27", to: "0.9.27" });
-      writeCodexConfig();
-      const run = await withEnv(world.env, () => runUpgrade(NEXT, "0.9.25", fakeDeps("0.9.27-rc.1", "0.9.25")));
-      expect(entry(run, "claude-code").message).toContain("follows the default branch (stable)");
-      expect(entry(run, "claude-code").message).toContain("akm upgrade --channel next");
-      expect(entry(run, "codex").message).toContain("follows the default branch (stable)");
-      expect(entry(run, "codex").message).toContain("akm upgrade --channel next");
-    });
-
-    test("another ref is named as it is", async () => {
-      stubClaude({ from: "0.9.26", to: "0.9.27", ref: "v1" });
-      const run = await withEnv(world.env, () => runUpgrade(NEXT, "0.9.25", fakeDeps("0.9.27-rc.1", "0.9.25")));
-      expect(entry(run, "claude-code").message).toContain("follows ref v1");
-    });
-
-    test("without --next those entries carry no note", async () => {
-      stubClaude({ from: "0.9.26", to: "0.9.27" });
-      const run = await upgrade();
-      expect(entry(run, "claude-code").message).toBeUndefined();
-    });
-
-    test("--check --next reports and changes nothing", async () => {
-      writeConfig(["akm-opencode@next"]);
-      writeCachedOpenCode("0.9.27-rc.1", "next");
-      stubClaude({ from: "0.9.26", to: "0.9.27" });
-      stubNpm({ latest: ["0.9.26", "0.9.26"], next: ["0.9.27-rc.2", "0.9.27-rc.2"] });
-      stubOpenCodeNext("0.9.27-rc.2");
-      const deps = fakeDeps("0.9.27-rc.3", "0.9.27-rc.1");
-      const run = await withEnv(world.env, () => runUpgrade(NEXT_CHECK, "0.9.27-rc.1", deps));
-      expect(run.mode).toBe("check");
-      expect(run.result.channel).toBe("next");
-      expect(entry(run, "opencode")).toMatchObject({ outcome: "pending", to: "0.9.27-rc.2" });
-      expect(deps.upgradeCalls).toHaveLength(0);
-      expect(mutations()).toEqual([]);
-      expect(fs.existsSync(cacheDir("next"))).toBe(true);
-      expect(fs.readFileSync(path.join(world.state, "claude-version"), "utf8")).toBe("0.9.26");
-    });
-
-    test("--check --next says to run `akm upgrade --next`", () => {
-      const text = formatUpgradePlain({
-        currentVersion: "0.9.25",
-        latestVersion: "0.9.27-rc.1",
-        updateAvailable: true,
-        channel: "next",
-      });
-      expect(text).toContain("run 'akm upgrade --channel next' to install");
-    });
-
-    test("--check on a prerelease install says to run plain `akm upgrade`, which stays on next", () => {
-      const text = formatUpgradePlain({
-        currentVersion: "0.10.261130-beta.6",
-        latestVersion: "0.10.261130-beta.7",
-        updateAvailable: true,
-        channel: "next",
-        currentChannel: "next",
-      });
-      expect(text).toContain("run 'akm upgrade' to install");
-    });
-  });
-
-  describe("--check", () => {
-    test("reports each harness (unknown where the marketplace cannot be read) and changes nothing", async () => {
-      stubClaude({ from: "0.9.26", to: "0.9.27" });
-      stubCodex({ from: "0.9.26", to: "0.9.27" });
-      writeCachedOpenCode("0.9.26");
-      stubOpenCode({ latest: "0.9.27", pin: "0.9.27", running: false });
-      const deps = fakeDeps("0.9.28", "0.9.25");
-      const run = await withEnv(world.env, () => runUpgrade(CHECK, "0.9.25", deps));
-      expect(run.mode).toBe("check");
-      expect(run.result.plugins.map((p) => [p.harness, p.outcome])).toEqual([
-        ["claude-code", "unknown"],
-        ["codex", "unknown"],
-        ["opencode", "pending"],
-      ]);
-      expect(entry(run, "claude-code").message).toContain("build could not be read");
-      expect(deps.upgradeCalls).toHaveLength(0);
-      expect(mutations()).toEqual([]);
-      expect(fs.existsSync(cacheDir())).toBe(true);
-      expect(fs.readFileSync(path.join(world.state, "claude-version"), "utf8")).toBe("0.9.26");
-    });
-
-    test("an OpenCode that is running shows as deferred, a current cache as current", async () => {
-      writeCachedOpenCode("0.9.26");
-      stubOpenCode({ latest: "0.9.27", pin: "0.9.27", running: true });
-      expect(entry(await upgrade(CHECK), "opencode").outcome).toBe("deferred");
-      writeCachedOpenCode("0.9.27");
-      expect(entry(await upgrade(CHECK), "opencode").outcome).toBe("current");
-    });
-  });
-
-  describe("idempotence", () => {
-    test("a second run is current everywhere, moves nothing, and prints no plugin line", async () => {
-      stubClaude({ from: "0.9.26", to: "0.9.27" });
-      stubCodex({ from: "0.9.26", to: "0.9.27" });
-      writeCachedOpenCode("0.9.26");
-      stubOpenCode({ latest: "0.9.27", pin: "0.9.28", running: false });
-      const deps = fakeDeps("0.9.28", "0.9.28");
-      const first = await withEnv(world.env, () => runUpgrade(UPGRADE, "0.9.28", deps));
-      expect(first.result.plugins.map((p) => p.outcome)).toEqual(["updated", "updated", "updated"]);
-
-      fs.writeFileSync(world.log, "");
-      const second = await withEnv(world.env, () => runUpgrade(UPGRADE, "0.9.28", deps));
-      expect(second.result.plugins.map((p) => p.outcome)).toEqual(["current", "current", "current"]);
-      expect(mutations().some((m) => m.startsWith("trash-put") || m.startsWith("opencode"))).toBe(false);
-      expect(second.mode === "upgrade" && second.failed).toBe(false);
-      expect(formatUpgradePlain({ ...second.result, upgraded: false } as never)).toBeNull();
-    });
+  test("an agent that is installed without the akm plugin has no entry", async () => {
+    world.claude(undefined, []);
+    world.codex(undefined);
+    world.opencode("1.18.25");
+    writeOpenCodeConfig('{ "plugin": ["some-other-plugin"] }');
+    expect((await upgrade()).plugins).toEqual([]);
   });
 });
 
-posixOnly("mixed channels: stable CLI, plugins on next, OpenCode on another channel", () => {
-  async function mixed(args = UPGRADE) {
-    stubClaude({ from: "0.9.27", to: "0.9.27", ref: "next" });
-    stubCodex({ from: "0.9.26", to: "0.9.27" });
-    writeCodexConfig("next");
-    const dir = path.join(world.root, "xdg-config", "opencode");
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, "opencode.json"), JSON.stringify({ plugin: ["akm-opencode@next"] }));
-    writeCodexEngine("0.9.27", "0.9.20");
-    writeCachedOpenCode("0.9.27-rc.2", "next");
-    const engine = path.join(cacheDir("next"), "node_modules", "akm-cli");
-    fs.mkdirSync(engine, { recursive: true });
-    fs.writeFileSync(path.join(engine, "package.json"), JSON.stringify({ name: "akm-cli", version: "0.9.20" }));
-    // npm's next tag is the build already cached, so OpenCode is current within the channel its config names.
-    stub(
-      "npm",
-      `case "$2" in akm-opencode@next) printf '{"version":"0.9.27-rc.2","dependencies.akm-cli":"0.9.20"}\\n';; *) exit 2;; esac`,
-    );
-    stub("opencode", `case "$*" in "--version") echo 1.0.0;; *) exit 2;; esac`);
-    stub("pgrep", "exit 1");
-    return withEnv(world.env, () => runUpgrade(args, "0.9.28", fakeDeps("0.9.28", "0.9.28")));
-  }
-
-  test("each plugin says updated or current within the channel it is configured for; the channel stays as configured", async () => {
-    const run = await mixed();
-    expect(run.result.plugins).toMatchObject([
-      { harness: "claude-code", outcome: "current", channel: "next", channelMismatch: true },
-      { harness: "codex", outcome: "updated", channel: "next", channelMismatch: true, from: "0.9.26", to: "0.9.27" },
-      { harness: "opencode", outcome: "current", channel: "next", channelMismatch: true },
+posixOnly("Claude Code", () => {
+  test("a check reports the build an update installs and changes nothing", async () => {
+    world.claude(claudeGithub(), [user(OLD)]);
+    const run = await upgrade({ check: true });
+    expect(run.plugins).toEqual([
+      { harness: "claude-code", from: OLD, to: STABLE, channel: "latest", outcome: "pending" },
     ]);
-    expect(entry(run, "opencode").message).not.toContain("--channel next");
-    expect(entry(run, "opencode").message).toContain(
-      "engine skew: OpenCode's bundled akm-cli (akm-opencode@next) is v0.9.20, older than the running CLI v0.9.28",
-    );
-    expect(entry(run, "claude-code").message).toBeUndefined();
-    expect(entry(run, "codex").message).toContain("engine skew:");
-    expect(entry(run, "codex").message).toContain("bundles akm-cli 0.9.20, older than the running CLI 0.9.28");
-    expect(mutations().some((m) => m.startsWith("trash-put") || m.startsWith("opencode"))).toBe(false);
-    expect(formatUpgradePlain(run.result as never)?.split("\n")).toEqual([
-      "Claude Code plugin current within its configured channel [channel next; differs from CLI]",
-      `Codex plugin updated v0.9.26 → v0.9.27 [channel next; differs from CLI] (${entry(run, "codex").message})`,
-      `OpenCode plugin current within its configured channel [channel next; differs from CLI] (${entry(run, "opencode").message})`,
-    ]);
-  });
-});
-
-posixOnly("akm upgrade --check output, as the plugin table must leave it", () => {
-  const hidePaths = (text: string) => text.replace(/open '[^']*'/g, "open '<path>'");
-  const render = (run: Awaited<ReturnType<typeof upgrade>>) => ({
-    json: JSON.parse(hidePaths(JSON.stringify(shapeForCommand("upgrade", run.result as never, "normal")))),
-    text: hidePaths(formatUpgradePlain(run.result as never) ?? ""),
+    expect(world.log()).toEqual(CLAUDE_READS);
   });
 
-  test("with all four plugins present", async () => {
-    stubClaude({ from: "0.9.26", to: "0.9.27", ref: "next" });
-    stubCodex({ from: "0.9.26", to: "0.9.27" });
-    writeCodexConfig("next");
-    const config = path.join(world.root, "xdg-config", "opencode");
-    fs.mkdirSync(config, { recursive: true });
+  test("an update fetches the marketplace, updates the plugin, and reports what Claude then holds", async () => {
+    world.claude(claudeGithub("next"), [user(OLD)]);
+    const run = await upgrade();
+    expect(run.plugins).toEqual([
+      { harness: "claude-code", from: OLD, to: PRERELEASE, channel: "next", outcome: "updated" },
+    ]);
+    expect(world.log()).toEqual([
+      ...CLAUDE_READS,
+      "claude plugin marketplace update akm-plugins",
+      "claude plugin update akm@akm-plugins --scope user",
+      ...CLAUDE_READS,
+    ]);
+    expect(run.failed).toBe(false);
+  });
+
+  test("Claude's updater runs on every upgrade, and a plugin it leaves as it was is current", async () => {
+    world.claude(claudeGithub(), [user(STABLE)]);
+    const run = await upgrade();
+    expect(run.of("claude-code")).toEqual({
+      harness: "claude-code",
+      from: STABLE,
+      to: STABLE,
+      channel: "latest",
+      outcome: "current",
+    });
+    expect(world.log()).toEqual([
+      ...CLAUDE_READS,
+      "claude plugin marketplace update akm-plugins",
+      "claude plugin update akm@akm-plugins --scope user",
+      ...CLAUDE_READS,
+    ]);
+    // Claude is the one that knows what its marketplace holds: npm is not asked.
+    expect(run.asked.releases).toEqual([]);
+  });
+
+  test("an update needs no answer from npm, and a check without one says unknown", async () => {
+    world.claude(claudeGithub(), [user(OLD)]);
+    expect((await upgrade({ offline: true })).of("claude-code")).toMatchObject({ outcome: "updated", to: STABLE });
+    world.claude(claudeGithub(), [user(OLD)]);
+    expect((await upgrade({ offline: true, check: true })).of("claude-code")).toMatchObject({ outcome: "unknown" });
+  });
+
+  test("every installation is updated in its own project, and one whose project is gone is left", async () => {
+    const project = path.join(world.root, "project");
+    fs.mkdirSync(project);
+    world.claude(claudeGithub(), [
+      user(STABLE),
+      { version: OLD, scope: "project", projectPath: project },
+      { version: "0.10.50", scope: "local", projectPath: path.join(world.root, "gone") },
+    ]);
+    const run = await upgrade();
+    // The oldest installation that still has its project is the one the update is for.
+    expect(run.of("claude-code")).toMatchObject({ from: OLD, outcome: "updated" });
+    expect(world.logWithFolders().filter((line) => line.includes("plugin update"))).toEqual([
+      `claude plugin update akm@akm-plugins --scope user [in ${process.cwd()}]`,
+      `claude plugin update akm@akm-plugins --scope project [in ${fs.realpathSync(project)}]`,
+    ]);
+  });
+
+  test("a plugin held to one build stays, with or without a newer release", async () => {
+    world.claude(claudeGithub("v0.10.100"), [user(OLD)]);
+    expect((await upgrade()).of("claude-code")).toEqual({
+      harness: "claude-code",
+      from: OLD,
+      to: OLD,
+      channel: "pinned",
+      outcome: "current",
+    });
+    expect(world.log()).toEqual(CLAUDE_READS);
+  });
+
+  test("a channel switch is Claude's own remove, add and install, and leaves its settings file to Claude", async () => {
+    world.claude(claudeGithub(), [user(STABLE)]);
+    const settings = path.join(world.claudeDir, "settings.json");
     fs.writeFileSync(
-      path.join(config, "opencode.json"),
-      JSON.stringify({ plugin: ["akm-opencode@next"], plugins: ["akm-opencode-v2@next"] }),
+      settings,
+      `{
+  // the person's own comment
+  "extraKnownMarketplaces": {
+    "akm-plugins": { "source": { "source": "github", "repo": "${REPO}" } },
+    "another": { "source": { "source": "github", "repo": "someone/else" } }
+  }
+}
+`,
     );
-    writeCachedOpenCode("0.9.26-rc.1", "next");
-    const v2 = path.join(world.cache, "opencode", "npm", "akm-opencode-v2@next", "1700000000000", "node_modules");
-    fs.mkdirSync(path.join(v2, "akm-opencode-v2"), { recursive: true });
-    fs.writeFileSync(path.join(v2, "akm-opencode-v2", "package.json"), JSON.stringify({ version: "0.9.26-rc.1" }));
-    stub(
-      "npm",
-      `case "$2" in akm-opencode@next|akm-opencode-v2@next) printf '{"version":"0.9.27-rc.2"}\\n';; *) exit 2;; esac`,
-    );
-    stub("opencode", `case "$*" in "--version") echo 1.0.0;; *) exit 2;; esac`);
-    stub("pgrep", "exit 1");
-    expect(render(await upgrade(CHECK))).toMatchSnapshot();
-  });
-
-  test("with no plugin present", async () => {
-    expect(render(await upgrade(CHECK))).toMatchSnapshot();
-  });
-});
-
-describe("upgrade output shape", () => {
-  test("the plugin fields pass through beside the existing ones", () => {
-    const result = {
-      currentVersion: "0.9.25",
-      latestVersion: "0.9.27",
-      updateAvailable: true,
-      installMethod: "npm",
-      plugins: [{ harness: "codex", outcome: "unknown" }],
-    };
-    expect(shapeForCommand("upgrade", result, "normal")).toMatchObject(result);
-  });
-});
-
-describe("formatUpgradePlain", () => {
-  test("a current install with current or skipped plugins prints no plugin lines", () => {
-    const text = formatUpgradePlain({
-      currentVersion: "0.9.28",
-      latestVersion: "0.9.28",
-      updateAvailable: false,
-      plugins: [
-        { harness: "claude-code", outcome: "current" },
-        { harness: "codex", outcome: "skipped", message: "codex is not on PATH" },
-      ],
+    const run = await upgrade({ channel: "next" });
+    expect(run.of("claude-code")).toEqual({
+      harness: "claude-code",
+      from: STABLE,
+      to: PRERELEASE,
+      channel: "next",
+      targetChannel: "next",
+      outcome: "updated",
     });
-    expect(text).toBe("akm v0.9.28 is already the latest version");
-  });
-
-  test("an explicit channel check preserves the switch command and names downgrade consent", () => {
-    expect(
-      formatUpgradePlain({
-        currentVersion: "0.10.1",
-        latestVersion: "0.10.2-beta",
-        updateAvailable: true,
-        targetChannel: "next",
-      }),
-    ).toContain("akm upgrade --channel next");
-    expect(
-      formatUpgradePlain({
-        currentVersion: "0.10.3-beta",
-        latestVersion: "0.10.2",
-        updateAvailable: false,
-        targetChannel: "latest",
-      }),
-    ).toContain("akm upgrade --channel latest --allow-downgrade");
-  });
-
-  test("updated, deferred and failed plugins each get a line", () => {
-    const text = formatUpgradePlain({
-      upgraded: false,
-      message: "akm v0.9.28 is already the latest version",
-      plugins: [
-        { harness: "claude-code", outcome: "updated", from: "0.9.26", to: "0.9.27" },
-        { harness: "opencode", outcome: "deferred", message: "OpenCode is running" },
-        { harness: "codex", outcome: "failed", message: "boom" },
-      ],
+    expect(world.log()).toEqual([
+      ...CLAUDE_READS,
+      "claude plugin marketplace remove akm-plugins",
+      `claude plugin marketplace add ${REPO}@next`,
+      "claude plugin install akm@akm-plugins --scope user",
+      ...CLAUDE_READS,
+      "claude plugin marketplace update akm-plugins",
+      "claude plugin update akm@akm-plugins --scope user",
+      ...CLAUDE_READS,
+    ]);
+    // What Claude's own commands wrote, and nothing else: the person's comment and other marketplace are as they were.
+    const after = fs.readFileSync(settings, "utf8");
+    expect(after).toContain("// the person's own comment");
+    expect(parseJsonc(after).extraKnownMarketplaces).toEqual({
+      "akm-plugins": { source: { source: "github", repo: REPO, ref: "next" } },
+      another: { source: { source: "github", repo: "someone/else" } },
     });
-    expect(text).toContain("Claude Code plugin updated v0.9.26 → v0.9.27");
-    expect(text).toContain("OpenCode plugin deferred (OpenCode is running)");
-    expect(text).toContain("Codex plugin failed (boom)");
-  });
-});
-
-posixOnly("moveToTrash", () => {
-  test("with no trash tool the directory moves into the FreeDesktop trash with a restore record", async () => {
-    const target = path.join(world.root, "victim");
-    fs.mkdirSync(target);
-    fs.writeFileSync(path.join(target, "file"), "x");
-    await withEnv(world.env, () => moveToTrash(target, []));
-    expect(fs.existsSync(target)).toBe(false);
-    const trash = path.join(world.root, "xdg-data", "Trash");
-    expect(fs.readFileSync(path.join(trash, "files", "victim", "file"), "utf8")).toBe("x");
-    expect(fs.readFileSync(path.join(trash, "info", "victim.trashinfo"), "utf8")).toContain(`Path=${target}`);
+    expect(run.failed).toBe(false);
   });
 
-  test("a tool that exits 0 without moving the directory is not believed", async () => {
-    const target = path.join(world.root, "victim2");
-    fs.mkdirSync(target);
-    stub("trash-put", "exit 0");
-    await withEnv(world.env, () => moveToTrash(target, [["trash-put"]]));
-    expect(fs.existsSync(target)).toBe(false);
-    expect(fs.existsSync(path.join(world.root, "xdg-data", "Trash", "files", "victim2"))).toBe(true);
-  });
-});
-
-describe("usesHostCache", () => {
-  let proc: string;
-  beforeEach(() => {
-    proc = path.join(makeSandboxDir("akm-fake-proc").dir, "proc");
-    fs.mkdirSync(path.join(proc, "self", "ns"), { recursive: true });
-    fs.symlinkSync("mnt:[111]", path.join(proc, "self", "ns", "mnt"));
-  });
-  function fakeProcess(pid: string, mnt?: string, cgroup?: string): void {
-    fs.mkdirSync(path.join(proc, pid, "ns"), { recursive: true });
-    if (mnt) fs.symlinkSync(mnt, path.join(proc, pid, "ns", "mnt"));
-    if (cgroup) fs.writeFileSync(path.join(proc, pid, "cgroup"), cgroup);
-  }
-
-  test("a process in akm's own mount namespace counts, even in a container-looking cgroup", () => {
-    fakeProcess("10", "mnt:[111]", "0::/system.slice/docker-abc.scope\n");
-    expect(usesHostCache("10", proc)).toBe(true);
+  test("a switch installs every installation again in its own project, and turns off again the one that was off", async () => {
+    const project = path.join(world.root, "project");
+    fs.mkdirSync(project);
+    world.claude(claudeGithub(), [
+      { ...user(STABLE), enabled: false },
+      { version: STABLE, scope: "project", projectPath: fs.realpathSync(project) },
+    ]);
+    const run = await upgrade({ channel: "next" });
+    expect(run.of("claude-code")).toMatchObject({ outcome: "updated", channel: "next", to: PRERELEASE });
+    expect(world.logWithFolders().filter((line) => / (install|disable) /.test(line))).toEqual([
+      `claude plugin install akm@akm-plugins --scope user [in ${process.cwd()}]`,
+      `claude plugin disable akm@akm-plugins --scope user [in ${process.cwd()}]`,
+      `claude plugin install akm@akm-plugins --scope project [in ${fs.realpathSync(project)}]`,
+    ]);
+    expect(world.state().claude?.installs).toEqual([
+      { version: PRERELEASE, scope: "user", enabled: false },
+      { version: PRERELEASE, scope: "project", projectPath: fs.realpathSync(project) },
+    ]);
   });
 
-  test("a process in another mount namespace is ignored", () => {
-    fakeProcess("11", "mnt:[222]", "0::/user.slice/session-1.scope\n");
-    expect(usesHostCache("11", proc)).toBe(false);
+  test("a switch that moves a plugin held to one build puts it on the channel", async () => {
+    world.claude(claudeGithub("v0.10.100"), [user(OLD)]);
+    const run = await upgrade({ channel: "next" });
+    expect(run.of("claude-code")).toMatchObject({ outcome: "updated", channel: "next", from: OLD, to: PRERELEASE });
+    expect(run.failed).toBe(false);
   });
 
-  test("with the namespace unreadable, a container cgroup is ignored and a host cgroup counts", () => {
-    fakeProcess("12", undefined, "0::/system.slice/docker-abc.scope\n");
-    fakeProcess("13", undefined, "0::/user.slice/user-1000.slice/session-3.scope\n");
-    fakeProcess("14", undefined, "0::/machine.slice/libpod-abc.scope\n");
-    expect(usesHostCache("12", proc)).toBe(false);
-    expect(usesHostCache("13", proc)).toBe(true);
-    expect(usesHostCache("14", proc)).toBe(false);
+  test("a switch Claude reports done that left the plugin on its channel is failed", async () => {
+    world.claude(claudeGithub(), [user(STABLE)]);
+    world.set((s) => {
+      if (s.claude) s.claude.dropsRef = true;
+    });
+    const run = await upgrade({ channel: "next" });
+    expect(run.of("claude-code")).toMatchObject({
+      outcome: "failed",
+      channel: "latest",
+      message: "the plugin still follows latest",
+    });
+    expect(run.failed).toBe(true);
   });
 
-  test("with nothing readable, the process counts", () => {
-    fakeProcess("15");
-    expect(usesHostCache("15", proc)).toBe(true);
-    expect(usesHostCache("16", proc)).toBe(true);
+  test("an update Claude refuses after the switch is failed, on the channel the plugin now follows", async () => {
+    world.claude(claudeGithub(), [user(STABLE)]);
+    world.set((s) => {
+      s.fail = ["claude plugin update"];
+    });
+    const run = await upgrade({ channel: "next" });
+    // The switch installed the channel's build before the update was refused.
+    expect(run.of("claude-code")).toMatchObject({
+      outcome: "failed",
+      channel: "next",
+      from: STABLE,
+      to: PRERELEASE,
+      message: "`claude plugin update akm@akm-plugins --scope user` failed: claude could not do that",
+    });
+    expect(run.failed).toBe(true);
   });
-});
 
-posixOnly("plugin state akm could not read is unknown or failed, with the reason (B10-43)", () => {
-  const CLI = "0.10.261130";
+  test("a switch back to stable registers the marketplace with no ref", async () => {
+    world.claude({ source: "git", url: "https://example.test/akm-plugins.git", ref: "next" }, [user(STABLE)]);
+    const run = await upgrade({ channel: "latest" });
+    expect(world.log()).toContain("claude plugin marketplace add https://example.test/akm-plugins.git");
+    // Both channels hold this build: the plugin moves channel and stays on its build.
+    expect(run.of("claude-code")).toMatchObject({ outcome: "updated", channel: "latest", from: STABLE, to: STABLE });
+    expect(run.failed).toBe(false);
+  });
 
-  function writeOpenCodeConfig(text: string): void {
-    const dir = path.join(world.root, "xdg-config", "opencode");
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, "opencode.json"), text);
-  }
-
-  function advisories(name: string) {
-    return withEnv(world.env, async () =>
-      collectPluginStalenessAdvisories({
-        cliVersion: CLI,
-        probe: false,
-        pluginsRoot: path.join(world.root, "no-claude-plugins"),
-        opencodeCacheRoot: path.join(world.cache, "opencode"),
-      }).filter((c) => c.name === name),
+  test("a switch Claude refuses puts the marketplace back on the ref it had and installs the plugin again", async () => {
+    world.claude(claudeGithub(), [user(OLD)]);
+    // Only the add on the new branch fails.
+    world.set((s) => {
+      s.fail = [`claude plugin marketplace add ${REPO}@next`];
+    });
+    const run = await upgrade({ channel: "next" });
+    expect(run.of("claude-code")).toMatchObject({ outcome: "failed", channel: "latest", from: OLD });
+    expect(run.of("claude-code")?.message).toBe(
+      `\`claude plugin marketplace add ${REPO}@next\` failed: claude could not do that`,
     );
-  }
+    expect(world.log().slice(2, 6)).toEqual([
+      "claude plugin marketplace remove akm-plugins",
+      `claude plugin marketplace add ${REPO}@next`,
+      `claude plugin marketplace add ${REPO}`,
+      "claude plugin install akm@akm-plugins --scope user",
+    ]);
+    expect(world.state().claude?.installs).toHaveLength(1);
+    expect(world.log()).not.toContain("claude plugin marketplace update akm-plugins");
+    expect(run.failed).toBe(true);
+  });
 
-  test("a failing claude CLI with a registered marketplace: upgrade reports failed with its error, not skipped", async () => {
-    const plugins = path.join(world.root, "claude-plugins");
-    fs.mkdirSync(plugins, { recursive: true });
-    fs.writeFileSync(path.join(plugins, "known_marketplaces.json"), '{"akm-plugins":{}}');
-    stub("claude", 'echo "Error: failed to read settings (EACCES)" >&2; exit 1');
-    for (const args of [CHECK, UPGRADE]) {
-      const run = await withEnv({ ...world.env, AKM_CLAUDE_PLUGINS_DIR: plugins }, () =>
-        runUpgrade(args, "0.9.28", fakeDeps("0.9.28", "0.9.28")),
+  test("a marketplace Claude will not remove is left as it was, and nothing is added", async () => {
+    world.claude(claudeGithub(), [user(OLD)]);
+    world.set((s) => {
+      s.fail = ["claude plugin marketplace remove"];
+    });
+    const run = await upgrade({ channel: "next" });
+    expect(run.of("claude-code")).toMatchObject({ outcome: "failed", channel: "latest", from: OLD, to: OLD });
+    expect(run.of("claude-code")?.message).not.toContain("no longer has");
+    expect(world.log().some((line) => / (add|install) /.test(line))).toBe(false);
+  });
+
+  test("when Claude refuses to put the marketplace back too, the reason carries the commands that restore the plugin", async () => {
+    world.claude(claudeGithub("next"), [user(OLD)]);
+    world.set((s) => {
+      s.fail = ["claude plugin marketplace add"];
+    });
+    const run = await upgrade({ channel: "latest" });
+    expect(run.of("claude-code")).toMatchObject({ outcome: "failed", from: OLD });
+    expect(run.of("claude-code")?.message).toContain(
+      `Claude Code no longer has the akm-plugins marketplace or the plugin; add them again with \`claude plugin marketplace add ${REPO}@next\` and \`claude plugin install akm@akm-plugins\``,
+    );
+    expect(world.log().some((line) => line.includes(" install "))).toBe(false);
+    expect(run.failed).toBe(true);
+  });
+
+  test("a channel that would move the plugin back leaves it, unless a downgrade is allowed", async () => {
+    world.claude(claudeGithub("next"), [user(PRERELEASE)]);
+    const kept = await upgrade({ channel: "latest" });
+    expect(kept.of("claude-code")).toMatchObject({ outcome: "current", channel: "next", to: PRERELEASE });
+    expect(world.log()).toEqual(CLAUDE_READS);
+    // Left on its channel on purpose: the run is done.
+    expect(kept.failed).toBe(false);
+
+    const moved = await upgrade({ channel: "latest", allowDowngrade: true });
+    expect(moved.of("claude-code")).toMatchObject({ outcome: "updated", channel: "latest", to: STABLE });
+  });
+
+  test("a list Claude garbles after the update is the failure reported, with the build read before it", async () => {
+    world.claude({ source: "github", repo: REPO }, [user(OLD)]);
+    world.set((s) => {
+      if (s.claude) s.claude.garbled = "after update";
+    });
+    const run = await upgrade();
+    expect(run.of("claude-code")).toEqual({
+      harness: "claude-code",
+      from: OLD,
+      channel: "latest",
+      outcome: "failed",
+      message: "Claude Code printed a plugin list akm cannot read",
+    });
+    expect(run.failed).toBe(true);
+    // A switch Claude took before its list broke is reported on the channel it moved to.
+    world.claude({ source: "github", repo: REPO }, [user(STABLE)]);
+    world.set((s) => {
+      if (s.claude) s.claude.garbled = "after update";
+    });
+    expect((await upgrade({ channel: "next" })).of("claude-code")).toMatchObject({
+      outcome: "failed",
+      channel: "next",
+    });
+  });
+
+  test("the folder Claude keeps its plugins in is CLAUDE_CODE_PLUGIN_CACHE_DIR when that is set", async () => {
+    world.claude({ source: "github", repo: REPO }, [user(OLD)]);
+    const elsewhere = path.join(world.root, "claude-plugins");
+    fs.renameSync(path.join(world.claudeDir, "plugins"), elsewhere);
+    expect((await upgrade({ check: true })).of("claude-code")).toBeUndefined();
+    world.env.CLAUDE_CODE_PLUGIN_CACHE_DIR = elsewhere;
+    expect((await upgrade({ check: true })).of("claude-code")).toMatchObject({ outcome: "pending", from: OLD });
+  });
+
+  test("with no claude on PATH the plugin is skipped with the reason, as OpenCode's is", async () => {
+    world.claude({ source: "github", repo: REPO }, [user(OLD)]);
+    fs.rmSync(path.join(world.root, "bin", "claude"));
+    const run = await upgrade();
+    expect(run.of("claude-code")).toEqual({
+      harness: "claude-code",
+      outcome: "skipped",
+      message: "`claude` is not on PATH, and only Claude Code can update its plugin",
+    });
+    expect(run.failed).toBe(false);
+  });
+
+  test("a marketplace that is a folder is left to its owner, and a check says the same as a run", async () => {
+    world.claude({ source: "directory" }, [user(OLD)]);
+    for (const run of [
+      await upgrade({ check: true }),
+      await upgrade(),
+      await upgrade({ check: true, channel: "next" }),
+      await upgrade({ channel: "next" }),
+    ]) {
+      expect(run.of("claude-code")).toMatchObject({ outcome: "skipped", from: OLD });
+      expect(run.of("claude-code")?.message).toContain(
+        "does not come from Git, so it has no release channels; update the plugin from its source",
       );
-      expect(entry(run, "claude-code")).toMatchObject({ outcome: "failed", channel: "unknown" });
-      expect(entry(run, "claude-code").message).toContain("EACCES");
+      expect(run.failed).toBe(false);
+    }
+    expect(world.log()).toEqual(CLAUDE_READS);
+  });
+
+  test("a claude that cannot answer is a failed entry, under a check too", async () => {
+    world.claude(claudeGithub(), [user(OLD)]);
+    world.set((s) => {
+      s.fail = ["claude plugin list"];
+    });
+    for (const check of [true, false]) {
+      const run = await upgrade({ check });
+      expect(run.plugins).toEqual([
+        { harness: "claude-code", outcome: "failed", message: expect.stringContaining("claude could not do that") },
+      ]);
     }
   });
 
-  test("an unparseable opencode.json: doctor row is unknown with the parse error; upgrade --check fails the entry", async () => {
-    writeCachedOpenCode("0.10.261130-beta", "next");
-    writeOpenCodeConfig("{ not json");
-    const rows = await advisories("opencode-plugin-version");
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ status: "unknown", reason: "blocked" });
-    expect(rows[0]?.message).toContain("could not parse");
-    const run = await upgrade(CHECK, fakeDeps("0.9.28", "0.9.28"));
-    expect(entry(run, "opencode").outcome).toBe("failed");
-    expect(entry(run, "opencode").message).toContain("could not parse");
-    expect(entry(run, "opencode").message).not.toContain("no cached");
-  });
-
-  test("an opencode.json that becomes unreadable while the CLI upgrades fails the switch with the read error", async () => {
-    const dir = path.join(world.root, "xdg-config", "opencode");
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, "opencode.json"), JSON.stringify({ plugin: ["akm-opencode@next"] }));
-    writeCachedOpenCode("0.9.20", "next");
-    stub("npm", `printf '{"version":"0.9.30"}\\n'`);
-    stub("opencode", 'case "$*" in "--version") echo 1.0.0;; *) exit 2;; esac');
-    stub("pgrep", "exit 1");
-    stub("trash-put", `/bin/mkdir -p "$STUB_STATE/trash" && /bin/mv "$1" "$STUB_STATE/trash/"`);
-    const deps = fakeDeps("0.9.28", "0.9.28");
-    const performUpgrade = deps.performUpgrade;
-    deps.performUpgrade = async (check, opts) => {
-      // The CLI step can take minutes; the config is read again after it.
-      fs.writeFileSync(path.join(dir, "opencode.json"), "{ not json");
-      return performUpgrade(check, opts);
-    };
-    const run = await withEnv(world.env, () => runUpgrade({ ...UPGRADE, channel: "latest" }, "0.9.28", deps));
-    expect(entry(run, "opencode").outcome).toBe("failed");
-    expect(entry(run, "opencode").message).toContain("could not parse");
-    expect(entry(run, "opencode").message).not.toContain("disappeared");
-  });
-
-  test("an unparseable codex config.toml: doctor row is unknown; upgrade --check fails the entry with no invented channel", async () => {
-    stubCodex({ from: "0.10.261130-beta", to: "0.10.261130-beta" });
-    const dir = path.join(world.root, "codex-home");
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, "config.toml"), "[marketplaces.akm-plugins\nref = ");
-    const rows = await advisories("codex-plugin-version");
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ status: "unknown", reason: "blocked" });
-    expect(rows[0]?.message).toContain("config.toml");
-    const run = await upgrade(CHECK, fakeDeps("0.9.28", "0.9.28"));
-    expect(entry(run, "codex")).toMatchObject({ outcome: "failed", channel: "unknown" });
-    expect(entry(run, "codex").channelMismatch).toBeUndefined();
-    expect(entry(run, "codex").message).toContain("config.toml");
+  test("a marketplace that holds nothing newer than the plugin leaves it current, whatever npm names", async () => {
+    world.claude(claudeGithub(), [user(OLD)]);
+    // npm names a newer build, and Claude's marketplace does not have it yet.
+    world.set((s) => {
+      if (s.claude) s.claude.stuck = true;
+    });
+    const run = await upgrade();
+    expect(run.of("claude-code")).toMatchObject({ outcome: "current", from: OLD, to: OLD });
+    expect(run.failed).toBe(false);
   });
 });
 
-posixOnly("--check reports the plan the run would carry out (B10-44)", () => {
-  test("--check --channel latest leaves an OpenCode @next cache newer than npm's @latest where it is", async () => {
-    const dir = path.join(world.root, "xdg-config", "opencode");
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, "opencode.json"), JSON.stringify({ plugin: ["akm-opencode@next"] }));
-    writeCachedOpenCode("0.10.261130-beta", "next");
-    stub(
-      "npm",
-      `case "$2" in
-akm-opencode@latest) printf '{"version":"0.10.261017"}\\n';;
-*) exit 2;;
-esac`,
+posixOnly("Codex", () => {
+  test("with no codex on PATH, or a marketplace that is not a Git one, the plugin is skipped with the reason", async () => {
+    world.codex(undefined, OLD);
+    const config = path.join(world.codexDir, "config.toml");
+    fs.writeFileSync(config, '[marketplaces.akm-plugins]\nsource_type = "local"\nsource = "/work/akm-plugins"\n');
+    for (const run of [await upgrade({ check: true }), await upgrade({ channel: "next" })]) {
+      expect(run.of("codex")).toMatchObject({ outcome: "skipped", from: OLD, channel: "latest" });
+      expect(run.of("codex")?.message).toContain("does not come from Git");
+    }
+    expect(world.log().some((line) => line.includes("marketplace remove") || line.includes("upgrade"))).toBe(false);
+    fs.rmSync(path.join(world.root, "bin", "codex"));
+    expect((await upgrade()).of("codex")).toEqual({
+      harness: "codex",
+      outcome: "skipped",
+      message: "`codex` is not on PATH, and only Codex can update its plugin",
+    });
+  });
+
+  test("an update is Codex's own marketplace upgrade", async () => {
+    world.codex(undefined, OLD);
+    const run = await upgrade();
+    expect(run.plugins).toEqual([{ harness: "codex", from: OLD, to: STABLE, channel: "latest", outcome: "updated" }]);
+    expect(world.log()).toEqual([CODEX_READ, "codex plugin marketplace upgrade akm-plugins", CODEX_READ]);
+  });
+
+  test("Codex's updater runs on every upgrade without npm, and a plugin it leaves as it was is current", async () => {
+    world.codex(undefined, STABLE);
+    const run = await upgrade({ offline: true });
+    expect(run.plugins).toEqual([
+      { harness: "codex", from: STABLE, to: STABLE, channel: "latest", outcome: "current" },
+    ]);
+    expect(world.log()).toEqual([CODEX_READ, "codex plugin marketplace upgrade akm-plugins", CODEX_READ]);
+    expect(run.asked.releases).toEqual([]);
+    expect(run.failed).toBe(false);
+  });
+
+  test("a channel switch removes the marketplace and adds it on the channel's branch", async () => {
+    world.codex(undefined, STABLE);
+    const run = await upgrade({ channel: "next" });
+    expect(run.of("codex")).toMatchObject({ outcome: "updated", channel: "next", from: STABLE, to: PRERELEASE });
+    expect(world.log()).toEqual([
+      CODEX_READ,
+      "codex plugin marketplace remove akm-plugins",
+      `codex plugin marketplace add ${REPO} --ref next`,
+      CODEX_READ,
+      "codex plugin marketplace upgrade akm-plugins",
+      CODEX_READ,
+    ]);
+  });
+
+  test("a switch Codex refuses puts the marketplace back on the ref it had", async () => {
+    world.codex("next", OLD);
+    // Only the add with no ref fails.
+    world.set((s) => {
+      s.fail = [`codex plugin marketplace add ${REPO}$`];
+    });
+    const run = await upgrade({ channel: "latest" });
+    expect(run.of("codex")).toMatchObject({ outcome: "failed", channel: "next", from: OLD });
+    expect(world.log().slice(1, 4)).toEqual([
+      "codex plugin marketplace remove akm-plugins",
+      `codex plugin marketplace add ${REPO}`,
+      `codex plugin marketplace add ${REPO} --ref next`,
+    ]);
+    expect(run.failed).toBe(true);
+  });
+
+  test("a marketplace Codex will not remove is left as it was, and nothing is added", async () => {
+    world.codex("next", OLD);
+    world.set((s) => {
+      s.fail = ["codex plugin marketplace remove"];
+    });
+    const run = await upgrade({ channel: "latest" });
+    expect(run.of("codex")).toMatchObject({ outcome: "failed", channel: "next", from: OLD });
+    expect(run.of("codex")?.message).toContain("codex could not do that");
+    expect(run.of("codex")?.message).not.toContain("no longer has");
+    expect(world.log().some((line) => line.startsWith("codex plugin marketplace add"))).toBe(false);
+  });
+
+  test("when Codex refuses to put the marketplace back too, the reason carries the command that adds it", async () => {
+    world.codex("next", OLD);
+    world.set((s) => {
+      s.fail = ["codex plugin marketplace add"];
+    });
+    const run = await upgrade({ channel: "latest" });
+    expect(run.of("codex")).toMatchObject({ outcome: "failed", from: OLD });
+    expect(run.of("codex")?.message).toContain(
+      `Codex no longer has the akm-plugins marketplace; add it again with \`codex plugin marketplace add ${REPO} --ref next\``,
     );
-    const run = await withEnv(world.env, () =>
-      runUpgrade({ ...CHECK, channel: "latest" }, "0.10.261130-beta", fakeDeps("0.10.261017", "0.10.261130-beta")),
+    expect(run.failed).toBe(true);
+  });
+
+  test("a config with no akm-plugins marketplace has no entry and runs nothing", async () => {
+    world.codex(undefined, OLD);
+    fs.writeFileSync(path.join(world.codexDir, "config.toml"), 'model = "kept"\n');
+    expect((await upgrade()).plugins).toEqual([]);
+    expect(world.log()).toEqual([]);
+  });
+
+  test("a config that cannot be parsed is a failed entry", async () => {
+    world.codex(undefined, OLD);
+    fs.writeFileSync(path.join(world.codexDir, "config.toml"), "[marketplaces\n");
+    expect((await upgrade()).of("codex")).toMatchObject({ outcome: "failed" });
+  });
+});
+
+posixOnly("OpenCode 1", () => {
+  const cacheVersion = (spec: string) =>
+    JSON.parse(
+      fs.readFileSync(
+        path.join(world.opencodeCacheDir, "packages", spec, "node_modules", "akm-opencode", "package.json"),
+        "utf8",
+      ),
+    ).version;
+
+  test("an update moves the cached build to the trash and has OpenCode fetch it again", async () => {
+    world.opencode("1.18.25");
+    writeOpenCodeConfig('{ "plugin": ["akm-opencode@next"] }');
+    const folder = world.cached("akm-opencode@next", OLD);
+    const run = await upgrade();
+    expect(run.plugins).toEqual([
+      { harness: "opencode", from: OLD, to: PRERELEASE, channel: "next", outcome: "updated" },
+    ]);
+    expect(cacheVersion("akm-opencode@next")).toBe(PRERELEASE);
+    // Moved to the trash, not deleted.
+    const trashed = (fs.readdirSync(world.root, { recursive: true }) as string[]).filter((item) => /Trash/.test(item));
+    expect(trashed.some((item) => item.includes("akm-opencode@next"))).toBe(true);
+    // From a temporary folder, so no project's OpenCode config is read.
+    const refresh = world.logWithFolders().find((line) => line.includes("debug config")) as string;
+    expect(refresh).toContain("akm-opencode-prefetch-");
+    expect(fs.existsSync(folder)).toBe(true);
+  });
+
+  test("an OpenCode that fetched nothing is failed, with when it will fetch and where the old build is", async () => {
+    world.opencode("1.18.25");
+    world.set((s) => {
+      if (s.opencode) s.opencode.fetchesNothing = true;
+    });
+    writeOpenCodeConfig('{ "plugin": ["akm-opencode"] }');
+    world.cached("akm-opencode@latest", OLD);
+    const run = await upgrade();
+    expect(run.of("opencode")).toMatchObject({
+      outcome: "failed",
+      from: OLD,
+      message:
+        "OpenCode did not fetch the plugin; it fetches it the next time it starts (the old cache is in the trash)",
+    });
+  });
+
+  test("a running OpenCode defers the update and the cache is left", async () => {
+    world.opencode("1.18.25");
+    world.set((s) => {
+      if (s.opencode) s.opencode.running = true;
+    });
+    writeOpenCodeConfig('{ "plugin": ["akm-opencode"] }');
+    world.cached("akm-opencode@latest", OLD);
+    const run = await upgrade();
+    expect(run.of("opencode")).toEqual({
+      harness: "opencode",
+      from: OLD,
+      to: STABLE,
+      channel: "latest",
+      outcome: "deferred",
+      message: "OpenCode is running",
+    });
+    expect(cacheVersion("akm-opencode@latest")).toBe(OLD);
+    // An update that waits is not a failed run, with or without a channel asked for: its entry says what to do.
+    expect(run.failed).toBe(false);
+    for (const channel of ["latest", "next"]) {
+      const asked = await upgrade({ channel });
+      expect(asked.of("opencode")).toMatchObject({ outcome: "deferred", channel: "latest", targetChannel: channel });
+      expect(asked.failed).toBe(false);
+    }
+  });
+
+  const linuxOnly = process.platform === "linux" ? test : test.skip;
+  linuxOnly("a running OpenCode 2 does not defer OpenCode 1's update, and a running OpenCode 1 does", async () => {
+    world.opencode("1.18.25");
+    writeOpenCodeConfig('{ "plugin": ["akm-opencode"] }');
+    // A real process whose program is named `opencode` and answers `--version` as that OpenCode does.
+    const running = (version: string) => {
+      const dir = fs.mkdtempSync(path.join(world.root, "running-"));
+      const program = path.join(dir, "opencode");
+      fs.writeFileSync(
+        program,
+        `#!/bin/sh\nif [ "$1" = "--version" ]; then echo ${version}; exit 0; fi\nwhile :; do sleep 1; done\n`,
+      );
+      fs.chmodSync(program, 0o755);
+      return Bun.spawn([program, "serve", "--service"], { stdout: "ignore", stderr: "ignore" });
+    };
+    for (const [version, outcome] of [
+      ["2.1.4", "updated"],
+      ["1.18.25", "deferred"],
+    ] as const) {
+      world.cached("akm-opencode@latest", OLD);
+      const service = running(version);
+      try {
+        world.set((s) => {
+          if (s.opencode) s.opencode.running = service.pid;
+        });
+        expect((await upgrade()).of("opencode")).toMatchObject({ outcome, from: OLD });
+      } finally {
+        service.kill();
+        await service.exited;
+      }
+    }
+  });
+
+  test("a channel switch changes only the plugin's name in OpenCode's config", async () => {
+    world.opencode("1.18.25");
+    const file = writeOpenCodeConfig(
+      `{
+  // the person's own comment
+  "model": "kept",
+  "plugin": ["first", ["akm-opencode", { "readonly": true }]]
+}
+`,
+      "opencode.jsonc",
     );
-    const opencode = entry(run, "opencode");
-    expect(opencode).toMatchObject({ outcome: "current", from: "0.10.261130-beta", to: "0.10.261130-beta" });
-    expect(opencode.message).toContain("has nothing newer");
-    expect(opencode.backups).toBeUndefined();
-    expect(fs.readFileSync(path.join(dir, "opencode.json"), "utf8")).toContain("akm-opencode@next");
-    // The real run reports the same for OpenCode, and edits nothing.
-    const real = await withEnv(world.env, () =>
-      runUpgrade({ ...UPGRADE, channel: "latest" }, "0.10.261130-beta", fakeDeps("0.10.261017", "0.10.261130-beta")),
+    world.cached("akm-opencode@latest", STABLE);
+    const run = await upgrade({ channel: "next" });
+    expect(run.of("opencode")).toMatchObject({ outcome: "updated", channel: "next", to: PRERELEASE });
+    expect(fs.readFileSync(file, "utf8")).toBe(
+      `{
+  // the person's own comment
+  "model": "kept",
+  "plugin": ["first", ["akm-opencode@next", { "readonly": true }]]
+}
+`,
     );
-    expect(entry(real, "opencode")).toEqual(opencode);
-    expect(fs.readFileSync(path.join(dir, "opencode.json"), "utf8")).toContain("akm-opencode@next");
+    expect(fs.readdirSync(world.opencodeConfigDir)).toEqual(["opencode.jsonc"]);
+  });
+
+  test("the config OpenCode reads last is the one that counts, and OPENCODE_CONFIG comes first", async () => {
+    world.opencode("1.18.25");
+    writeOpenCodeConfig('{ "plugin": ["akm-opencode"] }');
+    writeOpenCodeConfig('{ "plugin": ["akm-opencode@next"] }', "opencode.jsonc");
+    world.cached("akm-opencode@next", PRERELEASE);
+    expect((await upgrade({ check: true })).of("opencode")).toMatchObject({ channel: "next", outcome: "current" });
+
+    const named = path.join(world.root, "named.json");
+    fs.writeFileSync(named, '{ "plugin": ["akm-opencode@0.10.100"] }');
+    world.env.OPENCODE_CONFIG = named;
+    world.cached("akm-opencode@0.10.100", OLD);
+    expect((await upgrade({ check: true })).of("opencode")).toMatchObject({ channel: "pinned", from: OLD });
+  });
+
+  test("a cached plugin no global config names is left alone: OpenCode would not fetch it again for akm", async () => {
+    world.opencode("1.18.25");
+    const folder = world.cached("akm-opencode@latest", OLD);
+    expect((await upgrade()).plugins).toEqual([]);
+    expect(fs.existsSync(folder)).toBe(true);
+    expect(world.log()).toEqual([]);
+  });
+
+  test("a config that names the plugin before OpenCode has fetched it has nothing to update", async () => {
+    world.opencode("1.18.25");
+    writeOpenCodeConfig('{ "plugin": ["akm-opencode"] }');
+    expect((await upgrade()).plugins).toEqual([]);
+  });
+
+  test("OpenCode 2 on PATH is not asked to rebuild OpenCode 1's cache", async () => {
+    world.opencode("2.1.4");
+    writeOpenCodeConfig('{ "plugin": ["akm-opencode"] }');
+    world.cached("akm-opencode@latest", OLD);
+    const run = await upgrade();
+    expect(run.of("opencode")).toBeUndefined();
+    expect(world.log()).not.toContain("opencode debug config");
+  });
+
+  test("a config that names the plugin with no opencode on PATH is skipped with the reason", async () => {
+    writeOpenCodeConfig('{ "plugin": ["akm-opencode"] }');
+    world.cached("akm-opencode@latest", OLD);
+    const run = await upgrade();
+    expect(run.of("opencode")).toMatchObject({ outcome: "skipped", from: OLD });
+    expect(run.of("opencode")?.message).toContain("is not on PATH");
+    expect(run.failed).toBe(false);
+  });
+
+  test("a plugin akm has to leave alone does not fail a channel switch: its reason is the whole report", async () => {
+    writeOpenCodeConfig('{ "plugin": ["akm-opencode"] }');
+    world.cached("akm-opencode@latest", STABLE);
+    const run = await upgrade({ channel: "next" });
+    expect(run.of("opencode")).toMatchObject({ outcome: "skipped", channel: "latest", targetChannel: "next" });
+    expect(run.failed).toBe(false);
+  });
+
+  test("a switch OpenCode fetched nothing for is failed, with when it will fetch", async () => {
+    world.opencode("1.18.25");
+    world.set((s) => {
+      if (s.opencode) s.opencode.fetchesNothing = true;
+    });
+    const file = writeOpenCodeConfig('{ "plugin": ["akm-opencode"] }');
+    world.cached("akm-opencode@latest", STABLE);
+    const run = await upgrade({ channel: "next" });
+    expect(run.of("opencode")).toMatchObject({
+      outcome: "failed",
+      channel: "next",
+      message: "OpenCode did not fetch the plugin; it fetches it the next time it starts",
+    });
+    expect(fs.readFileSync(file, "utf8")).toContain("akm-opencode@next");
+    expect(run.failed).toBe(true);
+  });
+
+  test("a plugin held to one build that OpenCode has not fetched has nothing to report", async () => {
+    world.opencode("1.18.25");
+    writeOpenCodeConfig('{ "plugin": ["akm-opencode@0.10.100"] }');
+    expect((await upgrade()).plugins).toEqual([]);
+  });
+
+  test("a config that cannot be parsed is a failed entry", async () => {
+    world.opencode("1.18.25");
+    writeOpenCodeConfig("{ not json");
+    const run = await upgrade({ check: true });
+    expect(run.of("opencode")).toMatchObject({ outcome: "failed" });
+    expect(run.of("opencode")?.message).toContain("could not parse");
+  });
+
+  test("a process in a container does not count as this host's OpenCode", () => {
+    const proc = path.join(world.root, "proc");
+    const write = (pid: string, cgroup: string) => {
+      fs.mkdirSync(path.join(proc, pid), { recursive: true });
+      fs.writeFileSync(path.join(proc, pid, "cgroup"), cgroup);
+    };
+    write("1", "0::/system.slice/docker-abc.scope\n");
+    write("2", "0::/user.slice/session.scope\n");
+    expect(usesHostCache("1", proc)).toBe(false);
+    expect(usesHostCache("2", proc)).toBe(true);
+    // Unreadable counts as this host's, so the update waits.
+    expect(usesHostCache("3", proc)).toBe(true);
+  });
+});
+
+posixOnly("OpenCode 2", () => {
+  const newestBuild = (spec: string) => {
+    const folder = path.join(world.opencodeCacheDir, "npm", spec);
+    const build = fs.readdirSync(folder).sort().pop() as string;
+    return JSON.parse(
+      fs.readFileSync(path.join(folder, build, "node_modules", "akm-opencode-v2", "package.json"), "utf8"),
+    ).version;
+  };
+
+  test("an update is OpenCode's own plugin update, for the spec its config names", async () => {
+    world.opencode("2.1.4");
+    writeOpenCodeConfig('{ "plugins": ["akm-opencode-v2@next"] }');
+    world.cached("akm-opencode-v2@next", OLD);
+    const run = await upgrade();
+    expect(run.plugins).toEqual([
+      { harness: "opencode-v2", from: OLD, to: PRERELEASE, channel: "next", outcome: "updated" },
+    ]);
+    expect(world.log()).toContain("opencode plugin update akm-opencode-v2@next");
+    expect(newestBuild("akm-opencode-v2@next")).toBe(PRERELEASE);
+  });
+
+  test("`opencode2` beside an OpenCode 1 `opencode` is the one asked", async () => {
+    world.opencode("2.1.4", "opencode2");
+    writeOpenCodeConfig('{ "plugins": ["akm-opencode-v2"] }');
+    world.cached("akm-opencode-v2@latest", OLD);
+    expect((await upgrade()).of("opencode-v2")).toMatchObject({ outcome: "updated", to: STABLE });
+    expect(world.log()).toContain("opencode2 plugin update akm-opencode-v2");
+  });
+
+  test("a running OpenCode 2 does not defer it: the new build goes beside the old one", async () => {
+    world.opencode("2.1.4");
+    world.set((s) => {
+      if (s.opencode) s.opencode.running = true;
+    });
+    writeOpenCodeConfig('{ "plugins": ["akm-opencode-v2"] }');
+    world.cached("akm-opencode-v2@latest", OLD);
+    expect((await upgrade()).of("opencode-v2")).toMatchObject({ outcome: "updated" });
+  });
+
+  test("a channel switch keeps the entry's options, and waits for OpenCode 2 to load the edited config", async () => {
+    world.opencode("2.1.4");
+    world.set((s) => {
+      if (s.opencode) s.opencode.notConfiguredAnswers = 1;
+    });
+    const file = writeOpenCodeConfig(
+      '{\n  "plugins": [{ "package": "akm-opencode-v2@next", "options": { "readonly": true } }]\n}\n',
+      "opencode.jsonc",
+    );
+    world.cached("akm-opencode-v2@next", STABLE);
+    const run = await upgrade({ channel: "latest" });
+    expect(run.of("opencode-v2")).toMatchObject({ outcome: "updated", channel: "latest", from: STABLE, to: STABLE });
+    expect(fs.readFileSync(file, "utf8")).toBe(
+      '{\n  "plugins": [{ "package": "akm-opencode-v2", "options": { "readonly": true } }]\n}\n',
+    );
+    // Asked again after the "not configured" answer.
+    expect(world.log().filter((line) => line === "opencode plugin update akm-opencode-v2")).toHaveLength(2);
+    expect(run.failed).toBe(false);
+  }, 20_000);
+
+  test("a plugin under the key OpenCode 2 no longer writes is skipped with what to do", async () => {
+    world.opencode("2.1.4");
+    writeOpenCodeConfig('{ "plugin": ["akm-opencode-v2"] }');
+    world.cached("akm-opencode-v2@latest", OLD);
+    const run = await upgrade();
+    expect(run.of("opencode-v2")).toMatchObject({ outcome: "skipped" });
+    expect(run.of("opencode-v2")?.message).toContain('move it to "plugins"');
+    expect(world.log()).not.toContain("opencode plugin update akm-opencode-v2");
+  });
+
+  test("OpenCode 1's package in the same config is not OpenCode 2's plugin", async () => {
+    world.opencode("2.1.4");
+    writeOpenCodeConfig('{ "plugins": ["akm-opencode"] }');
+    expect((await upgrade()).plugins).toEqual([]);
+  });
+});
+
+posixOnly("the newest release", () => {
+  test("when it cannot be read, a check says unknown, and a run fails where it needs the answer and changes nothing there", async () => {
+    world.claude(claudeGithub(), [user(OLD)]);
+    world.opencode("1.18.25");
+    writeOpenCodeConfig('{ "plugin": ["akm-opencode"] }');
+    const cache = world.cached("akm-opencode@latest", OLD);
+    const checked = await upgrade({ check: true, offline: true });
+    expect(checked.plugins.map((entry) => [entry.harness, entry.outcome, entry.message])).toEqual([
+      ["opencode", "unknown", "npm did not answer"],
+      ["claude-code", "unknown", "npm did not answer"],
+    ]);
+    // OpenCode's plugin comes from npm, so its update waits for npm. Claude's updater knows without it.
+    const run = await upgrade({ offline: true });
+    expect(run.plugins.map((entry) => [entry.harness, entry.outcome])).toEqual([
+      ["opencode", "failed"],
+      ["claude-code", "updated"],
+    ]);
+    expect(fs.existsSync(cache)).toBe(true);
+    expect(run.failed).toBe(true);
+    // A switch must not move a plugin back, and only npm says what the other channel holds.
+    const switched = await upgrade({ offline: true, channel: "next" });
+    expect(switched.of("claude-code")).toMatchObject({
+      outcome: "failed",
+      channel: "latest",
+      message: "npm did not answer",
+    });
+    expect(world.log()).toEqual(CLAUDE_READS);
+  });
+
+  test("a plugin held to one build needs no release to be read", async () => {
+    world.claude(claudeGithub("v0.10.100"), [user(OLD)]);
+    expect((await upgrade({ offline: true })).of("claude-code")).toMatchObject({ outcome: "current" });
+  });
+});
+
+posixOnly("the whole upgrade", () => {
+  test("every plugin is handled in one run, each on the channel it follows", async () => {
+    world.claude(claudeGithub("next"), [user(OLD)]);
+    world.codex(undefined, OLD);
+    world.opencode("1.18.25");
+    writeOpenCodeConfig('{ "plugin": ["akm-opencode@next"] }');
+    world.cached("akm-opencode@next", PRERELEASE);
+    const run = await upgrade();
+    expect(run.plugins.map((entry) => [entry.harness, entry.channel, entry.outcome, entry.to])).toEqual([
+      ["opencode", "next", "current", PRERELEASE],
+      ["claude-code", "next", "updated", PRERELEASE],
+      ["codex", "latest", "updated", STABLE],
+    ]);
+  });
+
+  test("--channel names the channel in every entry and in the result", async () => {
+    world.claude(claudeGithub(), [user(STABLE)]);
+    const run = await upgrade({ check: true, channel: "next" });
+    expect(run.result).toMatchObject({ channel: "next", currentChannel: "latest", targetChannel: "next" });
+    expect(run.of("claude-code")).toEqual({
+      harness: "claude-code",
+      from: STABLE,
+      to: PRERELEASE,
+      channel: "latest",
+      targetChannel: "next",
+      outcome: "pending",
+    });
+    expect(world.log()).toEqual(CLAUDE_READS);
+  });
+
+  test("--channel on plugins that already follow it switches nothing: their updaters run as on any upgrade", async () => {
+    world.claude(claudeGithub("next"), [user(PRERELEASE)]);
+    world.codex("next", PRERELEASE);
+    const run = await upgrade({ channel: "next", akm: PRERELEASE });
+    expect(run.plugins.map((entry) => entry.outcome)).toEqual(["current", "current"]);
+    expect(world.log().some((line) => / marketplace (remove|add) /.test(line))).toBe(false);
+    expect(run.failed).toBe(false);
+  });
+
+  test("--next chooses akm's own release and leaves every plugin on its channel", async () => {
+    world.claude(claudeGithub(), [user(STABLE)]);
+    const run = await upgrade({ next: true });
+    expect(run.asked.channel).toBe("next");
+    expect(run.of("claude-code")).toEqual({
+      harness: "claude-code",
+      from: STABLE,
+      to: STABLE,
+      channel: "latest",
+      outcome: "current",
+    });
+  });
+
+  test("akm follows the channel of its own version until one is recorded, and then the recorded one", async () => {
+    expect((await upgrade({ akm: "0.10.300-beta.1" })).asked.channel).toBe("next");
+    expect((await upgrade({ akm: "0.10.200" })).asked.channel).toBe("latest");
+    const config = path.join(world.env.XDG_CONFIG_HOME as string, "akm", "config.json");
+    fs.mkdirSync(path.dirname(config), { recursive: true });
+    // An akm on prereleases that has since installed a stable build still follows prereleases.
+    fs.writeFileSync(config, '{ "upgrade": { "channel": "next" } }');
+    const stable = await upgrade({ akm: "0.10.200", check: true });
+    expect(stable.asked.channel).toBe("next");
+    expect(stable.result).toMatchObject({ channel: "next", currentChannel: "next" });
+    fs.writeFileSync(config, '{ "upgrade": { "channel": "latest" } }');
+    expect((await upgrade({ akm: "0.10.300-beta.1" })).asked.channel).toBe("latest");
+  });
+
+  test("--channel records the channel for later runs; a check and a run with no channel record nothing", async () => {
+    expect((await upgrade({ channel: "next" })).asked.recorded).toBe("next");
+    expect((await upgrade({ channel: "latest", akm: "0.10.300-beta.1" })).asked.recorded).toBe("latest");
+    expect((await upgrade({ channel: "next", check: true })).asked.recorded).toBeUndefined();
+    expect((await upgrade()).asked.recorded).toBeUndefined();
+    expect((await upgrade({ next: true })).asked.recorded).toBeUndefined();
+  });
+
+  test("a channel whose newest akm is older leaves akm where it is", async () => {
+    const run = await upgrade({ channel: "latest", akm: "0.10.300-beta.1", akmNewest: "0.10.200" });
+    expect(run.result).toMatchObject({ message: "akm stays at 0.10.300-beta.1; latest has nothing newer" });
+    expect(run.asked.install).toMatchObject({ targetVersion: "0.10.300-beta.1" });
+  });
+
+  test("a check and a run say the same of an akm that stays where it is", async () => {
+    const asked = { channel: "latest", akm: "0.10.300-beta.1", akmNewest: "0.10.200" };
+    const message = "akm stays at 0.10.300-beta.1; latest has nothing newer";
+    for (const run of [await upgrade({ ...asked, check: true }), await upgrade(asked)]) {
+      expect(run.result).toMatchObject({ message });
+      expect(formatUpgradePlain(run.result as unknown as Record<string, unknown>)?.split("\n")[0]).toBe(message);
+    }
+  });
+
+  test("an akm that cannot replace itself still has its plugins moved to the channel, as a check says", async () => {
+    world.claude(claudeGithub(), [user(STABLE)]);
+    const asked = { channel: "next", akmNewest: "0.10.201" };
+    expect((await upgrade({ ...asked, check: true })).of("claude-code")).toMatchObject({ outcome: "pending" });
+    const run = await upgrade({ ...asked, upgraded: { upgraded: false, message: "akm runs as a dependency" } });
+    expect(run.of("claude-code")).toMatchObject({ outcome: "updated", channel: "next" });
+    expect(run.failed).toBe(false);
+  });
+
+  test("an install that did not take leaves the plugins as they are", async () => {
+    world.claude(claudeGithub(), [user(OLD)]);
+    const run = await upgrade({ akmNewest: "0.10.201", upgraded: { installationFailed: true, upgraded: false } });
+    expect(run.plugins).toEqual([]);
+    expect(run.failed).toBe(true);
+    expect(world.log()).toEqual([]);
+  });
+
+  test("a blocked migration fails the run after the plugins are updated", async () => {
+    world.claude(claudeGithub(), [user(OLD)]);
+    const run = await upgrade({ upgraded: { migration: { status: "blocked" } } });
+    expect(run.of("claude-code")).toMatchObject({ outcome: "updated" });
+    expect(run.failed).toBe(true);
+  });
+
+  test("the channel flags are checked before anything runs", async () => {
+    world.claude(claudeGithub(), [user(OLD)]);
+    await expect(upgrade({ channel: "beta" })).rejects.toThrow("--channel must be latest or next");
+    await expect(upgrade({ channel: "latest", next: true })).rejects.toThrow("--next conflicts with --channel latest");
+    await expect(upgrade({ allowDowngrade: true })).rejects.toThrow("--allow-downgrade requires --channel");
+    expect(world.log()).toEqual([]);
+  });
+});
+
+describe("what the terminal prints for plugins", () => {
+  const lines = (plugins: PluginUpgradeEntry[]) =>
+    (formatUpgradePlain({ currentVersion: "1.0.0", newVersion: "1.0.0", upgraded: false, plugins }) ?? "").split("\n");
+
+  test("one line for each plugin the run changed, will change, or left for a reason", () => {
+    const printed = lines([
+      { harness: "claude-code", outcome: "updated", from: OLD, to: STABLE, channel: "latest" },
+      { harness: "codex", outcome: "failed", from: OLD, message: "codex could not do that" },
+      {
+        harness: "opencode",
+        outcome: "deferred",
+        from: OLD,
+        message: "OpenCode is running",
+      },
+      {
+        harness: "opencode-v2",
+        outcome: "current",
+        from: STABLE,
+        to: STABLE,
+        channel: "next",
+        targetChannel: "latest",
+      },
+    ]);
+    expect(printed).toContain(`Claude Code plugin updated v${OLD} → v${STABLE} (latest)`);
+    expect(printed).toContain("Codex plugin failed: codex could not do that");
+    expect(printed).toContain(
+      "OpenCode plugin waits: OpenCode is running. Quit the agent, then run this command again",
+    );
+    expect(printed).toContain(`OpenCode 2 plugin stays on next at v${STABLE}; latest has nothing newer`);
+  });
+
+  test("a channel switch names the channel the plugin goes to, before and after", () => {
+    const entry = { harness: "claude-code", from: STABLE, channel: "latest", targetChannel: "next" } as const;
+    expect(lines([{ ...entry, outcome: "pending", to: PRERELEASE }])).toContain(
+      `Claude Code plugin v${STABLE} → v${PRERELEASE} (next) available`,
+    );
+    expect(lines([{ ...entry, outcome: "pending", to: STABLE }])).toContain("Claude Code plugin would move to next");
+    expect(lines([{ ...entry, outcome: "updated", to: STABLE, channel: "next" }])).toContain(
+      `Claude Code plugin now follows next at v${STABLE}`,
+    );
+    // A switch that moved the channel and then failed says where the plugin is now.
+    expect(lines([{ ...entry, outcome: "failed", channel: "next", message: "claude could not do that" }])).toContain(
+      "Claude Code plugin failed: claude could not do that (it follows next)",
+    );
+  });
+
+  test("nothing for a plugin that is current", () => {
+    const printed = lines([
+      { harness: "claude-code", outcome: "current", from: STABLE, to: STABLE, channel: "latest" },
+    ]);
+    expect(printed.join("\n")).not.toContain("plugin");
   });
 });

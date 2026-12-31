@@ -83,7 +83,7 @@ test("native Electron window preserves size, sandbox, isolated data, and server 
     await page.getByRole("link", { name: "Settings", exact: true }).click();
     await page.getByRole("link", { name: "Software", exact: true }).click();
     // The fixture turns updates off (AKM_DESKTOP_UPDATES=off), so the test never reaches the network.
-    await expect(page.getByText("Update checks are turned off.")).toBeVisible();
+    await expect(page.getByText("Update checks are turned off by AKM_DESKTOP_UPDATES=off.")).toBeVisible();
     assert.deepEqual(await bounds(), initialBounds, "Software must not resize the window");
     await page
       .getByRole("navigation", { name: "Primary navigation" })
@@ -176,15 +176,13 @@ test("Software says why a build does not check for updates, and its Desktop upda
       reason: "development",
       args: [],
       updates: "off",
-      says: "It does not update by itself.",
-      why: "A development run does not check for updates",
+      says: "A development run does not update itself.",
     },
     {
       reason: "off",
       args: packaged,
       updates: "off",
-      says: "Update checks are turned off.",
-      why: "Turned off by AKM_DESKTOP_UPDATES=off",
+      says: "Update checks are turned off by AKM_DESKTOP_UPDATES=off.",
     },
     // Elsewhere a packaged build with updates on would check, and reach for the network.
     ...(process.platform === "linux"
@@ -193,8 +191,7 @@ test("Software says why a build does not check for updates, and its Desktop upda
             reason: "not-appimage",
             args: packaged,
             updates: undefined,
-            says: "It does not update by itself.",
-            why: "On Linux, only the AppImage checks for updates",
+            says: "On Linux, only the AppImage updates itself.",
           },
         ]
       : []),
@@ -220,7 +217,6 @@ test("Software says why a build does not check for updates, and its Desktop upda
       await expect(page.locator("#desktop-update-status"), run.reason).toHaveText(
         `${run.says} Check the releases page`,
       );
-      await expect(page.getByText(run.why, { exact: true })).toBeVisible();
       if (run.reason === "development") {
         // electron-updater's own updater in the main process: the one electron/main.mjs configures.
         const updater = () =>

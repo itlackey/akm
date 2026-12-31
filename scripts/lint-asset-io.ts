@@ -236,7 +236,6 @@ const IO_ALLOWED: ReadonlyArray<readonly [prefix: string, reason: Reason | "adap
   ["src/tasks/embedded.ts", "shipped"],
   ["src/commands/health/data-dir-usage.ts", "disk-usage"],
   ["src/commands/health/archive-usage.ts", "disk-usage"],
-  ["src/commands/health/plugin-staleness.ts", "install"],
   ["src/commands/backups.ts", "state"],
   ["src/commands/completions.ts", "host"],
   ["src/output/stdout.ts", "host"],

@@ -87,9 +87,9 @@ export function pluginPlan<T extends { harness: string }>(
   return plugins?.find((plugin) => plugin.harness === name);
 }
 
-/** Whether akm's check for a plugin asks something of the person: an update to install, one deferred, or a failure. */
+/** Whether akm's check for a plugin has an update for the person to install, now or once the agent is closed. */
 export const pluginNeedsUpdate = (plan: { outcome?: string } | undefined): boolean =>
-  ["pending", "deferred", "failed"].includes(plan?.outcome ?? "");
+  ["pending", "deferred"].includes(plan?.outcome ?? "");
 
 /** Nothing is configured: no bundle and no working library. The app opens on Setup then. */
 export const isUnconfigured = (listing: { bundles: unknown[]; workingStash: unknown | null }) =>

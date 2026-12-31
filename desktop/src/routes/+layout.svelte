@@ -223,7 +223,7 @@
       showToast({
         kind: "warning",
         title: "Saved preferences could not be read",
-        detail: `${unreadable.error} Channels show their defaults until you save a choice, which moves that file aside.`,
+        detail: "Channels show their defaults until you save a choice.",
         key: "preferences-unreadable",
       });
   });

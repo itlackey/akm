@@ -2,9 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { agentLabel } from "./format.ts";
-
-/** One plugin entry of an `akm upgrade` result: what akm did, or under `--check` would do, for one harness. */
+/** One plugin entry of an `akm upgrade --check` result: what an update would do for one harness. */
 export interface PluginEntry {
   harness: string;
   channel?: string;
@@ -13,8 +11,6 @@ export interface PluginEntry {
   to?: string;
   reason?: string;
 }
-
-const LABELS: Record<string, string> = { "claude-code": "Claude Code", "opencode-v2": "OpenCode 2" };
 
 /** akm's plan is for the channel it was asked about; after the choice changes it describes the other one until Check runs. */
 export const planIsFor = (plan: { channel?: string } | undefined, channel: string): boolean =>
@@ -30,21 +26,21 @@ export const channelWords = (channel: string | undefined): string | undefined =>
         ? "pinned to one version"
         : undefined;
 
-/** What akm reports for one plugin: the outcome in words, then akm's reason where it left the plugin out. Nothing is compared here. */
+/** What akm reports for one plugin, as its state or the next thing to do. Nothing is compared here. */
 export function planText(item: PluginEntry): string {
   const what: Record<string, string> = {
-    pending: `Update installs ${item.to ?? "a newer release"}`,
-    updated: `Updated${item.to ? ` to ${item.to}` : ""}`,
+    // The same build before and after: only the channel it follows changes.
+    pending:
+      item.from && item.from === item.to
+        ? "Update changes its release channel"
+        : `Update installs ${item.to ?? "a newer release"}`,
     current: "Up to date",
-    skipped: "Skipped",
+    // akm's reason for leaving a plugin alone names what the person does about it.
+    skipped: `akm does not update it${item.reason ? `: ${item.reason}` : ""}`,
     deferred: "Waiting. Close the agent, then update again",
-    failed: "Failed",
-    unknown: "Not checked",
+    // A check that fails for a plugin could not read the agent; what the agent printed is for a terminal.
+    failed: "akm could not read it. Run akm upgrade --check in a terminal to see why",
+    unknown: "Could not check for a newer release. Check for updates again",
   };
-  return `${what[item.outcome ?? ""] ?? item.outcome ?? "No data"}${item.reason ? ` (${item.reason})` : ""}.`;
-}
-
-export function upgradeOutcomeText(item: PluginEntry): string {
-  const on = channelWords(item.channel);
-  return `${LABELS[item.harness] ?? agentLabel(item.harness)} plugin${on ? `, ${on}` : ""}: ${planText(item)}`;
+  return `${what[item.outcome ?? ""] ?? item.outcome ?? "No data"}.`;
 }

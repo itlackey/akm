@@ -310,7 +310,7 @@
               {#if needsUpdate}<span class="badge" data-tone="warn">Update available</span>{/if}
             </p>
             {#if restart}<p class="field-hint" id="agent-{card.id}-after">{after[card.id]}</p>{/if}
-            {#if plan && (needsUpdate || plan.reason)}
+            {#if plan && plan.outcome !== "current"}
               <p class="field-hint">
                 {planText(plan)}
                 {#if needsUpdate}<a href={appHref("/settings/software")}>Update it in Software</a>{/if}

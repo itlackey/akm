@@ -924,6 +924,12 @@ the key is ignored, and enables nothing; `akm migrate apply` drops it.
 | `usage.capture` | Whether akm records counts of its own commands in `metrics.db`. **Defaults to `true`**; `false` turns the recording off. Read from the config file itself (the one `--config` or `AKM_CONFIG_FILE` selects) before the rest of the config loads, so a missing or broken file leaves it on. `--read-only` records nothing either way. |
 | `usage.report` | Whether akm sends its [daily usage report](data-and-telemetry.md#daily-usage-report) (the CLI's and AKM Desktop's). **Defaults to `true`**; `false` sends nothing. Read from the effective config, so `false` in a config you `extends` turns it off unless a nearer layer sets it to `true`. A config that cannot be loaded sends nothing. The CLI also sends nothing under `--read-only` or when `usage.capture` is `false`. |
 
+## Upgrade
+
+| Key | Purpose |
+| --- | --- |
+| `upgrade.channel` | The release channel akm follows: `latest` (stable releases) or `next` (prereleases too). `akm upgrade --channel <channel>` writes it, and `akm upgrade` and the `cli-version` health check with no channel asked for read it. Unset, akm follows the channel its installed version came from: `next` for a prerelease, `latest` for a stable release. Read from the config file itself (the one `--config` or `AKM_CONFIG_FILE` selects), so `akm upgrade` still works when the config cannot be loaded; another value is ignored. An akm older than 0.10.261215 that reads the same file names the key once as unknown and ignores it. |
+
 ## Bundles and write target
 
 `bundles` (replacing the retired `stashDir`/`sources[]`/`installed[]` trio)
