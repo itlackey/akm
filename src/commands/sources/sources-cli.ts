@@ -31,7 +31,7 @@ import { noteUpgrade } from "../../cli/usage-kinds";
 import { toErrorMessage } from "../../core/common";
 import { pkgVersion } from "../../version";
 import { pluginRelease, runUpgrade } from "./plugin-upgrade";
-import { checkForUpdate, performUpgrade, recordChannel } from "./self-update";
+import { checkForUpdate, performUpgrade } from "./self-update";
 import { akmClone } from "./source-clone";
 import { akmSyncAll, syncOne } from "./sync";
 
@@ -60,15 +60,18 @@ export const upgradeCommand = defineJsonCommand({
       description: "Recovery only: install even when the release checksum cannot be verified (not recommended)",
       default: false,
     },
-    channel: { type: "string", description: "Switch akm and every installed harness plugin to latest or next" },
+    channel: {
+      type: "string",
+      description: "Save latest or next as the channel akm and every installed plugin follow",
+    },
     "allow-downgrade": {
       type: "boolean",
-      description: "Allow an explicit channel switch to install an older release",
+      description: "Let this run install a build older than the installed one",
       default: false,
     },
     next: {
       type: "boolean",
-      description: "Deprecated: use `--channel next`. Install the newest prerelease (the @next npm tag)",
+      description: "Deprecated: the same as `--channel next`",
       default: false,
     },
   },
@@ -88,7 +91,6 @@ export const upgradeCommand = defineJsonCommand({
         checkForUpdate: (version, channel) => checkForUpdate(version, undefined, channel),
         performUpgrade: (check, opts) => performUpgrade(check, opts),
         pluginRelease,
-        recordChannel,
       },
     );
     if (run.mode === "check") {

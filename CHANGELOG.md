@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- `akm upgrade` follows one release channel for akm and every installed agent plugin: the one saved in akm's config (`upgrade.channel`). `--channel` saves it and upgrades; every later `akm upgrade` moves anything that is not on it. The saved channel was followed by akm only: a plugin moved only in the run that passed `--channel`, so one that could not move then (OpenCode 1 was running, the channel held an older build, the agent refused) was never moved by a later run. A move that waits for OpenCode 1 to close changes nothing until it runs, and Claude Code installations at different builds are moved only when the channel's build is not older than the newest of them. With no channel saved, each plugin still stays on the channel it is on.
+- `akm upgrade --channel` on a config that cannot be saved fails before it changes anything. It upgraded, then exited `1` with `channelNotRecorded` in the result; that field is gone.
+- `akm upgrade --next` (deprecated) is the same as `--channel next`: it saves `next` and moves the plugins too. It chose the akm release for that run only. A schedule that runs `akm upgrade --next` keeps working and needs the flag no longer.
+- `akm upgrade` never changes a plugin held to one build, also not with `--channel`: a marketplace on a tag or commit, an OpenCode spec with an exact version, or a Claude Code or Codex `akm-plugins` marketplace added from a folder. Such a plugin is `current` with `channel: "pinned"`. `--channel` moved a pinned plugin onto the channel, and a folder marketplace was updated by a plain run and `skipped` by a check or a switch.
+- The `skipped` outcome is gone from `akm upgrade`'s `plugins`. An agent whose program (`claude`, `codex`, `opencode`) is not on `PATH` has no entry, and has no `akm health` advisory; an OpenCode 2 plugin under the old `"plugin"` key is `failed` with the message that says to move it to `"plugins"`.
+- When an agent refuses a channel move part way, akm reports the agent's error and the commands that finish it, and does not try to put the old channel back. For Claude Code the message ends with the refused command and every one after it; for Codex with the command that adds the marketplace. The put-back could itself fail and left two messages.
+- An `opencode` on `PATH` whose `--version` prints no OpenCode version is a `failed` plugin entry (`` `opencode --version` did not print an OpenCode version ``), and `akm health` says the plugin could not be checked. akm took it for OpenCode 1 and could replace its plugin cache.
+- When akm cannot list the running programs (`pgrep` fails), the OpenCode 1 plugin update is `failed` with that error and its cache stays. akm read the failure as "OpenCode is not running" and replaced the cache.
+- `akm health` says of a plugin that follows no release channel: "not on a release channel; `akm upgrade` leaves it as it is." It said "held to that build", which is not true of a marketplace added from a folder.
+- After Claude Code moves to another channel, akm does not also run Claude's updater: the install is already the channel's newest build.
+- `--allow-downgrade` works without `--channel`.
+- `akm health`'s plugin checks compare each plugin with the newest build of the saved channel, so a plugin that `akm upgrade` would move warns.
+- `akm upgrade` asks Claude Code for its marketplaces whenever `claude` is on `PATH`. It first looked for Claude's `known_marketplaces.json`.
+- When akm cannot find out whether an OpenCode 1 is running, the OpenCode 1 plugin is `failed` with the error of the program akm asked (`pgrep`, `tasklist`). It had a message of akm's own.
+- An OpenCode 2 plugin under the old `"plugin"` key is `failed` on every check and run, and in `akm health`, with the message that says to move it to `"plugins"`. A check said an update was pending, and the run then failed.
+- A plugin its agent has not fetched yet has no entry, also when a channel is chosen.
+- In AKM Desktop, **Check for updates** and **Update akm and plugins** run `akm upgrade` with no channel flag: akm follows the channel saved in its config, which **Release channel → akm and its plugins** sets. Desktop passed the channel on every call. It no longer reads a channel that an older AKM Desktop saved in its own preferences; choose the channel once on the Software page.
+
 ## [0.10.261215] - 2026-12-31
 
 ### Changed

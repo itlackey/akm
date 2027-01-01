@@ -7,15 +7,14 @@ import path from "node:path";
 import {
   checkForUpdate,
   detectInstallMethod,
-  followedChannel,
   getAkmBinaryName,
   getPackageManagerUpgradeCommand,
   type InstallSignals,
   performUpgrade,
-  recordChannel,
   streamResponseToFile,
 } from "../../src/commands/sources/self-update";
 import { upgradeCommand } from "../../src/commands/sources/sources-cli";
+import { followedChannel, recordChannel } from "../../src/commands/sources/upgrade-channel";
 import { _resetWarnOnceForTests, _setWarnSinkForTests, setQuiet } from "../../src/core/warn";
 import * as runtime from "../../src/runtime";
 import { resolveNpmGlobalRoot } from "../../src/tasks/resolve-akm-bin";

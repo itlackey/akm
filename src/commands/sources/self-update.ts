@@ -13,13 +13,10 @@ import {
   readBodyWithByteCap,
   readChunkWithDeadline,
 } from "../../core/common";
-import { updateConfig } from "../../core/config/config";
-import { peekConfigValue } from "../../core/config/peek";
 import { ConfigError } from "../../core/errors";
 import { npmDistTags } from "../../core/npm-package";
 import { isQuiet, warn } from "../../core/warn";
 import { githubHeaders } from "../../integrations/github";
-import { isPrerelease } from "../../registry/semver";
 import { getDirname, mainPath, semverOrder, spawnSync } from "../../runtime";
 import type { UpgradeChannel, UpgradeCheckResponse, UpgradeResponse } from "../../sources/types";
 import { resolveNpmGlobalRoot } from "../../tasks/resolve-akm-bin";
@@ -224,22 +221,6 @@ export function getAkmBinaryName(): string {
   if (platform === "win32" && arch === "x64") return "akm-windows-x64.exe";
 
   throw new ConfigError(`Unsupported platform for binary upgrade: ${platform}/${arch}`, "UNSUPPORTED_PLATFORM");
-}
-
-/**
- * The release channel akm follows: the one the last `akm upgrade --channel` recorded (`upgrade.channel`, read from the
- * config file itself, so a config that cannot be loaded still upgrades), else the one the akm at `version` came from.
- * release.yml publishes every prerelease to `next`, every stable release to `latest`.
- */
-export function followedChannel(version: string): UpgradeChannel {
-  const recorded = peekConfigValue(["upgrade", "channel"]);
-  if (recorded === "latest" || recorded === "next") return recorded;
-  return isPrerelease(version) ? "next" : "latest";
-}
-
-/** Records the channel `akm upgrade --channel` chose, so later runs follow it. */
-export function recordChannel(channel: UpgradeChannel): void {
-  if (peekConfigValue(["upgrade", "channel"]) !== channel) updateConfig({ upgrade: { channel } });
 }
 
 /** The `next` dist-tag of this package on the npm registry, or undefined when none is published. */

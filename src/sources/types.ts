@@ -599,9 +599,9 @@ export type PluginHarness = (typeof PLUGIN_HARNESSES)[number];
 export interface PluginUpgradeEntry {
   harness: PluginHarness;
   channel?: UpgradeChannel | "pinned";
-  /** The channel `--channel` asked for. */
+  /** The channel the plugin is to move to, where that is not the one it follows. */
   targetChannel?: UpgradeChannel;
-  outcome: "updated" | "current" | "skipped" | "deferred" | "failed" | "pending" | "unknown";
+  outcome: "updated" | "current" | "deferred" | "failed" | "pending" | "unknown";
   from?: string;
   to?: string;
   message?: string;
@@ -653,8 +653,6 @@ export interface UpgradeResponse {
   channel?: UpgradeChannel;
   currentChannel?: UpgradeChannel;
   targetChannel?: UpgradeChannel;
-  /** Why the channel `--channel` asked for could not be saved as the one akm follows; the run did everything else. */
-  channelNotRecorded?: string;
   /** The per-harness plugin step that follows the CLI step. */
   plugins?: PluginUpgradeEntry[];
 }

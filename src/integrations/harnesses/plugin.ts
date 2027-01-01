@@ -26,18 +26,36 @@ export interface HarnessPlugin {
    */
   readonly pkg: string;
   /**
-   * The harness fetches the plugin from npm, so npm says what an update would install and the updater runs only when
-   * npm names a newer build. Without it the harness's own updater is the one that knows, and it runs on every upgrade.
+   * The harness fetches the plugin from npm, so its update runs only when npm names a newer build. Without it the
+   * harness's own updater is the one that knows what is newer, and it runs on every upgrade.
    */
   readonly npm?: true;
   /** The harness major this plugin is for, where a harness has one plugin for each major. */
   readonly major?: number;
-  /** What the harness has now. */
-  read(): Promise<PluginRead>;
+  /**
+   * The plugin the harness has. None when it has no akm plugin, or when its program is not there to ask. Rejects with
+   * the reason when the harness cannot be read.
+   */
+  read(): Promise<InstalledPlugin | undefined>;
   /** What the harness reports about the plugin, through `access.run`; rejects when it fails or answers something unrecognised. */
   state(access: PluginHostAccess): Promise<PluginState>;
   /** The commands that install the plugin on `channel`, read-only to compute. */
   installPlan(access: PluginHostAccess, channel: UpgradeChannel): Promise<PluginInstallPlan>;
+}
+
+/** The akm plugin a harness has, as the harness reports it. */
+export interface InstalledPlugin {
+  /** The installed build, the oldest where the harness has several; none when it has not fetched the plugin yet. */
+  version: string | undefined;
+  /** The newest installed build, where the harness has several installations and they differ. */
+  newestVersion?: string;
+  /** The channel the plugin follows, or `pinned` when it is held to one build and is not akm's to update. */
+  channel: PluginChannel;
+  /**
+   * Puts the plugin on `channel` at the newest build there, with the harness's own commands. Resolves to why the
+   * update must wait, when it must; rejects with the reason when the harness refuses a command.
+   */
+  update(channel: UpgradeChannel): Promise<string | undefined>;
 }
 
 // ── The harness's own commands ──────────────────────────────────────────────
@@ -45,7 +63,7 @@ export interface HarnessPlugin {
 export const READ_TIMEOUT_MS = 30_000;
 export const REFRESH_TIMEOUT_MS = 120_000;
 
-type CommandFailure = { ok: false; missing: boolean; error: string };
+type CommandFailure = { ok: false; missing: boolean; error: string; status?: number };
 type CommandResult = { ok: true; stdout: string } | CommandFailure;
 
 export function runCommand(command: string, args: string[], timeoutMs: number, opts?: { cwd?: string }): CommandResult {
@@ -69,9 +87,16 @@ export function runCommand(command: string, args: string[], timeoutMs: number, o
     const said = (result.stderr ?? "").trim() || (result.stdout ?? "").trim() || `exit code ${result.status}`;
     // What the program said, without the stack trace some print under it.
     const detail = said.replace(/\n\s+at .*/g, "");
-    return { ok: false, missing: false, error: `\`${label}\` failed: ${detail}` };
+    return { ok: false, missing: false, error: `\`${label}\` failed: ${detail}`, status: result.status ?? undefined };
   }
   return { ok: true, stdout: result.stdout ?? "" };
+}
+
+/** Runs a harness's own command and returns what it printed; throws with what it said when it fails. */
+export function exec(command: string, args: string[], timeoutMs: number, opts?: { cwd?: string }): string {
+  const result = runCommand(command, args, timeoutMs, opts);
+  if (!result.ok) throw new Error(result.error);
+  return result.stdout;
 }
 
 // ── The akm-plugins marketplace (Claude Code, Codex) ────────────────────────
@@ -112,47 +137,13 @@ export function parseMarketplaceList(stdout: string): MarketplaceRow[] | undefin
 /** The channel a plugin follows, or `pinned` when the harness holds it to one build. */
 export type PluginChannel = UpgradeChannel | "pinned";
 
-/** The channel of a marketplace ref: `next` is the prerelease branch, none or the default branch is stable, any other ref is one build. */
+/** The channel of a Git marketplace's ref: `next` is the prerelease branch, none or the default branch is stable, any other ref is one build. */
 export function refChannel(ref: string | undefined): PluginChannel {
   return !ref || ref === "main" || ref === "master" ? "latest" : ref === "next" ? "next" : "pinned";
 }
 
-/**
- * The akm plugin a harness has, as the harness reports it. `follow` and `update` run the harness's own commands and
- * return the reason when one fails.
- */
-export interface InstalledPlugin {
-  /** The installed build; none when the harness has not fetched the plugin yet. */
-  version: string | undefined;
-  /** The channel the plugin follows; none when it comes from a source that has no release channels. */
-  channel: PluginChannel | undefined;
-  /** Why the plugin cannot change now, for a harness that must not be running while it does. */
-  busy?: () => string | undefined;
-  /** Makes the harness follow `channel`. */
-  follow: (channel: UpgradeChannel) => Promise<string | undefined>;
-  /** Runs the harness's updater. */
-  update: () => string | undefined;
-}
-
-/** A plugin `akm upgrade` leaves alone: `skip` says why, and what the person does about it. */
-export interface SkippedPlugin {
-  skip: string;
-  version?: string;
-  channel?: PluginChannel;
-}
-
-/** The skip reason of a harness whose program is not there to ask. */
-export const notOnPath = (bin: string, name: string) =>
-  `\`${bin}\` is not on PATH, and only ${name} can update its plugin`;
-
-/**
- * Why a check or a channel switch leaves a plugin whose marketplace is not a Git one: only a Git marketplace has the
- * `next` branch, and npm does not say what another source holds.
- */
-export const NOT_FROM_GIT = `the ${MARKETPLACE} marketplace does not come from Git, so it has no release channels; \`akm upgrade\` with no channel updates the plugin from its source`;
-
-/** What reading a harness gives: its plugin, why it could not be read, or nothing when the harness has no akm plugin. */
-export type PluginRead = InstalledPlugin | SkippedPlugin | { error: string } | undefined;
+/** The ref of a channel's branch; none for the default branch. */
+export const channelRef = (channel: UpgradeChannel): string | undefined => (channel === "next" ? "next" : undefined);
 
 /** What a harness reports about its akm plugin. */
 export interface PluginState {

@@ -13,15 +13,10 @@ import { toErrorMessage } from "../../core/common";
 import { UsageError } from "../../core/errors";
 import { npmDistTags } from "../../core/npm-package";
 import { HARNESS_PLUGINS } from "../../integrations/harnesses";
-import {
-  type HarnessPlugin,
-  type InstalledPlugin,
-  NOT_FROM_GIT,
-  type PluginRead,
-} from "../../integrations/harnesses/plugin";
+import type { HarnessPlugin } from "../../integrations/harnesses/plugin";
 import { semverOrder } from "../../runtime";
 import type { PluginUpgradeEntry, UpgradeChannel, UpgradeCheckResponse, UpgradeResponse } from "../../sources/types";
-import { followedChannel } from "./self-update";
+import { followedChannel, recordChannel, recordedChannel } from "./upgrade-channel";
 
 /** The newest release of an akm plugin package on a channel: the build its npm tag of that name points at. */
 export async function pluginRelease(
@@ -36,87 +31,58 @@ export async function pluginRelease(
 
 export interface PluginRun {
   dryRun: boolean;
-  /** The channel `--channel` moves every plugin to; without it each plugin stays on the one it follows. */
+  /** The channel akm was told to follow: every plugin is moved onto it. With none, each plugin stays on its own. */
   channel?: UpgradeChannel;
   allowDowngrade?: boolean;
   /** The newest release of a plugin package on a channel; rejects when it cannot be read. */
   release: (pkg: string, channel: UpgradeChannel) => Promise<string>;
 }
 
-/** Why a read gave no plugin to change. */
-const unusable = (read: PluginRead): string | undefined =>
-  read && ("error" in read ? read.error : "skip" in read ? read.skip : undefined);
-const usable = (read: PluginRead): InstalledPlugin | undefined =>
-  read && !("error" in read) && !("skip" in read) ? read : undefined;
-
 async function upgradePlugin(plugin: HarnessPlugin, run: PluginRun): Promise<PluginUpgradeEntry | undefined> {
-  const harness = plugin.id;
   const found = await plugin.read();
   if (!found) return undefined;
-  if ("error" in found) return { harness, outcome: "failed", message: found.error };
   const from = found.version;
-  const entry = { harness, from, channel: found.channel, ...(run.channel ? { targetChannel: run.channel } : {}) };
-  if ("skip" in found) return { ...entry, outcome: "skipped", message: found.skip };
-  // A plugin from a source with no release channels cannot be switched, and npm does not say what its source holds:
-  // only a plain run does something, and that is the harness's own updater.
-  if (found.channel === undefined && (run.dryRun || run.channel))
-    return { ...entry, outcome: "skipped", message: NOT_FROM_GIT };
-  const target = run.channel ?? found.channel;
-  const switching = target !== found.channel;
   // Not fetched yet: the harness fetches the newest build itself the first time it loads the plugin.
-  if (!switching && from === undefined) return undefined;
-  // A plugin held to one build has nothing newer to move to.
-  if (target === "pinned") return { ...entry, outcome: "current", to: from };
+  if (from === undefined) return undefined;
+  const read = { harness: plugin.id, from, channel: found.channel };
+  // A plugin held to one build was put there through its harness, and stays there.
+  if (found.channel === "pinned") return { ...read, outcome: "current", to: from };
+  const channel = run.channel ?? found.channel;
+  const moving = channel !== found.channel;
+  const entry = { ...read, ...(moving ? { targetChannel: channel } : {}) };
   // npm names the newest build on a channel. A run asks it where the answer decides something: for a plugin its
-  // harness fetches from npm, and before a switch, which must not move a plugin back. Otherwise the harness's own
-  // updater is the one that knows what is newer, and the run goes straight to it.
-  let newest: string | undefined;
-  if (target !== undefined && (run.dryRun || switching || plugin.npm)) {
-    try {
-      newest = await run.release(plugin.pkg, target);
-    } catch (error) {
-      return { ...entry, outcome: run.dryRun ? "unknown" : "failed", message: toErrorMessage(error) };
-    }
-  }
-  const order = newest === undefined || from === undefined ? 1 : semverOrder(newest, from);
-  // Nothing newer on the channel it follows, or a channel that would move it back: the plugin stays as it is.
-  if (switching ? order < 0 && !run.allowDowngrade : order <= 0) return { ...entry, outcome: "current", to: from };
-  let busy: string | undefined;
-  try {
-    busy = found.busy?.();
-  } catch (error) {
-    // The harness could not say whether it is running: nothing is changed under it, and the entry keeps what was read.
-    return { ...entry, outcome: "failed", message: toErrorMessage(error) };
-  }
-  if (busy) return { ...entry, outcome: "deferred", to: newest, message: busy };
+  // harness fetches from npm, and before a move to another channel, which must not put an older build over a newer
+  // one. Otherwise the harness's own updater is the one that knows what is newer, and it runs.
+  const asks = run.dryRun || moving || plugin.npm;
+  const newest = asks ? await run.release(plugin.pkg, channel).catch((error) => error as Error) : undefined;
+  if (newest instanceof Error)
+    return { ...entry, outcome: run.dryRun ? "unknown" : "failed", message: toErrorMessage(newest) };
+  // A move replaces every installation, so it is the newest of them that must not go back.
+  const order = newest === undefined ? 1 : semverOrder(newest, moving ? (found.newestVersion ?? from) : from);
+  // Nothing newer on the channel. A channel whose newest build is older keeps the plugin where it is until the
+  // channel has a newer one: every later run looks again.
+  if (moving ? order < 0 && !run.allowDowngrade : order <= 0) return { ...entry, outcome: "current", to: from };
   // `pending` is a run that would change something: the build, or only the channel the plugin follows.
   if (run.dryRun) return { ...entry, outcome: "pending", to: newest };
-
-  let stopped = switching && run.channel ? await found.follow(run.channel) : undefined;
-  const moved = switching && !stopped;
-  if (!stopped) {
-    // The plugin that follows the new channel is the one to update.
-    const followed = moved ? await plugin.read() : found;
-    stopped = unusable(followed) ?? usable(followed)?.update();
-  }
-  const after = await plugin.read();
-  stopped ??= unusable(after);
-  const now = usable(after);
-  // What the plugin follows now. A harness that cannot be read is taken to follow the channel a finished switch moved
-  // it to, or the one it was on when nothing was switched; a plugin that is gone, or a switch that stopped part way,
-  // has no channel to name.
-  const unread = after === undefined || (switching && !moved) ? undefined : moved ? target : found.channel;
-  const result = { ...entry, channel: now ? now.channel : unread, to: now?.version };
-  if (stopped) return { ...result, outcome: "failed", message: stopped };
+  let refused: string | undefined;
+  const refuse = (error: unknown) => {
+    refused ??= toErrorMessage(error);
+    return undefined;
+  };
+  const waits = await found.update(channel).catch(refuse);
+  // What the harness holds now, which is also what a command it refused part way left behind.
+  const now = await plugin.read().catch(refuse);
+  const result = { ...entry, channel: now?.channel, to: now?.version };
+  if (refused) return { ...result, outcome: "failed", message: refused };
+  if (waits) return { ...result, outcome: "deferred", to: newest, message: waits };
   if (!now?.version) return { ...result, outcome: "failed", message: "the plugin is no longer installed" };
-  if (now.channel !== target)
+  if (now.channel !== channel)
     return { ...result, outcome: "failed", message: `the plugin still follows ${now.channel}` };
-  const same = now.version === from;
   // npm named another build for a plugin that comes from npm, and the harness did not fetch it.
-  if (same && plugin.npm && order !== 0)
-    return { ...result, outcome: "failed", message: `the update ran, but the plugin is still ${from}` };
-  // The harness's updater found nothing newer; a switch changed the channel even when the build is the same.
-  return { ...result, outcome: same && !switching ? "current" : "updated" };
+  if (plugin.npm && now.version !== newest)
+    return { ...result, outcome: "failed", message: `the update ran, but the plugin is still ${now.version}` };
+  // The harness's updater found nothing newer; a move changed the channel even when the build is the same.
+  return { ...result, outcome: now.version === from && !moving ? "current" : "updated" };
 }
 
 /** The plugin step: every declared plugin in turn, each with its own outcome. Also what `akm health` reads, as a dry run. */
@@ -131,13 +97,11 @@ export async function upgradePlugins(run: PluginRun): Promise<PluginUpgradeEntry
   };
   const entries: PluginUpgradeEntry[] = [];
   for (const plugin of HARNESS_PLUGINS) {
-    try {
-      const entry = await upgradePlugin(plugin, { ...run, release });
-      if (entry) entries.push(entry);
-    } catch (error) {
-      // One plugin that cannot be read or changed does not stop the others.
-      entries.push({ harness: plugin.id, outcome: "failed", message: toErrorMessage(error) });
-    }
+    // One harness that cannot be read does not stop the others.
+    const entry = await upgradePlugin(plugin, { ...run, release }).catch(
+      (error): PluginUpgradeEntry => ({ harness: plugin.id, outcome: "failed", message: toErrorMessage(error) }),
+    );
+    if (entry) entries.push(entry);
   }
   return entries;
 }
@@ -149,8 +113,6 @@ export interface UpgradeRunDependencies {
     opts: { force: boolean; skipPostUpgrade: boolean; skipChecksum?: boolean; targetVersion?: string },
   ) => Promise<UpgradeResponse>;
   pluginRelease: PluginRun["release"];
-  /** Records the channel akm follows from now on. */
-  recordChannel: (channel: UpgradeChannel) => void;
 }
 
 export type UpgradeRunResult =
@@ -174,16 +136,18 @@ export async function runUpgrade(
   if (args.channel !== undefined && args.channel !== "latest" && args.channel !== "next")
     throw new UsageError("--channel must be latest or next");
   if (args.next && args.channel === "latest") throw new UsageError("--next conflicts with --channel latest");
-  if (args.allowDowngrade && !args.channel) throw new UsageError("--allow-downgrade requires --channel latest or next");
-  const switchChannel = args.channel as UpgradeChannel | undefined;
+  // `--next` (deprecated) is `--channel next`.
+  const asked = (args.channel ?? (args.next ? "next" : undefined)) as UpgradeChannel | undefined;
   const currentChannel = followedChannel(currentVersion);
-  // With no channel asked for, the CLI stays on the one it follows. `--next` (deprecated) is the CLI's channel for one run.
-  const channel: UpgradeChannel = switchChannel ?? (args.next ? "next" : currentChannel);
+  // The channel asked for is saved before anything is installed: akm and every plugin follow it from now on, whatever
+  // this run manages to do. A config that cannot take it stops the run here. A check saves nothing.
+  if (asked && !args.check) recordChannel(asked);
+  const channel = asked ?? currentChannel;
   const check = {
     ...(await deps.checkForUpdate(currentVersion, channel)),
     channel,
     currentChannel,
-    ...(switchChannel ? { targetChannel: switchChannel } : {}),
+    ...(asked ? { targetChannel: asked } : {}),
   };
   let stayMessage: string | undefined;
   // A channel whose newest akm is older than the installed one leaves akm where it is.
@@ -192,43 +156,28 @@ export async function runUpgrade(
     check.latestVersion = currentVersion;
     check.updateAvailable = false;
   }
-  if (switchChannel && args.allowDowngrade && check.latestVersion !== currentVersion) check.updateAvailable = true;
+  if (args.allowDowngrade && check.latestVersion !== currentVersion) check.updateAvailable = true;
   const plugins = (dryRun: boolean) =>
     upgradePlugins({
       dryRun,
-      channel: switchChannel,
+      channel: asked ?? recordedChannel(),
       allowDowngrade: args.allowDowngrade,
       release: deps.pluginRelease,
     });
   const stays = stayMessage ? { message: stayMessage } : {};
   if (args.check) return { mode: "check", result: { ...check, ...stays, plugins: await plugins(true) } };
-  // The channel asked for is the one akm follows from now on, whatever this run manages to install. A config that
-  // cannot be written does not stop the upgrade, which may be what the machine needs; the run ends failed and says why.
-  let channelNotRecorded: string | undefined;
-  if (switchChannel) {
-    try {
-      deps.recordChannel(switchChannel);
-    } catch (error) {
-      channelNotRecorded = toErrorMessage(error);
-    }
-  }
   const upgraded = await deps.performUpgrade(check, {
     force: args.force,
     skipPostUpgrade: args.skipPostUpgrade,
     ...(args.skipChecksum ? { skipChecksum: true } : {}),
     // A package manager install must name the version, or `@latest` goes past the prerelease the channel chose or
     // below the akm that stays.
-    ...(switchChannel || stayMessage || (channel === "next" && check.latestVersion)
+    ...(asked || stayMessage || (channel === "next" && check.latestVersion)
       ? { targetVersion: check.latestVersion }
       : {}),
   });
   const migrationFailed = upgraded.migration?.status === "blocked" || upgraded.migration?.status === "failed";
-  const channelFields = {
-    channel,
-    currentChannel,
-    ...(switchChannel ? { targetChannel: switchChannel } : {}),
-    ...(channelNotRecorded ? { channelNotRecorded } : {}),
-  };
+  const channelFields = { channel, currentChannel, ...(asked ? { targetChannel: asked } : {}) };
   // A failed install leaves the plugins as they are.
   if (upgraded.installationFailed)
     return { mode: "upgrade", result: { ...upgraded, ...channelFields, plugins: [] }, failed: true };
@@ -238,6 +187,6 @@ export async function runUpgrade(
     result: { ...upgraded, ...channelFields, ...stays, plugins: updated },
     // The install may have succeeded, but an upgrade whose migration is blocked or could not run is not done, and
     // neither is one that left a plugin failed. A plugin that waits for its agent to close says so in its entry.
-    failed: migrationFailed || channelNotRecorded !== undefined || updated.some((p) => p.outcome === "failed"),
+    failed: migrationFailed || updated.some((p) => p.outcome === "failed"),
   };
 }

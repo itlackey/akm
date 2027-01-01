@@ -17,9 +17,9 @@ import { sleepSync } from "../../../runtime";
 import type { UpgradeChannel } from "../../../sources/types";
 import {
   type HarnessPlugin,
+  type InstalledPlugin,
   type PluginHostAccess,
   type PluginInstallPlan,
-  type PluginRead,
   type PluginState,
   READ_TIMEOUT_MS,
   runCommand,
@@ -147,11 +147,12 @@ function runsOpencode2(pid: string): boolean {
   }
 }
 
-/** Whether an OpenCode 1 is running (its plugin cache would be replaced under it). `undefined` when that cannot be told. */
-function openCode1Running(): boolean | undefined {
+/** Whether an OpenCode 1 is running: its plugin cache would be replaced under it. */
+function openCode1Running(): boolean {
   if (IS_WINDOWS) {
     const tasks = runCommand("tasklist", ["/FI", "IMAGENAME eq opencode.exe", "/NH"], READ_TIMEOUT_MS);
-    return tasks.ok ? /opencode\.exe/i.test(tasks.stdout) : undefined;
+    if (!tasks.ok) throw new Error(tasks.error);
+    return /opencode\.exe/i.test(tasks.stdout);
   }
   const linux = process.platform === "linux";
   // Linux can tell which cache a process uses and which OpenCode it is; elsewhere any OpenCode counts.
@@ -161,41 +162,26 @@ function openCode1Running(): boolean | undefined {
   // in some other command's arguments does not match.
   const pgrep = runCommand("pgrep", ["-f", "(^|/)opencode( |$)"], READ_TIMEOUT_MS);
   if (pgrep.ok) return pgrep.stdout.split(/\s+/).some((pid) => /^\d+$/.test(pid) && uses(pid));
-  if (!pgrep.missing) return false; // pgrep exits 1 when nothing matched
-  if (!linux) return undefined;
-  try {
-    // asset-io: host process table
-    return fs.readdirSync("/proc").some((pid) => {
-      if (!/^\d+$/.test(pid) || Number(pid) === process.pid) return false;
-      try {
-        // asset-io: host process table
-        const argv = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
-        return argv.slice(0, 2).some((arg) => path.basename(arg) === "opencode") && uses(pid);
-      } catch {
-        return false;
-      }
-    });
-  } catch {
-    return undefined;
-  }
+  if (pgrep.status === 1) return false; // nothing matched
+  if (!pgrep.missing || !linux) throw new Error(pgrep.error);
+  // asset-io: host process table
+  return fs.readdirSync("/proc").some((pid) => {
+    if (!/^\d+$/.test(pid) || Number(pid) === process.pid) return false;
+    try {
+      // asset-io: host process table
+      const argv = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
+      return argv.slice(0, 2).some((arg) => path.basename(arg) === "opencode") && uses(pid);
+    } catch {
+      return false;
+    }
+  });
 }
 
 const PREFETCH_TIMEOUT_MS = 180_000;
 
-/**
- * Why OpenCode 1's plugin cannot change now: its cache would be replaced under a running OpenCode 1. When akm cannot
- * tell whether one is running, quitting OpenCode would not change that, so it is a failure and not a wait.
- */
-function busy(): string | undefined {
-  const running = openCode1Running();
-  if (running === undefined)
-    throw new Error("akm could not tell whether OpenCode is running, so it left the plugin's cache as it is");
-  return running ? "OpenCode is running" : undefined;
-}
-
 /** Sets one key of OpenCode's config file, keeping its comments and every other setting. */
 async function writeJsonKey(file: string, keys: (string | number)[], value: unknown): Promise<void> {
-  // Loaded here: every akm command loads this file, and only a channel switch needs the editor.
+  // Loaded here: every akm command loads this file, and only a move to another channel needs the editor.
   const { applyEdits, modify } = await import("jsonc-parser");
   // asset-io: install harness plugin settings
   const text = fs.readFileSync(file, "utf8");
@@ -204,58 +190,54 @@ async function writeJsonKey(file: string, keys: (string | number)[], value: unkn
   writeFileAtomic(file, applyEdits(text, edits), existingFileMode(file));
 }
 
-function read(flavor: OpenCodeFlavor): PluginRead {
-  const { found: configured, error } = scanOpenCodeConfig(flavor, process.env);
+/** The folder OpenCode caches a spec in; a bare name is `@latest`. */
+const cacheOf = (flavor: OpenCodeFlavor, spec: string) =>
+  path.join(opencodeCacheDir(), flavor.cacheFolder(spec === flavor.pkg ? `${spec}@latest` : spec));
+
+function read(flavor: OpenCodeFlavor): InstalledPlugin | undefined {
   // akm keeps current the plugin OpenCode's global config names: that is the one OpenCode fetches when akm asks it to.
-  if (error === undefined && !configured) return undefined;
+  const { found, error } = scanOpenCodeConfig(flavor, process.env);
+  if (!found && error === undefined) return undefined;
   // OpenCode 2 may sit beside an OpenCode 1 `opencode` as `opencode2`; OpenCode 1 is only ever `opencode`.
   const bin = flavor.major === 2 ? resolveOpencodeBin() : OPENCODE_BIN;
   const { runnable, reportedMajor } = detectOpencodeMajor(bin);
-  // The other major's plugin is not this one. An OpenCode that prints no version counts as OpenCode 1.
-  if (runnable && (reportedMajor === undefined ? flavor.major === 2 : reportedMajor !== flavor.major)) return undefined;
-  // A config that cannot be read is the failure of the OpenCode that is installed, not of the other major too. With no
-  // OpenCode to run, nothing says the plugin is there, and nothing could update it.
-  if (!configured) return runnable ? { error: error as string } : undefined;
+  if (!runnable) return undefined;
+  if (reportedMajor === undefined) throw new Error(`\`${bin} --version\` did not print an OpenCode version`);
+  // Only the OpenCode of this major fetches this plugin.
+  if (reportedMajor !== flavor.major) return undefined;
+  if (!found) throw new Error(error);
   const { pkg } = flavor;
-  const { spec } = configured;
-  // OpenCode resolves a bare name to `@latest`.
-  const folder = path.join(opencodeCacheDir(), flavor.cacheFolder(spec === pkg ? `${pkg}@latest` : spec));
-  // asset-io: install
-  const cached = fs.existsSync(folder);
-  const modules = cached ? flavor.nodeModulesDir(folder) : undefined;
-  const skip = !runnable
-    ? `\`${bin}\` is not on PATH or does not start, and only OpenCode can update its plugin`
-    : flavor.globalConfigOnly && configured.key !== flavor.configKeys[0]
-      ? `OpenCode loads "${spec}" from the "${configured.key}" key of its config; move it to "${flavor.configKeys[0]}"`
-      : undefined;
-  const installed = {
-    version: modules && readPackageVersion(path.join(modules, pkg, "package.json")),
-    channel: spec === pkg || spec === `${pkg}@latest` ? "latest" : spec === `${pkg}@next` ? "next" : "pinned",
-  } as const;
-  if (skip) return { skip, ...installed };
+  const { spec } = found;
+  // OpenCode 2 updates only a plugin under its own key.
+  if (flavor.globalConfigOnly && found.key !== flavor.configKeys[0])
+    throw new Error(
+      `OpenCode loads "${spec}" from the "${found.key}" key of its config; move it to "${flavor.configKeys[0]}"`,
+    );
+  const modules = flavor.nodeModulesDir(cacheOf(flavor, spec));
+  const channel = spec === pkg || spec === `${pkg}@latest` ? "latest" : spec === `${pkg}@next` ? "next" : "pinned";
   return {
-    ...installed,
-    ...(flavor.replacesCache ? { busy } : {}),
-    // The one spec string in OpenCode's config; its comments, options and every other setting stay.
-    follow: async (channel) => {
-      await writeJsonKey(configured.file, configured.jsonPath, channel === "next" ? `${pkg}@next` : pkg);
+    version: modules && readPackageVersion(path.join(modules, pkg, "package.json")),
+    channel,
+    update: async (to) => {
+      const target = to === channel ? spec : to === "next" ? `${pkg}@next` : pkg;
+      const folder = cacheOf(flavor, target);
+      // OpenCode 1 never fetches a spec it has cached, so that cache is moved to the trash first. That waits while an
+      // OpenCode 1 is running, with nothing changed: the cache would be replaced under it.
+      // asset-io: install
+      const replaced = flavor.replacesCache && fs.existsSync(folder);
+      if (replaced && openCode1Running()) return "OpenCode is running";
+      // The one spec string in OpenCode's config; its comments, options and every other setting stay.
+      if (target !== spec) await writeJsonKey(found.file, found.jsonPath, target);
+      if (replaced) moveToTrash(folder);
+      fetch(flavor, bin, target, replaced ? " (the old cache is in the trash)" : "");
       return undefined;
     },
-    update: () => update(flavor, bin, spec, folder),
   };
 }
 
-/** OpenCode 1 never refreshes a cached spec, so its cache is moved to the trash for OpenCode to fetch again; OpenCode 2 has `plugin update`. */
-function update(flavor: OpenCodeFlavor, bin: string, spec: string, folder: string): string | undefined {
-  // asset-io: install
-  const replaced = flavor.replacesCache && fs.existsSync(folder);
-  if (replaced) {
-    try {
-      moveToTrash(folder);
-    } catch (error) {
-      return `could not move ${folder} to the trash: ${toErrorMessage(error)}`;
-    }
-  }
+/** Has OpenCode fetch the newest build of `spec`; OpenCode 2's `plugin update` puts it beside the old one. */
+function fetch(flavor: OpenCodeFlavor, bin: string, spec: string, kept: string): void {
+  const folder = cacheOf(flavor, spec);
   // From a temp dir, so no project's opencode.json is read.
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "akm-opencode-prefetch-"));
   try {
@@ -270,12 +252,10 @@ function update(flavor: OpenCodeFlavor, bin: string, spec: string, folder: strin
       sleepSync(3000);
       refresh = runCommand(bin, flavor.refresh(spec), PREFETCH_TIMEOUT_MS, { cwd: workDir });
     }
-    const kept = replaced ? " (the old cache is in the trash)" : "";
-    if (!refresh.ok) return `${refresh.error}${kept}`;
+    if (!refresh.ok) throw new Error(`${refresh.error}${kept}`);
     // asset-io: install
-    return fs.existsSync(folder)
-      ? undefined
-      : `OpenCode did not fetch the plugin; it fetches it the next time it starts${kept}`;
+    if (!fs.existsSync(folder))
+      throw new Error(`OpenCode did not fetch the plugin; it fetches it the next time it starts${kept}`);
   } finally {
     // asset-io: install
     fs.rmSync(workDir, { recursive: true, force: true });

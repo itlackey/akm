@@ -28,7 +28,8 @@
  */
 
 import { pkgVersion } from "../../version";
-import { checkForUpdate, followedChannel } from "../sources/self-update";
+import { checkForUpdate } from "../sources/self-update";
+import { followedChannel } from "../sources/upgrade-channel";
 import type { HealthCheckResult } from "./types";
 
 /**

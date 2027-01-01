@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { followedChannel as followed, recordChannel } from "../commands/sources/self-update";
+import { followedChannel as followed, recordChannel } from "../commands/sources/upgrade-channel";
 import { UsageError } from "../core/errors";
 import { getHarness, pluginLabel } from "../integrations/harnesses";
 import type { HarnessPlugin, PluginHostAccess, PluginInstallPlan, PluginState } from "../integrations/harnesses/plugin";

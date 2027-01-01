@@ -5,23 +5,21 @@
 /** Claude Code's akm plugin: every read and change is one of Claude's own `claude plugin` commands. */
 
 import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { tryParseJson } from "../../../core/common";
 import { semverOrder } from "../../../runtime";
 import type { UpgradeChannel } from "../../../sources/types";
 import {
+  channelRef,
+  exec,
   type HarnessPlugin,
+  type InstalledPlugin,
   MARKETPLACE,
   MARKETPLACE_LIST,
   MARKETPLACE_REPO,
   type MarketplaceRow,
   marketplaceInstallPlan,
-  NOT_FROM_GIT,
-  notOnPath,
   PLUGIN_ID,
   type PluginHostAccess,
-  type PluginRead,
   type PluginState,
   parseMarketplaceList,
   READ_TIMEOUT_MS,
@@ -29,15 +27,6 @@ import {
   refChannel,
   runCommand,
 } from "../plugin";
-
-function claudeConfigDir(): string {
-  return process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), ".claude");
-}
-
-/** Where Claude Code keeps its plugins and the list of marketplaces it knows. */
-function claudePluginsDir(): string {
-  return process.env.CLAUDE_CODE_PLUGIN_CACHE_DIR ?? path.join(claudeConfigDir(), "plugins");
-}
 
 const UNREADABLE = "Claude Code printed a plugin list akm cannot read";
 const CLAUDE_PLUGIN_LIST = ["plugin", "list", "--json"];
@@ -78,91 +67,76 @@ function sourceAt(marketplace: MarketplaceRow, ref: string | undefined): string 
   return undefined;
 }
 
-async function read(): Promise<PluginRead> {
-  // Claude Code keeps this file once any marketplace is registered; without it there is no akm plugin to ask about.
-  // asset-io: install
-  if (!fs.existsSync(path.join(claudePluginsDir(), "known_marketplaces.json"))) return undefined;
+async function read(): Promise<InstalledPlugin | undefined> {
   const marketplaces = runCommand("claude", MARKETPLACE_LIST, READ_TIMEOUT_MS);
-  if (!marketplaces.ok)
-    return marketplaces.missing ? { skip: notOnPath("claude", "Claude Code") } : { error: marketplaces.error };
+  if (!marketplaces.ok) {
+    if (marketplaces.missing) return undefined;
+    throw new Error(marketplaces.error);
+  }
   const known = parseMarketplaceList(marketplaces.stdout);
-  if (!known) return { error: UNREADABLE };
+  if (!known) throw new Error(UNREADABLE);
+  // Without the marketplace there is no akm plugin to ask Claude about.
   const marketplace = known.find((item) => item.name === MARKETPLACE);
   if (!marketplace) return undefined;
-  const listed = runCommand("claude", CLAUDE_PLUGIN_LIST, READ_TIMEOUT_MS);
-  if (!listed.ok) return { error: listed.error };
-  const rows = parseClaudePluginList(listed.stdout);
-  if (!rows) return { error: UNREADABLE };
+  const rows = parseClaudePluginList(exec("claude", CLAUDE_PLUGIN_LIST, READ_TIMEOUT_MS));
+  if (!rows) throw new Error(UNREADABLE);
   // An installation in a project that is gone can no longer be updated, or used.
   const installations = rows.filter(
     // asset-io: install
     (row) => row.id === PLUGIN_ID && (!row.projectPath || fs.existsSync(row.projectPath)),
   );
   if (!installations.length) return undefined;
-  // Several scopes can hold different builds: the oldest is the one an update is for.
-  const version = installations.flatMap((row) => row.version ?? []).sort(semverOrder)[0];
-  const git = sourceAt(marketplace, undefined) !== undefined;
+  // Only a Git marketplace has a branch for each channel; one added from a folder holds whatever the folder holds.
+  const channel = sourceAt(marketplace, undefined) ? refChannel(marketplace.ref) : "pinned";
+  const versions = installations.flatMap((row) => row.version ?? []).sort(semverOrder);
   return {
-    version,
-    // What another kind of marketplace holds is not on a channel: only Claude's own updater says what is newer there.
-    channel: git ? refChannel(marketplace.ref) : undefined,
-    follow: async (channel) => (git ? follow(marketplace, channel, installations) : NOT_FROM_GIT),
-    update: () => update(installations),
+    // Several scopes can hold different builds: the oldest is the one an update is for.
+    version: versions[0],
+    newestVersion: versions.at(-1),
+    channel,
+    update: async (to) => {
+      if (to === channel) update(installations);
+      else move(sourceAt(marketplace, channelRef(to)) as string, installations);
+      return undefined;
+    },
   };
 }
 
-/** Runs one `claude plugin` command and returns the reason when it fails. */
-function failure(args: string[], cwd?: string): string | undefined {
-  const ran = runCommand("claude", ["plugin", ...args], REFRESH_TIMEOUT_MS, { cwd });
-  return ran.ok ? undefined : ran.error;
-}
+const claude = (args: string[], cwd?: string) => exec("claude", ["plugin", ...args], REFRESH_TIMEOUT_MS, { cwd });
 
-function update(installations: ClaudePluginRow[]): string | undefined {
-  const marketplace = failure(["marketplace", "update", MARKETPLACE]);
-  if (marketplace) return marketplace;
-  for (const { scope, projectPath } of installations) {
-    const updated = failure(["update", PLUGIN_ID, ...(scope ? ["--scope", scope] : [])], projectPath);
-    if (updated) return updated;
-  }
-  return undefined;
+function update(installations: ClaudePluginRow[]): void {
+  claude(["marketplace", "update", MARKETPLACE]);
+  for (const { scope, projectPath } of installations)
+    claude(["update", PLUGIN_ID, ...(scope ? ["--scope", scope] : [])], projectPath);
 }
 
 /**
  * Claude Code has no command that moves a marketplace to another branch, so the marketplace is removed and added
  * again on the channel's branch. Removing it uninstalls the plugin and deletes the options and data Claude saved for
- * it, so every installation is installed again, and turned off again where it was off. A refused add puts the
- * marketplace back on the ref it had before the plugin is installed again. Whatever Claude then refuses, every
- * installation is still tried, and the reason carries the commands that finish what is left.
+ * it, so every installation is installed again, and turned off again where it was off. When Claude refuses one of
+ * those commands, the reason names it and every command after it: they are what puts the plugin back.
  */
-function follow(
-  marketplace: MarketplaceRow,
-  channel: UpgradeChannel,
-  installations: ClaudePluginRow[],
-): string | undefined {
-  const add = (ref: string | undefined) => ["marketplace", "add", sourceAt(marketplace, ref) as string];
+function move(source: string, installations: ClaudePluginRow[]): void {
   // A marketplace Claude would not remove is still there as it was.
-  const kept = failure(["marketplace", "remove", MARKETPLACE]);
-  if (kept) return kept;
-  const refused = failure(add(channel === "next" ? "next" : undefined));
-  if (refused && failure(add(marketplace.ref)))
-    return `${refused}. Claude Code no longer has the ${MARKETPLACE} marketplace or the plugin; add them again with \`claude plugin ${add(marketplace.ref).join(" ")}\` and \`claude plugin install ${PLUGIN_ID}\``;
-  let stopped = refused;
-  const left: string[] = [];
-  for (const { scope, projectPath, enabled } of installations) {
-    const at = scope ? ["--scope", scope] : [];
-    const steps = [["install", PLUGIN_ID, ...at], ...(enabled === false ? [["disable", PLUGIN_ID, ...at]] : [])];
-    const done = steps.findIndex((step) => {
-      const said = failure(step, projectPath);
-      stopped ??= said;
-      return said !== undefined;
-    });
-    if (done >= 0)
-      for (const step of steps.slice(done))
-        left.push(`\`claude plugin ${step.join(" ")}\`${projectPath ? ` in ${projectPath}` : ""}`);
+  claude(["marketplace", "remove", MARKETPLACE]);
+  const steps: { args: string[]; projectPath?: string }[] = [
+    { args: ["marketplace", "add", source] },
+    ...installations.flatMap(({ scope, projectPath, enabled }) => {
+      const at = scope ? ["--scope", scope] : [];
+      const install = [["install", PLUGIN_ID, ...at], ...(enabled === false ? [["disable", PLUGIN_ID, ...at]] : [])];
+      return install.map((args) => ({ args, projectPath }));
+    }),
+  ];
+  for (const [index, { args, projectPath }] of steps.entries()) {
+    const ran = runCommand("claude", ["plugin", ...args], REFRESH_TIMEOUT_MS, { cwd: projectPath });
+    if (ran.ok) continue;
+    const left = steps
+      .slice(index)
+      .map((step) => `\`claude plugin ${step.args.join(" ")}\`${step.projectPath ? ` in ${step.projectPath}` : ""}`);
+    throw new Error(
+      `${ran.error}. Claude Code removed the plugin for the switch and it is not back as it was; run ${left.join(", then ")}`,
+    );
   }
-  return left.length
-    ? `${stopped}. Claude Code removed the plugin for the switch and it is not back as it was; run ${left.join(", then ")}`
-    : stopped;
 }
 
 /** The user-scope (or unscoped) installation, disabled when its row says so. */

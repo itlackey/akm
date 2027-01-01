@@ -82,44 +82,33 @@ posixOnly("the plugin advisories of akm health", () => {
     expect(blocked?.message).toContain("npm did not answer");
   });
 
-  test("a plugin akm upgrade leaves alone is unknown, with akm's reason and no advice to upgrade", async () => {
+  test("a plugin whose agent is not on PATH has no advisory: nothing could update it", async () => {
     fs.writeFileSync(path.join(world.opencodeConfigDir, "opencode.json"), '{ "plugin": ["akm-opencode"] }');
     world.cached("akm-opencode@latest", OLD);
-    expect(await advisories()).toMatchObject([
-      {
-        name: "opencode-plugin-version",
-        status: "unknown",
-        reason: "blocked",
-        message:
-          "The OpenCode plugin was not checked: `opencode` is not on PATH or does not start, and only OpenCode can update its plugin",
-      },
-    ]);
+    expect(await advisories()).toEqual([]);
   });
 
-  test("a plugin from a marketplace that is not a Git one is not checked, and the message says what updates it", async () => {
+  test("a plugin from a marketplace that is not a Git one is held to what its source holds", async () => {
     world.claude({ source: "directory" }, [{ version: OLD, scope: "user" }]);
     expect(await advisories()).toMatchObject([
       {
         name: "plugin-version",
-        status: "unknown",
-        message:
-          "The Claude Code plugin was not checked: the akm-plugins marketplace does not come from Git, so it has no release channels; `akm upgrade` with no channel updates the plugin from its source",
+        status: "pass",
+        message: `The Claude Code plugin is ${OLD}, not on a release channel; \`akm upgrade\` leaves it as it is.`,
       },
     ]);
   });
 
-  test("an update that waits for OpenCode to close says to quit it first", async () => {
-    world.opencode("1.18.25");
-    world.set((s) => {
-      if (s.opencode) s.opencode.running = true;
-    });
-    fs.writeFileSync(path.join(world.opencodeConfigDir, "opencode.json"), '{ "plugin": ["akm-opencode"] }');
-    world.cached("akm-opencode@latest", OLD);
+  test("a plugin that is not on the channel akm has saved is stale: an upgrade moves it", async () => {
+    claude(STABLE);
+    const config = path.join(world.env.XDG_CONFIG_HOME as string, "akm", "config.json");
+    fs.mkdirSync(path.dirname(config), { recursive: true });
+    fs.writeFileSync(config, '{ "upgrade": { "channel": "next" } }');
     expect(await advisories()).toMatchObject([
       {
-        name: "opencode-plugin-version",
+        name: "plugin-version",
         status: "warn",
-        message: `The OpenCode plugin is ${OLD}; ${STABLE} is published on latest. Quit the agent, then run \`akm upgrade\`.`,
+        message: `The Claude Code plugin is ${STABLE}; ${PRERELEASE} is published on next. Run \`akm upgrade\`.`,
       },
     ]);
   });

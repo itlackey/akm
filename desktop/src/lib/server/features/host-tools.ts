@@ -45,8 +45,6 @@ export interface UpgradeSummary {
   channel?: string;
   currentChannel?: string;
   targetChannel?: string;
-  /** Why akm could not save the channel it was asked to follow. */
-  channelNotRecorded?: string;
   /**
    * Each harness plugin akm found: the channel it follows (`latest`, `next`, `pinned`), what it did or, under
    * `--check`, would do (`outcome`, with the version it moves from and to), and akm's `reason` where it left one out
@@ -386,9 +384,6 @@ export class HostTools {
     this.state.errorDetail = undefined;
     this.state.receipt = undefined;
     this.state.consent = undefined;
-    // The channel the page shows is the one akm is asked for: the one akm follows. akm moves itself and every plugin
-    // onto it, which changes nothing once they are there.
-    const flags = () => (this.state.cli?.version ? ["--channel", this.followedChannel()] : []);
     this.pending = Promise.resolve()
       .then(async () => {
         const env = await this.environment();
@@ -397,11 +392,10 @@ export class HostTools {
         if (action === "install-cli") await this.installCli(env, options);
         if (action === "upgrade-cli") {
           if (!this.state.cli?.runnable || !this.state.cli.path) throw new SoftwareError("Install akm first.");
-          const asked = flags();
-          await this.verifyTarget(env, asked, options.checkUpgrade);
+          await this.verifyTarget(env, options.checkUpgrade);
           // An update akm reports as not finished may still have changed things: what is there is read again below,
           // and then the page says it did not finish.
-          const upgraded = await this.upgrade(env, asked).catch((error) => {
+          const upgraded = await this.upgrade(env).catch((error) => {
             if (!(error instanceof SoftwareError)) throw error;
             notDone = error;
           });
@@ -417,14 +411,7 @@ export class HostTools {
         if (this.state.cli?.runnable && this.state.cli.path) {
           try {
             const summary = summarizeUpgrade(
-              json(
-                await this.invoke(
-                  this.state.cli.path,
-                  ["upgrade", "--check", ...flags(), "--format", "json"],
-                  env,
-                  120_000,
-                ),
-              ),
+              json(await this.invoke(this.state.cli.path, ["upgrade", "--check", "--format", "json"], env, 120_000)),
             );
             this.state.upgrade = summary;
             this.state.checkedAt = new Date().toISOString();
@@ -467,11 +454,11 @@ export class HostTools {
     return plugins.followedChannel(version);
   }
   /** Run `akm upgrade`; a nonzero exit still carries akm's own result, which is where the reason comes from. */
-  async upgrade(env: Env, flags: string[]): Promise<UpgradeSummary> {
+  async upgrade(env: Env): Promise<UpgradeSummary> {
     let result: Loose;
     try {
       result = json(
-        await this.invoke(this.state.cli?.path as string, ["upgrade", ...flags, "--format", "json"], env, 30 * 60_000),
+        await this.invoke(this.state.cli?.path as string, ["upgrade", "--format", "json"], env, 30 * 60_000),
       );
     } catch (error) {
       let partial: UpgradeSummary | undefined;
@@ -495,14 +482,12 @@ export class HostTools {
    * Ask akm which release the upgrade would install, right before it runs, so the guard never rests on an earlier
    * check. A target Desktop cannot read, or one that cannot be verified, stops the upgrade before anything changes.
    */
-  async verifyTarget(env: Env, flags: string[], checkUpgrade?: StartOptions["checkUpgrade"]) {
+  async verifyTarget(env: Env, checkUpgrade?: StartOptions["checkUpgrade"]) {
     if (!checkUpgrade || !this.state.cli?.path) return;
     let summary: UpgradeSummary;
     try {
       summary = summarizeUpgrade(
-        json(
-          await this.invoke(this.state.cli.path, ["upgrade", "--check", ...flags, "--format", "json"], env, 120_000),
-        ),
+        json(await this.invoke(this.state.cli.path, ["upgrade", "--check", "--format", "json"], env, 120_000)),
       );
     } catch {
       throw new SoftwareError(
@@ -653,17 +638,11 @@ function upgradeFailure(summary: UpgradeSummary): SoftwareError | undefined {
   const failed = (summary.plugins ?? []).filter((item) => item.outcome === "failed");
   const parts = [
     ...inAkm,
-    summary.channelNotRecorded ? "akm could not save the release channel" : "",
     ...failed.map((item) => `the ${plugins.label(item.harness)} plugin could not be updated`),
   ].filter(Boolean);
   if (!parts.length) return undefined;
-  const reasons = [
-    summary.channelNotRecorded,
-    ...failed.map((item) => item.reason && `${plugins.label(item.harness)}: ${item.reason}`),
-  ].filter(Boolean);
-  const more = inAkm.length
-    ? ` Run akm upgrade${summary.targetChannel ? ` --channel ${summary.targetChannel}` : ""} in a terminal to see more.`
-    : "";
+  const reasons = failed.map((item) => item.reason && `${plugins.label(item.harness)}: ${item.reason}`).filter(Boolean);
+  const more = inAkm.length ? " Run akm upgrade in a terminal to see more." : "";
   return new SoftwareError(
     `The update did not finish: ${parts.join(", ")}. The versions shown are the ones installed now.${more}`,
     reasons.join("\n") || undefined,
@@ -691,7 +670,6 @@ export function summarizeUpgrade(result: Loose): UpgradeSummary {
       "channel",
       "currentChannel",
       "targetChannel",
-      "channelNotRecorded",
     ]
       .filter((key) => ["string", "boolean"].includes(typeof result?.[key]))
       .map((key) => [key, result[key]]),

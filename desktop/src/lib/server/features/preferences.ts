@@ -55,16 +55,6 @@ export async function readPreferences(): Promise<Preferences> {
     throw new PreferencesUnreadable(error, true);
   }
 }
-// TODO(0.11:reader-conversions): remove with its caller, once no preferences file from before akm recorded its own channel is left.
-/** The channel an older AKM Desktop saved here for akm and its plugins; akm records it now (`upgrade.channel`). */
-export async function savedPluginChannel(): Promise<"latest" | "next" | undefined> {
-  try {
-    const saved = JSON.parse(await readFile(file, "utf8"))?.pluginChannel;
-    return saved === "latest" || saved === "next" ? saved : undefined;
-  } catch {
-    return undefined;
-  }
-}
 /** What the views show: the saved preferences, or the defaults with `unreadable` saying which file could not be read and why. */
 export async function preferencesView(): Promise<Preferences & { unreadable?: { file: string; error: string } }> {
   try {

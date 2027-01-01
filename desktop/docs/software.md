@@ -134,10 +134,10 @@ the first step this computer needs, and a step that finishes opens the next. Not
    which it adds to your user PATH.
 2. Use **Check for updates**, then **Update akm and plugins**, which is there when akm reports a newer akm or a
    plugin update (also one that waits for its agent to close), and before any check has run. These run
-   `akm upgrade --check` and `akm upgrade`, including AKM's migration and compatibility handling, and pass the
-   release channel the page shows (below) as `--channel`, so akm and every installed plugin move onto it; where they
-   already follow it, that changes nothing. A Claude Code or Codex plugin whose marketplace is a folder has no
-   channel, so Update leaves it and its row says so; `akm upgrade` in a terminal updates it. What the page shows of akm and the plugins is always akm's answer to
+   `akm upgrade --check` and `akm upgrade`, including AKM's migration and compatibility handling. akm follows the
+   release channel saved in its config (below) and moves every installed plugin onto it; with none saved, each plugin
+   stays on the channel it is on. A plugin held to one build,
+   and a Claude Code or Codex plugin whose marketplace is a folder, is left as it is, and its row says so. What the page shows of akm and the plugins is always akm's answer to
    `akm upgrade --check`: after an update, finished or not, Desktop asks again. Desktop does not force
    downgrades or replace a package-local CLI.
 3. Install AKM for an existing Claude Code, Codex, OpenCode 1 or OpenCode 2
@@ -147,9 +147,8 @@ the first step this computer needs, and a step that finishes opens the next. Not
    installed version. **Release channel → akm and its plugins** (Stable or Prerelease) is the channel akm follows,
    which akm keeps in its own config (`upgrade.channel`): the page shows it, choosing one records it there and checks
    again at once, and first-run setup installs from it. With none recorded it is the channel the installed akm's
-   version came from, or with no akm installed the one Desktop's own akm came from. Desktop keeps no copy: a channel
-   an older Desktop saved in its preferences is recorded in akm the first time this one starts, and then removed
-   from the preferences. Installing a plugin leaves an existing marketplace's channel unchanged, and once
+   version came from, or with no akm installed the one Desktop's own akm came from. Desktop keeps no copy.
+   Installing a plugin leaves an existing marketplace's channel unchanged, and once
    **Check for updates** has run each installed plugin's row says what Update does with it, and when akm
    leaves an up-to-date plugin on another channel it names that channel (stable releases, prereleases, or
    pinned to one version). Claude/Codex

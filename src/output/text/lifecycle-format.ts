@@ -283,7 +283,6 @@ export function formatUpdatePlain(r: Record<string, unknown>): string {
 /** How a plugin akm did not change is said: what happened, before its reason. */
 const PLUGIN_OUTCOME_WORDS: Record<string, string> = {
   failed: "failed",
-  skipped: "was left as it is",
   unknown: "could not be checked",
 };
 
@@ -293,7 +292,7 @@ function formatUpgradePluginLines(r: Record<string, unknown>): string[] {
   const plugins = Array.isArray(r.plugins) ? (r.plugins as Array<Record<string, unknown>>) : [];
   for (const p of plugins) {
     const name = `${pluginLabel(String(p.harness))} plugin`;
-    // After a run `channel` is the one the plugin follows now; before it, the run's channel is where it would go.
+    // After a run `channel` is the one the plugin follows now; before it, `targetChannel` is where it would go.
     const channel = (p.outcome === "pending" && p.targetChannel) || p.channel;
     const move = `${p.from ? `v${p.from} → ` : ""}v${p.to}${channel ? ` (${channel})` : ""}`;
     if (p.outcome === "updated")
@@ -303,13 +302,10 @@ function formatUpgradePluginLines(r: Record<string, unknown>): string[] {
     else if (p.outcome === "deferred")
       lines.push(`${name} waits: ${p.message}. Quit the agent, then run this command again`);
     else if (p.outcome !== "current")
-      // A failed switch may have moved the plugin's channel before it stopped: the channel it follows now is said.
+      lines.push(`${name} ${PLUGIN_OUTCOME_WORDS[String(p.outcome)] ?? p.outcome}${p.message ? `: ${p.message}` : ""}`);
+    else if (p.targetChannel)
       lines.push(
-        `${name} ${PLUGIN_OUTCOME_WORDS[String(p.outcome)] ?? p.outcome}${p.message ? `: ${p.message}` : ""}${p.outcome === "failed" && p.targetChannel && p.channel ? ` (it follows ${p.channel})` : ""}`,
-      );
-    else if (p.targetChannel && p.channel !== p.targetChannel)
-      lines.push(
-        `${name} stays on ${p.channel} at v${p.from}; ${p.targetChannel} has nothing newer. Run this command again when it has, or add --allow-downgrade to move back now`,
+        `${name} stays on ${p.channel} at v${p.from} until ${p.targetChannel} has a newer build. Add --allow-downgrade to move it back now`,
       );
   }
   return lines;
@@ -317,8 +313,6 @@ function formatUpgradePluginLines(r: Record<string, unknown>): string[] {
 
 export function formatUpgradePlain(r: Record<string, unknown>): string | null {
   const lines = formatUpgradePluginLines(r);
-  if (r.channelNotRecorded)
-    lines.push(`akm could not save ${r.targetChannel} as the channel it follows: ${r.channelNotRecorded}`);
   const head = formatUpgradeHead(r);
   const all = head === null ? lines : [head, ...lines];
   return all.length > 0 ? all.join("\n") : null;
@@ -331,7 +325,7 @@ function formatUpgradeHead(r: Record<string, unknown>): string | null {
   // akm's own word on why it stays where it is; a check and a run say it the same way.
   if (r.message) return String(r.message);
   if (r.updateAvailable === true) {
-    return `akm v${r.currentVersion} → v${r.latestVersion} available (run 'akm upgrade${r.targetChannel ? ` --channel ${r.targetChannel}` : r.channel === "next" && r.currentChannel !== "next" ? " --channel next" : ""}' to install)`;
+    return `akm v${r.currentVersion} → v${r.latestVersion} available (run 'akm upgrade${r.targetChannel ? ` --channel ${r.targetChannel}` : ""}' to install)`;
   }
   if (r.updateAvailable === false && r.latestVersion) {
     return `akm v${r.currentVersion} is already the latest version`;

@@ -3,9 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { randomUUID } from "node:crypto";
-import { plugins } from "akm-cli/workspace";
 import { HostTools } from "./host-tools.js";
-import { readPreferences, savedPluginChannel, savePreferences, type UpdateChannel } from "./preferences.js";
+import { readPreferences, type UpdateChannel } from "./preferences.js";
 
 export const hostTools = new HostTools();
 interface Waiting {
@@ -103,17 +102,4 @@ export async function followUpdateChannel(channel: UpdateChannel | undefined): P
 // The saved choice reaches the updater before its first check; the main process is listening before it forks this one.
 void readPreferences()
   .then((preferences) => followUpdateChannel(preferences.updateChannel))
-  .catch(() => undefined);
-// TODO(0.11:reader-conversions): an older AKM Desktop kept the channel of akm and its plugins in its own preferences.
-// akm records it now, so it is carried over once: recorded in akm, then left out of the file the save rewrites. It
-// leaves the preferences also when akm's config could not take it, so that it is never recorded over a later choice.
-void savedPluginChannel()
-  .then(async (channel) => {
-    if (!channel) return;
-    try {
-      plugins.followChannel(channel);
-    } finally {
-      await savePreferences({});
-    }
-  })
   .catch(() => undefined);

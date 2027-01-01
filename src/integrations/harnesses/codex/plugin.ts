@@ -10,15 +10,15 @@ import path from "node:path";
 import { toErrorMessage, tryParseJson } from "../../../core/common";
 import type { UpgradeChannel } from "../../../sources/types";
 import {
+  channelRef,
+  exec,
   type HarnessPlugin,
+  type InstalledPlugin,
   MARKETPLACE,
   MARKETPLACE_REPO,
   marketplaceInstallPlan,
-  NOT_FROM_GIT,
-  notOnPath,
   PLUGIN_ID,
   type PluginHostAccess,
-  type PluginRead,
   type PluginState,
   READ_TIMEOUT_MS,
   REFRESH_TIMEOUT_MS,
@@ -37,9 +37,13 @@ async function registered(): Promise<Record<string, unknown> | undefined> {
   if (!fs.existsSync(file)) return undefined;
   // Loaded here: every akm command loads this file, and only a read of Codex's config needs the parser.
   const { parse } = await import("smol-toml");
-  // asset-io: install harness plugin settings
-  const marketplaces = parse(fs.readFileSync(file, "utf8")).marketplaces;
-  return (marketplaces as Record<string, Record<string, unknown>> | undefined)?.[MARKETPLACE];
+  try {
+    // asset-io: install harness plugin settings
+    const marketplaces = parse(fs.readFileSync(file, "utf8")).marketplaces;
+    return (marketplaces as Record<string, Record<string, unknown>> | undefined)?.[MARKETPLACE];
+  } catch (error) {
+    throw new Error(`could not read ${file}: ${toErrorMessage(error)}`);
+  }
 }
 
 const UNREADABLE = "Codex printed a plugin list akm cannot read";
@@ -51,51 +55,53 @@ function parseCodexPluginList(stdout: string): Array<{ pluginId?: string; versio
   return Array.isArray(parsed?.installed) ? parsed.installed : undefined;
 }
 
-async function read(): Promise<PluginRead> {
-  let marketplace: Awaited<ReturnType<typeof registered>>;
-  try {
-    marketplace = await registered();
-  } catch (error) {
-    return { error: `could not read ${codexConfigFile()}: ${toErrorMessage(error)}` };
-  }
+async function read(): Promise<InstalledPlugin | undefined> {
   // Without the marketplace there is no akm plugin to ask Codex about.
+  const marketplace = await registered();
   if (!marketplace) return undefined;
   const listed = runCommand("codex", CODEX_PLUGIN_LIST, READ_TIMEOUT_MS);
-  if (!listed.ok) return listed.missing ? { skip: notOnPath("codex", "Codex") } : { error: listed.error };
+  if (!listed.ok) {
+    if (listed.missing) return undefined;
+    throw new Error(listed.error);
+  }
   const installed = parseCodexPluginList(listed.stdout);
-  if (!installed) return { error: UNREADABLE };
+  if (!installed) throw new Error(UNREADABLE);
   const plugin = installed.find((item) => item?.pluginId === PLUGIN_ID);
   if (!plugin) return undefined;
-  const ref = typeof marketplace?.ref === "string" ? marketplace.ref : undefined;
   const source = marketplace.source_type === "git" ? marketplace.source : undefined;
+  // Only a Git marketplace has a branch for each channel; one added from a folder holds whatever the folder holds.
+  const channel =
+    typeof source === "string"
+      ? refChannel(typeof marketplace.ref === "string" ? marketplace.ref : undefined)
+      : "pinned";
   return {
     version: typeof plugin.version === "string" ? plugin.version : undefined,
-    // What another kind of marketplace holds is not on a channel: only Codex's own updater says what is newer there.
-    channel: typeof source === "string" ? refChannel(ref) : undefined,
-    follow: async (channel) => (typeof source === "string" ? follow(source, ref, channel) : NOT_FROM_GIT),
-    // Also refreshes the installed plugin's cache.
-    update: () => failure(["plugin", "marketplace", "upgrade", MARKETPLACE]),
+    channel,
+    update: async (to) => {
+      if (to !== channel) move(source as string, channelRef(to));
+      // Also refreshes the installed plugin's cache.
+      codex(["upgrade", MARKETPLACE]);
+      return undefined;
+    },
   };
 }
 
-function failure(args: string[]): string | undefined {
-  const ran = runCommand("codex", args, REFRESH_TIMEOUT_MS);
-  return ran.ok ? undefined : ran.error;
-}
+const codex = (args: string[]) => exec("codex", ["plugin", "marketplace", ...args], REFRESH_TIMEOUT_MS);
 
 /**
  * Codex refuses to add a marketplace it already has on another ref, so the marketplace is removed and added again on
- * the channel's branch; the installed plugin, its enabled state and its trusted hooks stay. A refused add puts the
- * marketplace back on the ref it had, and when Codex refuses that too the reason carries the command that adds it.
+ * the channel's branch; the installed plugin, its enabled state and its trusted hooks stay. When Codex refuses the
+ * add, the reason carries the command that adds it.
  */
-function follow(source: string, ref: string | undefined, channel: UpgradeChannel): string | undefined {
-  const add = (to: string | undefined) => ["plugin", "marketplace", "add", source, ...(to ? ["--ref", to] : [])];
+function move(source: string, ref: string | undefined): void {
   // A marketplace Codex would not remove is still there as it was.
-  const kept = failure(["plugin", "marketplace", "remove", MARKETPLACE]);
-  if (kept) return kept;
-  const refused = failure(add(channel === "next" ? "next" : undefined));
-  if (!refused || !failure(add(ref))) return refused;
-  return `${refused}. Codex no longer has the ${MARKETPLACE} marketplace; add it again with \`codex ${add(ref).join(" ")}\``;
+  codex(["remove", MARKETPLACE]);
+  const add = ["add", source, ...(ref ? ["--ref", ref] : [])];
+  const added = runCommand("codex", ["plugin", "marketplace", ...add], REFRESH_TIMEOUT_MS);
+  if (!added.ok)
+    throw new Error(
+      `${added.error}. Codex no longer has the ${MARKETPLACE} marketplace; add it with \`codex plugin marketplace ${add.join(" ")}\``,
+    );
 }
 
 /** Installed from the akm-plugins marketplace, or missing. */

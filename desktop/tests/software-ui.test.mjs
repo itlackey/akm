@@ -39,7 +39,9 @@ else if(name==='akm'){
   const slow=args[0]==='upgrade'&&fs.existsSync(slowOnce);
   if(slow)fs.rmSync(slowOnce);
   await new Promise((done)=>setTimeout(done,slow?3000:700));
-  const channel=args.includes('--channel')?args[args.indexOf('--channel')+1]:'latest';
+  // The channel saved in akm's config, as akm itself reads it.
+  let channel='latest';
+  try{channel=JSON.parse(fs.readFileSync(${JSON.stringify(path.join(fixture.root, "config", "config.json"))},'utf8')).upgrade.channel??'latest'}catch{}
   const check=args.includes('--check'),done=fs.existsSync(upgraded);
   // The channel akm and the plugin follow: stable until an update moves them to the one asked for.
   const follows=done?fs.readFileSync(upgraded,'utf8'):'latest';
@@ -108,7 +110,7 @@ else {process.exitCode=1}
       .map((line) => JSON.parse(line))
       .filter((item) => item.name === "akm")
       .map((item) => item.args.join(" "));
-  assert.ok((await ran()).includes("upgrade --check --channel next --format json"));
+  assert.ok((await ran()).includes("upgrade --check --format json"));
   await expect(pluginChannel).toBeFocused();
   // A choice made while the check of an earlier one runs is not taken: the select goes back to the channel akm follows.
   const recorded = async () =>
@@ -151,7 +153,7 @@ else {process.exitCode=1}
   await page.getByRole("button", { name: "Check for updates" }).click();
   await expect(page.locator('section[aria-labelledby="host-cli"]')).toHaveAttribute("aria-busy", "false");
   assert.ok((await ran()).length > checksBefore, "the check ran");
-  assert.equal((await ran()).at(-1), "upgrade --check --channel next --format json");
+  assert.equal((await ran()).at(-1), "upgrade --check --format json");
   await expect(page.locator('section[aria-labelledby="host-cli"]').getByRole("alert")).toHaveCount(0);
   await updates.selectOption("prerelease");
   await expect(unreadable).toHaveCount(0);
@@ -251,9 +253,7 @@ else {process.exitCode=1}
     .trim()
     .split("\n")
     .map((line) => JSON.parse(line));
-  assert.ok(
-    commands.some((item) => item.name === "akm" && item.args.join(" ") === "upgrade --channel next --format json"),
-  );
+  assert.ok(commands.some((item) => item.name === "akm" && item.args.join(" ") === "upgrade --format json"));
   assert.ok(commands.some((item) => item.name === "codex" && item.args.join(" ") === "plugin add akm@akm-plugins"));
   // Update runs akm's plan for the one chosen channel (prerelease here); no other flag depends on state.
   assert.ok(!commands.some((item) => item.name === "akm" && item.args.includes("--next")));

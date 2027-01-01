@@ -77,7 +77,6 @@ export function setUsageError(error: unknown, escaped?: "uncaught" | "unhandled"
 const PLUGIN_OUTCOMES = [
   "updated",
   "current",
-  "skipped",
   "deferred",
   "failed",
   "pending",
