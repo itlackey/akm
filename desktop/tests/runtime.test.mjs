@@ -326,6 +326,26 @@ test("the channel an older AKM Desktop saved for akm and its plugins is recorded
   assert.equal((await (await app.request("/desktop/software")).json()).data.channel, "next");
 });
 
+test("a channel akm has recorded already is kept, and the older AKM Desktop's one leaves the preferences", async (t) => {
+  let preferences;
+  let config;
+  const app = await launch(t, {
+    configure: async (fixture) => {
+      preferences = path.join(fixture.env.XDG_CONFIG_HOME, "akm-desktop/preferences.json");
+      await mkdir(path.dirname(preferences), { recursive: true });
+      await writeFile(preferences, '{"theme":"dark","pluginChannel":"next"}\n');
+      config = path.join(fixture.env.AKM_CONFIG_DIR, "config.json");
+      const saved = JSON.parse(await readFile(config, "utf8"));
+      await writeFile(config, `${JSON.stringify({ ...saved, upgrade: { channel: "latest" } })}\n`);
+    },
+  });
+  for (let tries = 0; tries < 100 && (await readFile(preferences, "utf8")).includes("pluginChannel"); tries++)
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(await readFile(preferences, "utf8"), '{"theme":"dark"}\n');
+  assert.equal(JSON.parse(await readFile(config, "utf8")).upgrade.channel, "latest");
+  assert.equal((await (await app.request("/desktop/software")).json()).data.channel, "latest");
+});
+
 async function launchWith(t, argsFor) {
   const secret = randomBytes(32).toString("hex");
   const fixture = await createFixture({ packageRoot: appRoot });

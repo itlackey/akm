@@ -148,8 +148,9 @@ the first step this computer needs, and a step that finishes opens the next. Not
    which akm keeps in its own config (`upgrade.channel`): the page shows it, choosing one records it there and checks
    again at once, and first-run setup installs from it. With none recorded it is the channel the installed akm's
    version came from, or with no akm installed the one Desktop's own akm came from. Desktop keeps no copy: a channel
-   an older Desktop saved in its preferences is recorded in akm the first time this one starts, and then removed
-   from the preferences. Installing a plugin leaves an existing marketplace's channel unchanged, and once
+   an older Desktop saved in its preferences is recorded in akm the first time this one starts, unless akm has one
+   recorded already, and then removed from the preferences. Installing a plugin leaves an existing marketplace's
+   channel unchanged, and once
    **Check for updates** has run each installed plugin's row says what Update does with it, and when akm
    leaves an up-to-date plugin on another channel it names that channel (stable releases, prereleases, or
    pinned to one version). Claude/Codex

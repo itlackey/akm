@@ -161,8 +161,9 @@ function openCode1Running(): boolean | undefined {
   // in some other command's arguments does not match.
   const pgrep = runCommand("pgrep", ["-f", "(^|/)opencode( |$)"], READ_TIMEOUT_MS);
   if (pgrep.ok) return pgrep.stdout.split(/\s+/).some((pid) => /^\d+$/.test(pid) && uses(pid));
-  if (!pgrep.missing) return false; // pgrep exits 1 when nothing matched
-  if (!linux) return undefined;
+  if (pgrep.status === 1) return false; // nothing matched
+  // A `pgrep` that failed did not say; with none, Linux has the process table itself.
+  if (!pgrep.missing || !linux) return undefined;
   try {
     // asset-io: host process table
     return fs.readdirSync("/proc").some((pid) => {
@@ -253,7 +254,7 @@ function update(flavor: OpenCodeFlavor, bin: string, spec: string, folder: strin
     try {
       moveToTrash(folder);
     } catch (error) {
-      return `could not move ${folder} to the trash: ${toErrorMessage(error)}`;
+      return `could not move ${folder} to the trash: ${toErrorMessage(error)}. Delete that folder; OpenCode fetches the newest build when it next starts`;
     }
   }
   // From a temp dir, so no project's opencode.json is read.

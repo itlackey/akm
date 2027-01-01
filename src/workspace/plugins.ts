@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { followedChannel as followed, recordChannel } from "../commands/sources/self-update";
+import { recordedChannel } from "../commands/sources/upgrade-channel";
 import { UsageError } from "../core/errors";
 import { getHarness, pluginLabel } from "../integrations/harnesses";
 import type { HarnessPlugin, PluginHostAccess, PluginInstallPlan, PluginState } from "../integrations/harnesses/plugin";
@@ -26,6 +27,11 @@ export async function state(input: PluginHostAccess): Promise<PluginState> {
 /** The release channel akm follows: the one `akm upgrade --channel` last recorded, else the one the akm at `version` came from. */
 export function followedChannel(version: string): UpgradeChannel {
   return followed(version);
+}
+
+/** The release channel `akm upgrade --channel` last recorded, when one was. */
+export function savedChannel(): UpgradeChannel | undefined {
+  return recordedChannel();
 }
 
 /** A plugin's harness as a person names it, from the id `akm upgrade` reports. */
