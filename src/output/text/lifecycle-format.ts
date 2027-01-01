@@ -300,7 +300,7 @@ function formatUpgradePluginLines(r: Record<string, unknown>): string[] {
     else if (p.outcome === "pending")
       lines.push(p.from === p.to ? `${name} would move to ${channel}` : `${name} ${move} available`);
     else if (p.outcome === "deferred")
-      lines.push(`${name} waits: ${p.message}. Quit the agent, then run this command again`);
+      lines.push(`${name} waits: ${p.message}. Quit the agent, then run \`akm upgrade\``);
     else if (p.outcome !== "current")
       lines.push(`${name} ${PLUGIN_OUTCOME_WORDS[String(p.outcome)] ?? p.outcome}${p.message ? `: ${p.message}` : ""}`);
     else if (p.targetChannel)

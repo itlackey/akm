@@ -767,7 +767,23 @@ posixOnly("OpenCode 1", () => {
     const run = await upgrade();
     expect(run.of("opencode")).toMatchObject({
       outcome: "failed",
+      from: OLD,
+      channel: "latest",
       message: expect.stringContaining("pgrep: cannot read the process table"),
+    });
+    expect(cacheVersion("akm-opencode@latest")).toBe(OLD);
+  });
+
+  test("an opencode whose --version fails is a failed read, not a missing plugin", async () => {
+    world.opencode("1.18.25");
+    world.set((s) => {
+      s.fail = ["opencode --version"];
+    });
+    writeOpenCodeConfig('{ "plugin": ["akm-opencode"] }');
+    world.cached("akm-opencode@latest", OLD);
+    expect((await upgrade()).of("opencode")).toMatchObject({
+      outcome: "failed",
+      message: "`opencode --version` did not print an OpenCode version",
     });
     expect(cacheVersion("akm-opencode@latest")).toBe(OLD);
   });
@@ -968,7 +984,7 @@ posixOnly("OpenCode 1", () => {
       to: STABLE,
       channel: "latest",
       outcome: "failed",
-      message: `the update ran, and the plugin is ${STABLE}, not 0.10.999`,
+      message: `the update ran, but the plugin is still ${STABLE}`,
     });
     expect(run.asked.releases).toEqual(["akm-opencode@latest"]);
     expect(run.failed).toBe(true);
@@ -987,6 +1003,23 @@ posixOnly("OpenCode 1", () => {
       expect(world.log()).not.toContain("opencode debug config");
     } finally {
       fs.chmodSync(path.dirname(folder), 0o755);
+    }
+  });
+
+  notRoot("a move whose old cache cannot go to the trash leaves the config on the channel it had", async () => {
+    world.opencode("1.18.25");
+    writeOpenCodeConfig('{ "plugin": ["akm-opencode"] }');
+    world.cached("akm-opencode@latest", STABLE);
+    const stale = world.cached("akm-opencode@next", OLD);
+    fs.chmodSync(path.dirname(stale), 0o555);
+    try {
+      const run = await upgrade({ channel: "next" });
+      expect(run.of("opencode")).toMatchObject({ outcome: "failed", from: STABLE, to: STABLE, channel: "latest" });
+      expect(fs.readFileSync(path.join(world.opencodeConfigDir, "opencode.json"), "utf8")).toBe(
+        '{ "plugin": ["akm-opencode"] }',
+      );
+    } finally {
+      fs.chmodSync(path.dirname(stale), 0o755);
     }
   });
 
@@ -1480,9 +1513,7 @@ describe("what the terminal prints for plugins", () => {
     ]);
     expect(printed).toContain(`Claude Code plugin updated v${OLD} → v${STABLE} (latest)`);
     expect(printed).toContain("Codex plugin failed: codex could not do that");
-    expect(printed).toContain(
-      "OpenCode plugin waits: OpenCode is running. Quit the agent, then run this command again",
-    );
+    expect(printed).toContain("OpenCode plugin waits: OpenCode is running. Quit the agent, then run `akm upgrade`");
     expect(printed).toContain(
       `OpenCode 2 plugin stays on next at v${STABLE} until latest has a newer build. Add --allow-downgrade to move it back now`,
     );

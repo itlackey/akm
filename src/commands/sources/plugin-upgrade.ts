@@ -70,8 +70,9 @@ async function upgradePlugin(plugin: HarnessPlugin, run: PluginRun): Promise<Plu
   // A channel whose newest build is older keeps the plugin where it is until the channel has a newer one: every
   // later run looks again. The same build is nothing to do, unless the channel changes.
   if ((order < 0 && !run.allowDowngrade) || (order === 0 && !moving)) return { ...entry, outcome: "current", to: from };
-  const waits = found.waits?.(channel);
-  if (waits !== undefined) return { ...entry, outcome: "deferred", to: newest, message: waits };
+  const waits = await settled((async () => found.waits?.(channel))());
+  if (waits.error !== undefined) return { ...entry, outcome: "failed", message: waits.error };
+  if (waits.value !== undefined) return { ...entry, outcome: "deferred", to: newest, message: waits.value };
   // `pending` is a run that would change something: the build, or only the channel the plugin follows.
   if (run.dryRun) return { ...entry, outcome: "pending", to: newest };
   const update = await settled(found.update(channel));
@@ -85,8 +86,8 @@ async function upgradePlugin(plugin: HarnessPlugin, run: PluginRun): Promise<Plu
   if (now.channel !== channel)
     return { ...result, outcome: "failed", message: `the plugin still follows ${now.channel}` };
   // npm named another build for a plugin that comes from npm, and the harness did not fetch it.
-  if (plugin.npm && now.version !== newest)
-    return { ...result, outcome: "failed", message: `the update ran, and the plugin is ${now.version}, not ${newest}` };
+  if (plugin.npm && now.version === from && newest !== from)
+    return { ...result, outcome: "failed", message: `the update ran, but the plugin is still ${from}` };
   // The harness's updater found nothing newer; a move changed the channel even when the build is the same.
   return { ...result, outcome: now.version === from && !moving ? "current" : "updated" };
 }

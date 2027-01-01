@@ -12,7 +12,7 @@
  * deprecated; the run notice is `warnOpencode1Use` (`cli/deprecations.ts`), which the builder calls.
  */
 
-import { defaultWhich, probeVersion } from "../../agent/detect";
+import { defaultWhich, probeVersion, type VersionProbeResult } from "../../agent/detect";
 
 /**
  * The OpenCode CLI binary: the opencode harness runs it and asks it for its major,
@@ -32,12 +32,12 @@ interface OpencodeVersionInfo {
   readonly version: string;
   /** Whether `<bin> --version` ran and exited 0. */
   readonly runnable: boolean;
+  /** Why `<bin> --version` could not be run to its end, when it could not. */
+  readonly error?: string;
 }
 
 /** Runs `<bin> --version`; the trimmed stdout, or undefined when the binary could not be run. */
 type OpencodeVersionProbe = (bin: string) => string | undefined;
-
-const defaultProbe: OpencodeVersionProbe = (bin) => probeVersion(bin, VERSION_TIMEOUT_MS).version;
 
 let probeOverride: OpencodeVersionProbe | undefined;
 const detected = new Map<string, OpencodeVersionInfo>();
@@ -85,13 +85,17 @@ export function detectOpencodeMajor(bin: string): OpencodeVersionInfo {
   const path = lookup(bin) ?? bin;
   const cached = detected.get(path);
   if (cached) return cached;
-  const raw = (probeOverride ?? defaultProbe)(path);
+  const probe: VersionProbeResult = probeOverride
+    ? { version: probeOverride(path) }
+    : probeVersion(path, VERSION_TIMEOUT_MS);
+  const raw = probe.version;
   const version = raw ?? "";
   const reportedMajor = raw === undefined ? undefined : parseOpencodeMajor(raw);
   const info: OpencodeVersionInfo = {
     ...(reportedMajor !== undefined ? { reportedMajor } : {}),
     version,
     runnable: raw !== undefined,
+    ...(probe.error ? { error: probe.error } : {}),
   };
   detected.set(path, info);
   return info;

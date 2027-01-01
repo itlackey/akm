@@ -201,8 +201,9 @@ function read(flavor: OpenCodeFlavor): InstalledPlugin | undefined {
   // OpenCode 2 may sit beside an OpenCode 1 `opencode` as `opencode2`; OpenCode 1 is only ever `opencode`.
   const bin = flavor.major === 2 ? resolveOpencodeBin() : OPENCODE_BIN;
   if (!opencodeOnPath(bin)) return undefined;
-  const { reportedMajor } = detectOpencodeMajor(bin);
-  if (reportedMajor === undefined) throw new Error(`\`${bin} --version\` did not print an OpenCode version`);
+  const { reportedMajor, error: unrun } = detectOpencodeMajor(bin);
+  if (reportedMajor === undefined)
+    throw new Error(`\`${bin} --version\` ${unrun ? `failed: ${unrun}` : "did not print an OpenCode version"}`);
   // Only the OpenCode of this major fetches this plugin.
   if (reportedMajor !== flavor.major) return undefined;
   if (!found) throw new Error(error);
@@ -227,9 +228,10 @@ function read(flavor: OpenCodeFlavor): InstalledPlugin | undefined {
     update: async (to) => {
       const target = targetOf(to);
       const replaced = replaces(target);
+      // Before the config names the spec: a cache that stays would be the build OpenCode 1 loads for it.
+      if (replaced) moveToTrash(cacheOf(flavor, target));
       // The one spec string in OpenCode's config; its comments, options and every other setting stay.
       if (target !== spec) await writeJsonKey(found.file, found.jsonPath, target);
-      if (replaced) moveToTrash(cacheOf(flavor, target));
       refetch(flavor, bin, target, replaced ? " (the old cache is in the trash)" : "");
     },
   };
