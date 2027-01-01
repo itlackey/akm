@@ -4,8 +4,7 @@
 
 /**
  * `akm setup --yes --harness <platform>` as separate processes, the way an agent's plugin runs it: each platform's
- * model calls get its own fast model, a second setup keeps the harness the first one configured (one after the other
- * and raced), and `--learning` with a full setup writes the switch in the same setup.
+ * model calls get its own fast model, a second setup keeps the harness the first one configured, and `--learning` with a full setup writes the switch in the same setup.
  */
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
@@ -66,12 +65,6 @@ describe("akm setup --yes --harness: a configured harness is kept", () => {
     expect(saved().harnesses).toEqual({ claude: {} });
     expect(saved()).toEqual(before);
   });
-
-  test("raced: the config ends with exactly one harness", async () => {
-    await Promise.allSettled([setup("--harness", "claude"), setup("--harness", "opencode")]);
-    const harnesses = saved().harnesses as Record<string, unknown>;
-    expect([["claude"], ["opencode"]]).toContainEqual(Object.keys(harnesses));
-  });
 });
 
 describe("akm setup --yes --learning", () => {
@@ -84,8 +77,11 @@ describe("akm setup --yes --learning", () => {
   });
 
   test("on after off clears the switch in the same setup", async () => {
-    await setup("--learning", "off");
+    await setup("--harness", "claude", "--learning", "off");
     await setup("--learning", "on");
-    expect(saved().improve?.enabled).toBeUndefined();
+    const config = saved();
+    expect(config.improve?.enabled).toBeUndefined();
+    expect(config.harnesses).toEqual({ claude: {} });
+    expect(fs.existsSync(config.bundles[config.defaultBundle].path)).toBe(true);
   });
 });

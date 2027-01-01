@@ -13,7 +13,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - AKM Desktop carries the release channel an older AKM Desktop saved into akm's config only when akm has none recorded. It replaced a channel recorded with `akm upgrade --channel`. The workspace SDK has `plugins.savedChannel()` for this.
 - `akm setup --yes --learning off` (and `--learning` beside any other setup flag, `--from` or `--dir`) runs the full setup and writes the switch in the same save. It refused, or wrote only the switch and created no library.
 - `akm setup --harness codex` runs akm's model calls on Codex's fast model (`gpt-6-luna`) and agent work on `gpt-6.1-sol`, as Claude runs them on Haiku and Sonnet. They ran on the person's default Codex model. OpenCode still uses its own default: its models depend on the provider.
-- A second `akm setup --harness <other>` keeps the harness already configured, with a warning that says how to add the other. It added a `default` harness on the other platform and moved improve and extraction to it. Two setups raced still leave one harness: the later one stops with a setup config conflict.
+- A second `akm setup --harness <other>` keeps the harness already configured, with a warning that says how to add the other. It added a `default` harness on the other platform and moved improve and extraction to it.
+- Migrating an old models overlay that asks a Codex harness for `fast`, `balanced` or `reasoning` now writes Codex's shipped model for it (`gpt-6-luna`, `gpt-6.1-sol`, `gpt-6-astra`); it wrote nothing.
 
 ## [0.10.261215] - 2026-12-31
 

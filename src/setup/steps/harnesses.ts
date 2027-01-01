@@ -68,7 +68,7 @@ export async function stepHarnesses(input: HarnessStepInput): Promise<HarnessSte
   let answer: HarnessAnswer | undefined;
   // A harness already configured stays: `--harness` adds to it or moves the default only when it names it too.
   const keep = configured.length > 0 && flags.harness?.every((platform) => !configured.includes(platform));
-  if (keep && flags.harness) {
+  if (keep && flags.harness && !input.interactive) {
     warn(
       `[akm setup] ${configured.join(", ")} is already set up, so --harness ${flags.harness.join(",")} changes nothing. To add it, name both: --harness ${[...configured, ...flags.harness].join(",")}.`,
     );
