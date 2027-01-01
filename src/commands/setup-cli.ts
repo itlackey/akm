@@ -100,7 +100,7 @@ export const setupCommand = defineCommand({
     learning: {
       type: "string",
       description:
-        "on|off: turn background learning on or off on this host, for all bundles. Writes improve.enabled and nothing else; alone it needs no --yes",
+        "on|off: turn background learning on or off on this host, for all bundles. Alone it writes only improve.enabled and needs no --yes; with a setup it is written in the same save",
     },
     // Declared as the POSITIVE name with `default: true` so citty's native
     // `--no-<name>` negation (it strips a leading `--no-` from ANY token and
@@ -138,15 +138,17 @@ export const setupCommand = defineCommand({
       });
       if (args.learning !== undefined && args.learning !== "on" && args.learning !== "off")
         throw new UsageError("--learning takes `on` or `off`.", "INVALID_FLAG_VALUE");
-      const learning = args.learning === undefined ? undefined : args.learning === "on";
+      // Whether a flag answers a setup question; `--learning` is not one.
+      const answered = hasSetupFlags(flags);
+      if (args.learning !== undefined) flags.learning = args.learning === "on";
       // Alone it is one step: it writes the one switch and nothing else. Beside a setup, that setup writes it.
-      if (learning !== undefined && !args.yes && !args.from && !args.dir && !hasSetupFlags(flags)) {
+      if (flags.learning !== undefined && !args.yes && !args.from && !args.dir && !answered) {
         const { setLearning } = await import("../setup/learning");
-        output("setup", { learning: setLearning(learning) });
+        output("setup", { learning: setLearning(flags.learning) });
         return;
       }
       if (args.from) {
-        if (hasSetupFlags(flags) && !args.yes) {
+        if (answered && !args.yes) {
           throw new UsageError(
             "--from takes --endpoint, --harness and the other answer flags only with --yes.",
             "INVALID_FLAG_VALUE",
@@ -165,7 +167,7 @@ export const setupCommand = defineCommand({
           dir: args.dir,
           noInit,
           noProbe,
-          flags: { ...flags, learning },
+          flags,
           applyDefaults: args.yes,
         });
         output("setup", result);
@@ -173,7 +175,7 @@ export const setupCommand = defineCommand({
       } else if (args.yes) {
         // Defaults mode — no prompts
         const { runSetupWithDefaults } = await import("../setup/setup");
-        const result = await runSetupWithDefaults({ dir: args.dir, noInit, noProbe, flags: { ...flags, learning } });
+        const result = await runSetupWithDefaults({ dir: args.dir, noInit, noProbe, flags });
         output("setup", result);
         printSetupTtyHint(result);
       } else {
@@ -188,7 +190,7 @@ export const setupCommand = defineCommand({
           );
         }
         const { runSetupWizard } = await import("../setup/setup");
-        await runSetupWizard({ dir: args.dir, noInit, noProbe, flags: { ...flags, learning } });
+        await runSetupWizard({ dir: args.dir, noInit, noProbe, flags });
       }
     });
   },

@@ -39,7 +39,7 @@ export interface SetupFlags {
   /** Another endpoint serving the embedding model, as its base URL. */
   embeddingEndpoint?: string;
   embeddingApiKeyEnv?: string;
-  /** `--learning`: on or off, written in the same save. Set by the command, not by `parseSetupFlags`. */
+  /** `--learning`: on or off, written in the same save. `akm setup` sets it after counting the answer flags; `parseSetupFlags` never does. */
   learning?: boolean;
 }
 
