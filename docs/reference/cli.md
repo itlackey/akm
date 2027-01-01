@@ -321,13 +321,13 @@ unless `--yes` or `--from` is given.
 | `--endpoint <url>` | The connection to add or update (the first is named `default`) |
 | `--api-key-env <NAME>` | The environment variable holding its key (`apiKey: "$NAME"`) |
 | `--name <name>` | A further connection, with `--endpoint` |
-| `--harness <a,b>` | Agent programs to enable; the first is the default |
+| `--harness <a,b>` | Agent programs to enable; the first is the default. When one is already configured, the flag changes it only if it names a configured one too (`--harness claude,opencode` adds opencode to claude); otherwise setup warns and keeps it |
 | `--embedding <model\|local\|off>` | Embeddings |
 | `--embedding-endpoint <url>`, `--embedding-api-key-env <NAME>` | Another endpoint serving the embedding model |
 | `--from <file>` | A config file (JSON or YAML) to merge |
 | `--dir <path>`, `--no-init` | The bundle directory; skip scaffolding it |
-| `--learning <on\|off>` | Background learning, on its own: see [setup --learning](#setup---learning) |
-| `--no-probe` | Offline: nothing is contacted or downloaded. The endpoint's models are not listed, so a connection added this way has no model until `akm models set` names one, and the built-in embedder's runtime and model are downloaded by the first `akm index` |
+| `--learning <on\|off>` | Background learning: see [setup --learning](#setup---learning) |
+| `--no-probe` | Offline: no network probe is made and nothing is downloaded. The chosen agent programs' own CLIs still run locally (`--version`, and `opencode debug config` to read OpenCode's models for the summary). The endpoint's models are not listed, so a connection added this way has no model until `akm models set` names one, and the built-in embedder's runtime and model are downloaded by the first `akm index` |
 
 `akm setup --dir <path>` makes `<path>` the default bundle and drops the previous
 default bundle's entry from the config (its files stay on disk). The result's
@@ -343,8 +343,9 @@ akm setup --learning on
 ```
 
 `--learning off` writes `improve.enabled: false` and nothing else; `--learning on` removes that key and nothing else
-(no task, schedule, connection or harness is written). It is one step: no `--yes`, no bundle, no agent program.
-`--yes`, `--no-probe` and `--no-init` are ignored with a warning; any other setup flag is a usage error. The switch is
+(no task, schedule, connection or harness is written). Alone it is one step: no bundle, no agent program. With
+`--yes`, `--from`, `--dir` or another setup flag it is part of that setup and is written in the same save, so
+`akm setup --yes --harness claude --learning off` sets up the library with learning off. The switch is
 per host and covers all bundles. While it is off, every `akm improve` run (scheduled or by hand, `--dry-run` too) and
 `akm proposal extract` do nothing: improve prints one line to stderr and returns `skipped: { reason: "learning-off" }`
 at exit 0. The `improve` task stays scheduled (`akm task enable improve` and `disable` change that). A plugin can hold
@@ -360,7 +361,10 @@ The detected defaults are: when no agent program is configured yet, every one
 found on `PATH` is enabled and the first found is the default. If no connection
 exists, model calls go to that program when akm can limit it to reading and searching; otherwise a
 local OpenAI-compatible server (Ollama on 11434, LM Studio on 1234, or a server
-on 8080), when one answers, becomes the connection `default`. Each alias takes
+on 8080), when one answers, becomes the connection `default`. On a program, model calls take its fast model:
+Claude's Haiku, Codex's `gpt-6-luna`, and for OpenCode the models it reports in
+`opencode debug config`, read when akm first needs them in a command: `small_model` as `fast`, `model` as
+`balanced` and `reasoning` (OpenCode's default for any it reports none for, with one line naming the key to set). Each alias takes
 the connection's current pick, else the first model the endpoint lists that is
 not an embedding model. Embeddings turn on only for a new default connection
 whose endpoint lists an embedding model.
@@ -2118,7 +2122,7 @@ the `claude plugin` commands that do it.
 | `pending` | `--check` only: an update would change the build, or `--channel` would change the channel. |
 | `deferred` | An OpenCode 1 is running, so its cache was left. Quit OpenCode and run the same command again. On Linux a running OpenCode 2 (akm's own runtime included) or an OpenCode in a container does not count; on macOS and Windows any running OpenCode does. |
 | `skipped` | akm leaves it alone, and `message` says what to do: the agent's program (`claude`, `codex`, `opencode`) is not on `PATH`, an OpenCode 2 plugin is under the old `"plugin"` key (move it to `"plugins"`), or, under `--check` or `--channel`, a Claude Code or Codex `akm-plugins` marketplace does not come from Git. Such a marketplace has no release channels and npm does not say what it holds, so only `akm upgrade` with neither flag updates its plugin, by running the agent's updater. |
-| `failed` | The agent could not be read, one of its commands failed, a release akm needed from npm could not be read, akm could not tell whether OpenCode 1 is running, the agent still follows the old channel after a switch, the plugin is no longer installed, or OpenCode still reports the same build after an update. An OpenCode plugin that OpenCode did not fetch is `failed` once: OpenCode fetches it the next time it starts, so the next run has no entry for it until then. |
+| `failed` | The agent could not be read, one of its commands failed, a release akm needed from npm could not be read, akm could not tell whether OpenCode 1 is running (also when `pgrep` fails), the agent still follows the old channel after a switch, the plugin is no longer installed, or OpenCode still reports the same build after an update. An OpenCode plugin that OpenCode did not fetch is `failed` once: OpenCode fetches it the next time it starts, so the next run has no entry for it until then. |
 | `unknown` | `--check` only: the newest release could not be read. |
 
 `message` is set on `deferred`, `skipped`, `failed` and `unknown`, and says why.
@@ -2854,7 +2858,7 @@ akm log --run <run-id>                       # Only events for one workflow run
 
 | Flag | Description |
 | --- | --- |
-| `--since` | Lower bound. Accepts ISO 8601, epoch ms, or `@offset:<id>` for a durable row-id cursor that survives across processes. |
+| `--since` | Lower bound. Accepts ISO 8601, epoch ms, shorthand like `24h` / `7d`, or `@offset:<id>` for a durable row-id cursor that survives across processes. |
 | `--type` | Filter by event type. Common values include `add`, `remove`, `update`, `remember`, `import`, `sync`, `feedback`, `promoted`, `rejected`, `propose_invoked`, `reflect_invoked`, `distill_invoked`, `select`, and `improve_skipped`. |
 | `--ref` | Filter by asset ref (`[bundle//]conceptId`). |
 | `--run` | Filter to one workflow run's events (`metadata.runId`) — the replacement for the dropped `akm workflow watch <run-id>`. Poll with `--since '@offset:<id>'` for a live tail; there is no daemon. |
@@ -4943,7 +4947,7 @@ hand with `akm run <ref>`.
 scheduler runs every minute on a host in dispatch mode (`akm doctor scheduler
 sync --dispatch`). It reads `scheduler.enabled` and those task files, starts
 each schedule entry due since the last dispatch with the `run … --scheduled`
-invocation and the log file (`<cache>/tasks/logs/<id>.log`) the entry's own row
+invocation and the log file (`<cache>/tasks/logs/<scheduler id>.log`) the entry's own row
 would have had, and exits. It does not wait for the runs. A task's own run lock
 applies as it does to a row's run: an earlier run still going keeps a v4 run
 from starting and skips a v5 one. The last dispatched minute is kept in
@@ -5036,7 +5040,8 @@ A non-default bundle is recorded in the installed scheduler entry as a
 `--bundle <bundle>` token, so the scheduled `akm task run` resolves the task
 (and its relative asset refs) from that bundle. `sync --bundle` limits a run to
 one bundle; unscoped `sync` reconciles every configured bundle as one
-transaction. Scheduler ids are the bare task id and
+transaction. Scheduler ids are the bare task id (for a task in a subfolder of
+`tasks/`, `task-` and a digest of its id) and
 are never namespaced: registering a task whose id is already scheduled from a
 different bundle is a hard error.
 

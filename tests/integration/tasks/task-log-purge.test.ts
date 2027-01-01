@@ -86,6 +86,18 @@ describe("purgeOldTaskLogFiles", () => {
     expect(fs.existsSync(outsideFile)).toBe(true);
   });
 
+  test("the logs of a task in a subfolder are purged too, and a file beside the task folders is left", () => {
+    const logDir = makeLogDir();
+    const oldNested = writeLogFile(logDir, "coding/nightly", "old.log", 200 * ONE_DAY_MS);
+    const newNested = writeLogFile(logDir, "coding/nightly", "new.log", 1 * ONE_DAY_MS);
+    const beside = writeLogFile(logDir, ".", "scheduler.log", 200 * ONE_DAY_MS);
+
+    expect(purgeOldTaskLogFiles(logDir, 90)).toBe(1);
+    expect(fs.existsSync(oldNested)).toBe(false);
+    expect(fs.existsSync(newNested)).toBe(true);
+    expect(fs.existsSync(beside)).toBe(true);
+  });
+
   test("a missing log directory is a no-op, not a thrown error", () => {
     const missingDir = path.join(os.tmpdir(), `akm-task-log-purge-missing-${Date.now()}`);
     expect(() => purgeOldTaskLogFiles(missingDir, 90)).not.toThrow();

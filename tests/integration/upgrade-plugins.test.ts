@@ -824,6 +824,23 @@ posixOnly("OpenCode 1", () => {
     }
   });
 
+  test("a pgrep that fails does not say OpenCode is not running: the update is failed and the cache stays", async () => {
+    world.opencode("1.18.25");
+    world.set((s) => {
+      if (s.opencode) s.opencode.running = "unreadable";
+    });
+    writeOpenCodeConfig('{ "plugin": ["akm-opencode"] }');
+    const folder = world.cached("akm-opencode@latest", OLD);
+    expect((await upgrade()).of("opencode")).toEqual({
+      harness: "opencode",
+      from: OLD,
+      channel: "latest",
+      outcome: "failed",
+      message: "akm could not tell whether OpenCode is running, so it left the plugin's cache as it is",
+    });
+    expect(fs.existsSync(folder)).toBe(true);
+  });
+
   const linuxOnly = process.platform === "linux" ? test : test.skip;
   // A real process whose program is named `opencode` and answers `--version` as that OpenCode does.
   const running = (version: string) => {
@@ -1031,6 +1048,9 @@ posixOnly("OpenCode 1", () => {
       const run = await upgrade();
       expect(run.of("opencode")).toMatchObject({ outcome: "failed", from: OLD, to: OLD });
       expect(run.of("opencode")?.message).toContain(`could not move ${folder} to the trash`);
+      expect(run.of("opencode")?.message).toEndWith(
+        ". Delete that folder; OpenCode fetches the newest build when it next starts",
+      );
       expect(world.log()).not.toContain("opencode debug config");
     } finally {
       fs.chmodSync(path.dirname(folder), 0o755);

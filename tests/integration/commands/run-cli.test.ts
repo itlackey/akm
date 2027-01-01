@@ -189,6 +189,105 @@ describe("additive akm run", () => {
     expect(invalid.stderr).toContain("missing");
   });
 
+  test("a task in a subfolder of tasks/ runs, is explained and shows its runs by the ref search gives it", async () => {
+    write("tasks/coding/check.yml", "version: 4\nrun: printf nested-task\nshell: sh\n");
+    for (const ref of ["tasks/coding/check", "fixture//tasks/coding/check"]) {
+      const run = await runCliCapture(["run", ref]);
+      expect(run.code, run.stderr).toBe(0);
+      const ran = JSON.parse(run.stdout);
+      expect(ran).toMatchObject({ shape: "task-run", result: { status: "completed" } });
+      expect(fs.readFileSync(ran.result.log, "utf8")).toContain("nested-task");
+      const history = await runCliCapture(["doctor", "log", "--task", ref]);
+      expect(history.code, history.stderr).toBe(0);
+      expect(JSON.parse(history.stdout).rows[0]).toMatchObject({ id: "coding/check", status: "completed" });
+      const explained = await runCliCapture(["doctor", "explain", ref]);
+      expect(explained.code, explained.stderr).toBe(0);
+      expect(JSON.parse(explained.stdout)).toMatchObject({ taskId: "coding/check", target: { kind: "shell" } });
+    }
+    // The id alone names it too, as it does a task directly under tasks/.
+    expect(JSON.parse((await runCliCapture(["doctor", "log", "--task", "coding/check"])).stdout).rows).toHaveLength(2);
+  });
+
+  test("a version 5 task in a subfolder runs, and a task step names a task in a subfolder", async () => {
+    write("tasks/coding/five.yml", "version: 5-beta.1\nexec: printf nested-five\n");
+    write("tasks/coding/check.yml", "version: 4\nrun: printf nested-task\nshell: sh\n");
+    write("tasks/calls.yml", "version: 4\nsteps:\n  - { name: a, task: tasks/coding/check }\n");
+    const five = await runCliCapture(["run", "tasks/coding/five"]);
+    expect(five.code, five.stderr).toBe(0);
+    expect(JSON.parse(five.stdout).result).toMatchObject({ id: "coding/five", result: "nested-five" });
+    const calls = await runCliCapture(["run", "tasks/calls"]);
+    expect(calls.code, calls.stderr).toBe(0);
+    const rows = JSON.parse((await runCliCapture(["doctor", "log", "--task", "coding/check"])).stdout).rows;
+    expect(rows.map((row: { id: string; status: string }) => [row.id, row.status])).toEqual([
+      ["coding/check", "completed"],
+    ]);
+  });
+
+  test("a ref names the task at that path, also when a folder inside tasks/ is itself named tasks", async () => {
+    write("tasks/check.yml", "version: 4\nrun: printf flat-task\nshell: sh\n");
+    write("tasks/tasks/check.yml", "version: 4\nrun: printf inner-task\nshell: sh\n");
+    for (const [ref, id, output] of [
+      ["tasks/tasks/check", "tasks/check", "inner-task"],
+      ["tasks/check", "check", "flat-task"],
+    ] as const) {
+      const run = await runCliCapture(["run", ref]);
+      expect(run.code, run.stderr).toBe(0);
+      const ran = JSON.parse(run.stdout);
+      expect(ran.result.id).toBe(id);
+      expect(fs.readFileSync(ran.result.log, "utf8")).toContain(output);
+      const history = await runCliCapture(["doctor", "log", "--task", ref]);
+      expect(JSON.parse(history.stdout).rows.map((row: { id: string }) => row.id)).toEqual([id]);
+    }
+  });
+
+  test("only the bundle's top-level tasks/ folder holds tasks; a .yml in a tasks folder elsewhere is not one", async () => {
+    write("tasks/coding/tasks/deep.yml", "version: 4\nrun: printf deep-task\nshell: sh\n");
+    write("knowledge/tasks/outside.yml", "version: 4\nrun: printf outside-file\nshell: sh\n");
+    // Under `workflows/` the folder above decides: a workflow source, which must be `.md`, so it is no asset either.
+    write("workflows/tasks/flow.yml", "version: 4\nrun: printf flow-file\nshell: sh\n");
+    // The task whose name is `knowledge/tasks/outside`: the ref of the file above must not reach it.
+    write("tasks/knowledge/tasks/outside.yml", "version: 4\nrun: printf named-task\nshell: sh\n");
+    expect((await runCliCapture(["index"])).code).toBe(0);
+    const listed = await runCliCapture(["search", "", "--type", "task", "--limit", "50"]);
+    expect(listed.code, listed.stderr).toBe(0);
+    expect(
+      JSON.parse(listed.stdout)
+        .hits.map((hit: { ref: string }) => hit.ref)
+        .sort(),
+    ).toEqual(["tasks/check", "tasks/coding/tasks/deep", "tasks/knowledge/tasks/outside"]);
+    const deep = await runCliCapture(["run", "tasks/coding/tasks/deep"]);
+    expect(deep.code, deep.stderr).toBe(0);
+    expect(JSON.parse(deep.stdout).result.id).toBe("coding/tasks/deep");
+    const outside = await runCliCapture(["run", "fixture//knowledge/tasks/outside"]);
+    expect(outside.code, outside.stdout).toBe(1);
+    expect(JSON.parse(outside.stderr)).toMatchObject({ code: "ASSET_NOT_FOUND" });
+    expect(
+      JSON.parse((await runCliCapture(["doctor", "log", "--task", "knowledge/tasks/outside"])).stdout).rows,
+    ).toEqual([]);
+  });
+
+  test("`akm task run` with no task file at the one path a name gives is not found, whatever task has a similar name", async () => {
+    write("tasks/check.yml", "version: 4\nrun: printf flat-task\nshell: sh\n");
+    write("tasks/tasks/only.yml", "version: 4\nrun: printf inner-task\nshell: sh\n");
+    write("knowledge/tasks/outside.yml", "version: 4\nrun: printf outside-task\nshell: sh\n");
+    for (const [name, shown] of [
+      // No tasks/tasks/check.yml: the task beside it at tasks/check.yml is not run in its place.
+      ["tasks/tasks/check", "tasks/check"],
+      // The name `only` is tasks/only.yml, not tasks/tasks/only.yml.
+      ["only", "only"],
+      // A task is a file under tasks/.
+      ["knowledge/tasks/outside", "knowledge/tasks/outside"],
+    ] as const) {
+      const run = await runCliCapture(["task", "run", name]);
+      expect(run.code, `${name}: ${run.stdout}`).toBe(1);
+      expect(JSON.parse(run.stderr)).toMatchObject({
+        code: "ASSET_NOT_FOUND",
+        error: expect.stringContaining(`Task "${shown}" was not found`),
+      });
+    }
+    expect(JSON.parse((await runCliCapture(["doctor", "log", "--task", "check"])).stdout).rows).toEqual([]);
+  });
+
   test("a task found in another bundle runs from that bundle, not from a same-named task in the default one", async () => {
     const other = path.join(storage.root, "other");
     write("tasks/only-there.yml", "version: 4\nrun: printf from-other\nshell: sh\n", other);

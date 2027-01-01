@@ -191,6 +191,8 @@ function installSuiteWideSandbox(): void {
   delete process.env.AKM_VERBOSE;
   delete process.env.AKM_LLM_API_KEY;
   delete process.env.AKM_EMBED_API_KEY;
+  // A developer's OpenCode settings would reach every real `opencode` a test runs (setup asks it for its config).
+  for (const key of ["OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG_CONTENT"]) delete process.env[key];
   // A suite run inside an agent harness (Claude Code, OpenCode, Codex) must not record that harness on the usage
   // events and workflow runs it writes: start every run as a plain shell would. Tests that need one set it.
   for (const key of [

@@ -413,12 +413,15 @@ describe("akm setup --harness", () => {
     expect(summary.runs.agentWork).toContain('harness "default"');
   });
 
-  test("adds to the harnesses already enabled instead of replacing them", async () => {
+  test("keeps the harness already enabled unless the flag names it too", async () => {
     writeSandboxConfig({ semanticSearchMode: "off", harnesses: { codex: { bin: "/opt/codex" } } });
     resetConfigCache();
 
     await run({ harness: "claude" });
+    expect(written().harnesses).toEqual({ codex: { bin: "/opt/codex" } });
+    expect(warnings.join("\n")).toContain("name both: --harness codex,claude");
 
+    await run({ harness: "claude,codex" });
     expect(written().harnesses).toEqual({ default: { platform: "claude" }, codex: { bin: "/opt/codex" } });
   });
 

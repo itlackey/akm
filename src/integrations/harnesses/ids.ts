@@ -30,4 +30,11 @@ export const SHIPPED_HARNESS_MODELS: Readonly<Partial<Record<HarnessId, Readonly
     balanced: "claude-sonnet-4-6",
     reasoning: "claude-opus-4-7",
   },
+  // The catalog `codex debug models --bundled` prints (codex-cli 0.159.3): luna is its "fast and affordable" model,
+  // 6.1-sol its "latest workhorse", astra its "frontier" one.
+  codex: {
+    fast: "gpt-6-luna",
+    balanced: "gpt-6.1-sol",
+    reasoning: "gpt-6-astra",
+  },
 };

@@ -44,8 +44,8 @@ export interface WorldState {
   codex?: { installed?: string };
   opencode?: {
     version: string;
-    /** `true`: the test runner counts as a running OpenCode. A number: the process with that id is what `pgrep` finds. */
-    running?: boolean | number;
+    /** `true`: the test runner counts as a running OpenCode. A number: the process with that id is what `pgrep` finds. `"unreadable"`: `pgrep` fails. */
+    running?: boolean | number | "unreadable";
     notConfiguredAnswers?: number;
     /** OpenCode 1 loads its config and fetches no plugin, as it does with no network. */
     fetchesNothing?: boolean;
@@ -363,6 +363,10 @@ export function runStub(name: string): void {
     // The test runner's own process: it shares this host's cache, so it counts as a running OpenCode.
     const running = world.opencode?.running;
     if (!running) process.exit(1);
+    if (running === "unreadable") {
+      console.error("pgrep: cannot read the process table");
+      process.exit(3);
+    }
     console.log(running === true ? process.ppid : running);
     return;
   }

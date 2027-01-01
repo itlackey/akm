@@ -91,7 +91,7 @@ describe("akm task — JSON envelope snapshot (WS6)", () => {
     expect(JSON.parse(stdout).result.status).toBe("completed");
   });
 
-  test("native akm projects only bare or tasks/<id> refs and rejects other native-looking dirs", async () => {
+  test("a name under another type's folder names no task: it is a task id with a folder, and none is there", async () => {
     const stash = makeStashDir();
     fs.writeFileSync(
       path.join(stash, "tasks", "nightly.yml"),
@@ -102,9 +102,15 @@ describe("akm task — JSON envelope snapshot (WS6)", () => {
     expect(canonical.status, canonical.stderr).toBe(0);
     expect(JSON.parse(canonical.stdout).result.id).toBe("nightly");
 
-    const ambiguous = await runCli(["task", "run", "commands/nightly"], stash);
-    expect(ambiguous.status).toBe(2);
-    expect(JSON.parse(ambiguous.stderr)).toMatchObject({ ok: false, code: "INVALID_FLAG_VALUE" });
+    fs.mkdirSync(path.join(stash, "commands"), { recursive: true });
+    fs.writeFileSync(path.join(stash, "commands", "nightly.md"), "---\ntype: command\n---\nNot a task.\n");
+    const other = await runCli(["task", "run", "commands/nightly"], stash);
+    expect(other.status).toBe(1);
+    expect(JSON.parse(other.stderr)).toMatchObject({
+      ok: false,
+      code: "ASSET_NOT_FOUND",
+      error: expect.stringContaining('Task "commands/nightly" was not found'),
+    });
   });
 
   test("a bundle whose adapter holds no task does not have a task-shaped public ref", async () => {

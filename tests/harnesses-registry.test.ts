@@ -113,9 +113,9 @@ describe("derived lists", () => {
 
 describe("shipped models", () => {
   it("are the ones the config reads, which loads no harness", () => {
-    expect(HARNESS_REGISTRY.map(({ models }) => models)).toEqual(
-      VALID_HARNESS_IDS.map((id) => SHIPPED_HARNESS_MODELS[id]),
-    );
+    // OpenCode's depend on its provider, so it reports them from its own config when first asked.
+    const fixed = VALID_HARNESS_IDS.filter((id) => id !== "opencode");
+    expect(fixed.map((id) => requireHarness(id).models)).toEqual(fixed.map((id) => SHIPPED_HARNESS_MODELS[id]));
   });
 });
 

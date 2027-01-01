@@ -3,8 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 /**
- * A task is an asset, named by its ref. A bare task id is CLI sugar for it, resolved here and nowhere else: through
- * the bundle's task assets, by concept id as written, else by name (the concept id without the task type's folder).
+ * A task is an asset, named by its ref. A bare task id is CLI sugar for it, resolved here and nowhere else: a task's
+ * name is its concept id without the prefix its bundle's adapter places tasks under, so a name and a concept id are
+ * one asset, and text that starts with the prefix is read as the concept id.
  * No caller computes where an adapter keeps its tasks. This is the one function the ref qualifier replaces.
  */
 
@@ -14,7 +15,6 @@ import { conceptIdFromTypeName } from "../core/asset/resolve-ref";
 import { adapterNameOf, adapterWrites, type BundleAddress, bundleNameOf, placedPrefixOf } from "../core/assets/gate";
 import { type Asset, findAsset, listAssets, readAsset, requireAsset } from "../core/assets/read";
 import { assetTypes } from "../core/assets/type";
-import { addressOf } from "../core/assets/write";
 import { bundleAt } from "../core/bundle-at-dir";
 import { loadConfig } from "../core/config/config";
 import { bundleAtDir } from "../core/config/config-sources";
@@ -126,68 +126,74 @@ function taskPrefixOf(bundle: BundleAddress): string {
  * without the prefix the bundle's adapter places tasks under.
  */
 export function taskIdOf(asset: Asset, source: TaskBundleSource): string {
-  const prefix = taskPrefixIn(source);
-  return prefix !== "" && asset.conceptId.startsWith(prefix) ? asset.conceptId.slice(prefix.length) : asset.conceptId;
+  return withoutPrefix(taskPrefixIn(source), asset.conceptId);
 }
 
-/** The concept ids `input` can name: as written, or under the prefix tasks are placed under. */
-function spellingsOf(scope: TaskScope, input: string): string[] {
-  let prefix: string;
+/** `text` without `prefix` in front: a task's name, from its concept id or from what a person typed. */
+function withoutPrefix(prefix: string, text: string): string {
+  return prefix !== "" && text.startsWith(prefix) ? text.slice(prefix.length) : text;
+}
+
+/** The one concept id `input` names, as a task's name or as its concept id, where tasks are placed under `prefix`. */
+function conceptIdUnder(prefix: string, input: string): string {
+  return `${prefix}${withoutPrefix(prefix, input)}`;
+}
+
+/** What a scope's bundle puts before a task's name in its concept id. */
+function prefixIn(scope: TaskScope): string {
   try {
-    prefix = taskPrefixOf(scope.bundle);
+    return taskPrefixOf(scope.bundle);
   } catch (error) {
     if (!(error instanceof ConfigError)) throw error;
     // A bundle no config names has no adapter to ask: the task type's own folder.
     const folder = stashDirFor("task");
-    prefix = folder !== undefined ? `${folder}/` : "";
+    return folder !== undefined ? `${folder}/` : "";
   }
-  return [...new Set([input, `${prefix}${input}`])];
 }
 
-/** The task `input` names in a scope; undefined when no task of the scope has that id. */
-export function findTask(scope: TaskScope, input: string): Asset | undefined {
-  const spellings = spellingsOf(scope, input);
-  // Only the assets the input can name are typed, not the whole bundle.
-  const named = taskAssetsAmong(listAssets(scope).filter((asset) => spellings.includes(asset.conceptId)));
-  const listed = spellings.map((spelling) => named.find((asset) => asset.conceptId === spelling)).find(Boolean);
+/** The task at one concept id of a scope; undefined when the scope holds no task there. */
+function taskAt(scope: TaskScope, conceptId: string): Asset | undefined {
+  // Only the asset the concept id names is typed, not the whole bundle.
+  const [listed] = taskAssetsAmong(listAssets(scope).filter((asset) => asset.conceptId === conceptId));
   if (listed) return listed;
   // A spelling the adapter reads but does not list under (another letter case). One with a type folder in front is
-  // not tried: reading it would resolve an outdated spelling of another asset, with a warning.
-  for (const spelling of spellings) {
-    if (withoutTypeHead(spelling) !== undefined) continue;
-    let asset: Asset | undefined;
-    try {
-      asset = readAsset(scope.bundle, spelling);
-    } catch (error) {
-      if (!(error instanceof ConfigError)) throw error;
-    }
-    if (asset && taskAssetsAmong([asset]).length > 0) return asset;
+  // not tried: reading it would resolve an outdated spelling of another asset.
+  if (withoutTypeHead(conceptId) !== undefined) return undefined;
+  let asset: Asset | undefined;
+  try {
+    asset = readAsset(scope.bundle, conceptId);
+  } catch (error) {
+    if (!(error instanceof ConfigError)) throw error;
   }
-  return undefined;
+  return asset && taskAssetsAmong([asset]).length > 0 ? asset : undefined;
+}
+
+/** The task `input` names in a scope, by its name or its concept id; undefined when the scope holds no task there. */
+export function findTask(scope: TaskScope, input: string): Asset | undefined {
+  return taskAt(scope, conceptIdUnder(prefixIn(scope), input));
 }
 
 /**
- * The name `input` gives a task in the bundle: the id without the prefix its adapter places tasks under. An adapter
- * that places tasks names one by a bare id or by `tasks/<id>`, nothing deeper.
+ * The name `input` gives a task in the bundle: the id without the prefix its adapter places tasks under, so a task
+ * in a subfolder keeps that folder in its name.
  */
 export function taskNameOf(source: TaskBundleSource, input: string): string {
-  if (!adapterWrites(taskBundle(source), "task")) return input;
-  const prefix = taskPrefixIn(source);
-  const name = prefix !== "" && input.startsWith(prefix) ? input.slice(prefix.length) : input;
-  if (name.includes("/")) {
-    throw new UsageError(
-      `The native akm adapter accepts only a bare task id or tasks/<id>, got "${input}".`,
-      "INVALID_FLAG_VALUE",
-    );
-  }
-  return name;
+  return withoutPrefix(taskPrefixIn(source), input);
 }
 
 /** The task `input` names in a source's bundle, with its id; undefined when it holds none. */
 export function resolveTask(source: TaskBundleSource, input: string): { asset: Asset; id: string } | undefined {
-  const asset = findTask(taskScopeOf(source), taskNameOf(source, input));
+  const asset = findTask(taskScopeOf(source), input);
   if (asset === undefined) return undefined;
   return { asset, id: taskIdOf(asset, source) };
+}
+
+/**
+ * The task with this id in a source's bundle, the other way round from {@link taskIdOf}. An id is not text a person
+ * typed: all of it is the name, also when it starts with the prefix (a folder of that name inside the tasks folder).
+ */
+export function taskWithId(source: TaskBundleSource, id: string): Asset | undefined {
+  return taskAt(taskScopeOf(source), `${taskPrefixIn(source)}${id}`);
 }
 
 /** The sentence for a task a bundle does not hold, naming the id and the adapter. */
@@ -210,17 +216,10 @@ export function isShadowedByYml(asset: Asset, id: string, claimed: ReadonlySet<s
 }
 
 /**
- * The ref of the task `input` names in `source`'s bundle: the task's own, else the one a task of that id would have
- * (where its adapter would place it), so a task whose file is gone still has the ref its activation was stored under.
+ * The ref of the task `input` names in `source`'s bundle, whether or not a file holds it: a task whose file is gone
+ * still has the ref its activation was stored under.
  */
 export function taskRefIn(source: TaskBundleSource, input: string): string {
-  const name = taskNameOf(source, input);
-  const found = findTask(taskScopeOf(source), name);
-  if (found) return found.ref;
-  // An adapter that writes no task places none: a task there is named by its concept id.
   const bundle = taskBundle(source);
-  return makeBundleRef(
-    bundleNameOf(bundle),
-    adapterWrites(bundle, "task") ? addressOf(bundle, conceptIdFromTypeName("task", name)).conceptId : name,
-  );
+  return makeBundleRef(bundleNameOf(bundle), conceptIdUnder(taskPrefixOf(bundle), input));
 }

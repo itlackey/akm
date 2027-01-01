@@ -191,6 +191,7 @@ describe("a folder in `secrets/`", () => {
       "secrets/vendor/SKILL.md",
       "secrets/workflows/x.yml",
       "team/rules/secrets/commands/x.md",
+      "team/tasks/secrets/commands/x.md",
       "team/secrets/commands/x.md",
     ];
     for (const rel of secrets) write(rel, "value\n");

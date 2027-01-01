@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.261216] - 2027-01-01
+
+### Fixed
+
+- A task kept in a subfolder of `tasks/` (`tasks/coding/nightly.yml`) runs, and `akm doctor explain`, `akm doctor log --task` and `akm task enable | disable` take it, by the ref `akm search` shows for it. They refused it with "The native akm adapter accepts only a bare task id or tasks/<id>". The folder is part of the task's id (`coding/nightly`), and its old log files are purged like any other task's. `akm setup`'s task review and the workspace's `tasks.list` still show only the tasks directly under `tasks/`.
+- Only the bundle's top-level `tasks/` folder holds tasks, as only its top-level `rules/` folder holds rules. A `.yml` in a folder named `tasks` anywhere else (`knowledge/tasks/x.yml`) was indexed and listed by `akm search` as a task that no task command could run; it is no longer a task. The next `akm index` removes it from the index. A file that the folders above it now give another type (under `workflows/` or `secrets/`) keeps its old entry until the file changes or `akm index --full` runs. A bundle of the standalone `akm-task` adapter is unchanged.
+- `akm doctor log --since` takes a duration such as `24h` or `7d`, as `akm doctor --since` does. It accepted only a timestamp or epoch milliseconds. A duration further back than a date can hold is an invalid value; `akm doctor --since` crashed on it.
+- `akm task --help` says how to list tasks (`akm search --type task`) and read one (`akm show tasks/<id>`).
+- A `pgrep` that fails leaves the OpenCode 1 plugin `failed` with "akm could not tell whether OpenCode is running" and its cache in place. akm read the failure as "not running" and replaced the cache.
+- When an OpenCode 1 plugin cache cannot be moved to the trash (always on Windows), the message says to delete the folder, so that OpenCode fetches the newest build when it next starts.
+- AKM Desktop carries the release channel an older AKM Desktop saved into akm's config only when akm has none recorded. It replaced a channel recorded with `akm upgrade --channel`. The workspace SDK has `plugins.savedChannel()` for this.
+- `akm setup --yes --learning off` (and `--learning` beside any other setup flag, `--from` or `--dir`) runs the full setup and writes the switch in the same save. It refused, or wrote only the switch and created no library.
+- `akm setup --harness codex` runs akm's model calls on Codex's fast model (`gpt-6-luna`) and agent work on `gpt-6.1-sol`, as Claude runs them on Haiku and Sonnet. They ran on the person's default Codex model.
+- akm's calls on OpenCode use OpenCode's own models as it resolves them (`opencode debug config`, read once per command when first needed): `small_model` answers `fast`, so model calls run on it, and `model` answers `balanced` and `reasoning`, so agent work stays on it. When OpenCode leaves a key unset, cannot be run, or answers something unreadable, akm says why once and which key to set, and those calls run on OpenCode's default, as before.
+- A second `akm setup --harness <other>` keeps the harness already configured, with a warning that says how to add the other. It added a `default` harness on the other platform and moved improve and extraction to it.
+- Migrating an old models overlay that asks a Codex harness for `fast`, `balanced` or `reasoning` now writes Codex's shipped model for it (`gpt-6-luna`, `gpt-6.1-sol`, `gpt-6-astra`); it wrote nothing.
+
 ## [0.10.261215] - 2026-12-31
 
 ### Changed

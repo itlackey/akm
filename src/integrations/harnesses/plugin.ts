@@ -45,7 +45,7 @@ export interface HarnessPlugin {
 export const READ_TIMEOUT_MS = 30_000;
 export const REFRESH_TIMEOUT_MS = 120_000;
 
-type CommandFailure = { ok: false; missing: boolean; error: string };
+type CommandFailure = { ok: false; missing: boolean; error: string; status?: number };
 type CommandResult = { ok: true; stdout: string } | CommandFailure;
 
 export function runCommand(command: string, args: string[], timeoutMs: number, opts?: { cwd?: string }): CommandResult {
@@ -69,7 +69,7 @@ export function runCommand(command: string, args: string[], timeoutMs: number, o
     const said = (result.stderr ?? "").trim() || (result.stdout ?? "").trim() || `exit code ${result.status}`;
     // What the program said, without the stack trace some print under it.
     const detail = said.replace(/\n\s+at .*/g, "");
-    return { ok: false, missing: false, error: `\`${label}\` failed: ${detail}` };
+    return { ok: false, missing: false, error: `\`${label}\` failed: ${detail}`, status: result.status ?? undefined };
   }
   return { ok: true, stdout: result.stdout ?? "" };
 }

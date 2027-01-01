@@ -138,6 +138,22 @@ describe("appendEvent / readEvents", () => {
     expect(empty.nextOffset).toBe(next.nextOffset);
   });
 
+  test("`--since` takes a duration such as 7d, as `akm doctor --since` does", () => {
+    const dbPath = path.join(makeTempDir("akm-events-"), "state.db");
+    const ctx = { dbPath };
+    appendEvent({ eventType: "remember", ref: "memory:recent" }, ctx);
+    const result = akmEventsList({ since: "7d", ctx });
+    expect(result.events.map((event) => event.ref)).toEqual(["memory:recent"]);
+    const sinceMs = Date.parse(result.since ?? "");
+    expect(Date.now() - sinceMs).toBeGreaterThanOrEqual(7 * 86_400_000);
+    expect(Date.now() - sinceMs).toBeLessThan(7 * 86_400_000 + 60_000);
+    expect(() => akmEventsList({ since: "7x", ctx })).toThrow(/a duration such as 24h or 7d/);
+    // A duration further back than a date can hold is a bad value, not a crash.
+    for (const since of ["200000000d", "99999999999999999999"]) {
+      expect(() => akmEventsList({ since, ctx })).toThrow(/Invalid --since value: .* a duration such as 24h or 7d/);
+    }
+  });
+
   test("`akm log list --since @offset:` rejects malformed cursors", () => {
     const dbPath = path.join(makeTempDir("akm-events-"), "state.db");
     const ctx = { dbPath };
