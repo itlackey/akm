@@ -73,46 +73,61 @@ describe("akm setup --yes --harness: the fast model", () => {
   });
 });
 
-describe("akm setup --yes --harness opencode: the small_model OpenCode reports", () => {
-  test("small_model answers fast and model answers balanced and reasoning, with no notice", async () => {
+describe("akm setup --yes --harness opencode: the models OpenCode reports, read when used", () => {
+  test("small_model answers fast and model answers balanced and reasoning, with no notice and nothing saved", async () => {
     fakeOpencode(
       `[ "$1 $2" = "debug config" ] && echo '{"model":"big/one","small_model":"anthropic/claude-haiku-4-5"}'`,
     );
     const result = await setup("--harness", "opencode");
-    expect(saved().harnesses).toEqual({
-      opencode: { models: { fast: "anthropic/claude-haiku-4-5", balanced: "big/one", reasoning: "big/one" } },
-    });
     expect(result.runs.modelCalls).toStartWith('harness "opencode" (anthropic/claude-haiku-4-5)');
     expect(result.runs.agentWork).toBe('harness "opencode" (big/one)');
     expect(result.stderr).not.toContain("has no model for");
+    expect(saved().harnesses).toEqual({ opencode: {} });
   });
 
-  test("with model alone, balanced and reasoning are saved and model calls stay on OpenCode's default", async () => {
+  test("a later change in OpenCode applies to the next command", async () => {
+    fakeOpencode(`echo '{"model":"big/one","small_model":"small/one"}'`);
+    await setup("--harness", "opencode");
+    fakeOpencode(`echo '{"model":"big/two","small_model":"small/two"}'`);
+    const result = await setup("--harness", "opencode");
+    expect(result.runs.modelCalls).toStartWith('harness "opencode" (small/two)');
+    expect(result.runs.agentWork).toBe('harness "opencode" (big/two)');
+  });
+
+  test("with model alone, model calls stay on OpenCode's default, and the notice names small_model", async () => {
     fakeOpencode(`echo '{"model":"big/one"}'`);
     const result = await setup("--harness", "opencode");
-    expect(saved().harnesses).toEqual({ opencode: { models: { balanced: "big/one", reasoning: "big/one" } } });
     expect(result.runs.modelCalls).toStartWith('harness "opencode",');
+    expect(result.runs.agentWork).toBe('harness "opencode" (big/one)');
     expect(
       result.stderr.split(
-        "OpenCode's config sets no small_model, so akm's model calls run on OpenCode's default model (set `small_model` to choose one).",
+        "[akm] OpenCode's config sets no small_model, so akm's model calls run on OpenCode's default model (set `small_model` to choose one).",
       ).length,
     ).toBe(2);
   });
 
+  test("with small_model alone, the one message names model, and no second notice repeats it", async () => {
+    fakeOpencode(`echo '{"small_model":"small/one"}'`);
+    const result = await setup("--harness", "opencode");
+    expect(result.runs.modelCalls).toStartWith('harness "opencode" (small/one)');
+    expect(result.stderr.split("OpenCode's config sets no model").length).toBe(2);
+    expect(result.stderr).not.toContain("has no model for");
+  });
+
   for (const [name, script, reason] of [
     [
-      "sets no model",
+      "sets neither key",
       `echo '{}'`,
       "OpenCode's config sets no small_model, so akm's model calls run on OpenCode's default model (set `small_model` to choose one); and no model, so akm's agent work runs on OpenCode's default (set `model` to choose one)",
     ],
     ["exits non-zero", "echo 'bad config' >&2; exit 3", "`opencode debug config` failed: bad config"],
     ["prints no JSON", "echo 'not json'", "`opencode debug config` printed no JSON"],
   ] as const) {
-    test(`writes no model, warns once and goes on when OpenCode ${name}`, async () => {
+    test(`no model is passed, and the reason is said once, when OpenCode ${name}`, async () => {
       fakeOpencode(script);
       const result = await setup("--harness", "opencode");
       expect(result.runs.modelCalls).toStartWith('harness "opencode",');
-      expect(saved().harnesses).toEqual({ opencode: {} });
+      expect(result.runs.agentWork).toBe('harness "opencode"');
       expect(result.stderr.split(reason)).toHaveLength(2);
     });
   }
@@ -123,16 +138,16 @@ describe("akm setup --yes --harness opencode: the small_model OpenCode reports",
     );
     const result = await setup("--harness", "opencode");
     expect(result.stderr).toContain(
-      "[akm setup] `opencode debug config` failed: Error: Config file at /x/opencode.json is not valid JSON(C):.",
+      "[akm] `opencode debug config` failed: Error: Config file at /x/opencode.json is not valid JSON(C):.",
     );
     expect(result.stderr).not.toContain("\u001b");
     expect(result.stderr).not.toContain("JSONC Input");
   });
 
-  test("writes no model, warns once and goes on when opencode is not on PATH", async () => {
+  test("no model is passed, and the reason is said once, when opencode is not on PATH", async () => {
     searchPath = `/usr/bin${path.delimiter}/bin`;
     const result = await setup("--harness", "opencode");
-    expect(saved().harnesses).toEqual({ opencode: {} });
+    expect(result.runs.modelCalls).toStartWith('harness "opencode",');
     expect(result.stderr.split("`opencode debug config` could not run").length).toBe(2);
   });
 
@@ -141,8 +156,8 @@ describe("akm setup --yes --harness opencode: the small_model OpenCode reports",
     const dir = path.join(storage.configDir, "opencode");
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ small_model: "anthropic/from-config-json" }));
-    await setup("--harness", "opencode");
-    expect(saved().harnesses.opencode.models.fast).toBe("anthropic/from-config-json");
+    const result = await setup("--harness", "opencode");
+    expect(result.runs.modelCalls).toStartWith('harness "opencode" (anthropic/from-config-json)');
   });
 });
 

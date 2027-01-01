@@ -12,7 +12,6 @@ import * as p from "../../cli/clack";
 import { type AkmConfig, defaultConnection, defaultHarness } from "../../core/config/config";
 import { warn } from "../../core/warn";
 import { getHarness } from "../../integrations/harnesses";
-import { readOpenCodeModels } from "../../integrations/harnesses/opencode/models";
 import type { InstalledHarness } from "../detect";
 import { prompt } from "../prompt";
 import type { SetupFlags } from "../setup-flags";
@@ -87,12 +86,6 @@ export async function stepHarnesses(input: HarnessStepInput): Promise<HarnessSte
     }
   } else {
     answer = await askHarnesses(current, installed, configured);
-  }
-  // OpenCode's models depend on the provider: a newly enabled OpenCode's aliases are the models it reports.
-  if (answer?.platforms.includes("opencode") && !configured.includes("opencode")) {
-    const read = readOpenCodeModels();
-    if (Object.keys(read.models).length) answer = { ...answer, models: { opencode: read.models } };
-    if (read.missing) warn(`[akm setup] ${read.missing}.`);
   }
   // `modelWork` is whether the default harness may take akm's model calls, once that has been decided.
   const result = (modelCallsOnHarness: boolean, modelWork?: boolean): HarnessStepResult => ({

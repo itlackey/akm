@@ -6,7 +6,8 @@
  * The models the user's OpenCode resolves, as OpenCode itself reports them: `opencode debug config` prints the
  * resolved config as JSON, so akm never repeats OpenCode's own merge of its config files and variables. `small_model`
  * ("Small model to use for tasks like title generation") answers `fast`; `model`, the one OpenCode runs by default,
- * answers `balanced` and `reasoning`, so agent work stays on it.
+ * answers `balanced` and `reasoning`, so agent work stays on it. Read at first use and kept for the process, so a
+ * change in OpenCode applies to the next akm command.
  */
 
 import fs from "node:fs";
@@ -14,12 +15,23 @@ import os from "node:os";
 import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { toErrorMessage } from "../../../core/common";
+import { warnOnce } from "../../../core/warn";
 import { READ_TIMEOUT_MS, runCommand } from "../plugin";
 import { resolveOpencodeBin } from "./version";
 
-/** The aliases OpenCode's config answers, and why any is missing. */
-export function readOpenCodeModels(): { models: Record<string, string>; missing?: string } {
-  // From a temp dir, so no project's opencode.json is read: setup's choice is for every project.
+let read: Readonly<Record<string, string>> | undefined;
+
+/** The aliases OpenCode's config answers; why any is missing is said once. */
+export function openCodeModels(): Readonly<Record<string, string>> {
+  if (read) return read;
+  const found = readOpenCodeModels();
+  if (found.missing) warnOnce("opencode-models", `[akm] ${found.missing}.`);
+  read = found.models;
+  return read;
+}
+
+function readOpenCodeModels(): { models: Record<string, string>; missing?: string } {
+  // From a temp dir, so no project's opencode.json is read: one answer for every project akm runs OpenCode in.
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "akm-opencode-config-"));
   try {
     const result = runCommand(resolveOpencodeBin(), ["debug", "config"], READ_TIMEOUT_MS, { cwd: workDir });

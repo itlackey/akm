@@ -28,8 +28,6 @@ export interface HarnessAnswer {
   readonly platforms: readonly string[];
   /** The one agent work runs on; one of `platforms`, absent when there are none. */
   readonly default?: string;
-  /** The model map of a platform enabled by this answer, by platform: what its own config names (OpenCode's). */
-  readonly models?: Readonly<Record<string, Readonly<Record<string, string>>>>;
 }
 
 export interface ConnectionAnswer {
@@ -93,7 +91,6 @@ export function harnessEntries(
   existing: Readonly<Record<string, HarnessConfig>> | undefined,
   platforms: readonly string[],
   defaultPlatform: string | undefined,
-  models?: Readonly<Record<string, Readonly<Record<string, string>>>>,
 ): Record<string, HarnessConfig> {
   const entries: Record<string, HarnessConfig> = {};
   for (const [name, harness] of Object.entries(existing ?? {})) {
@@ -103,8 +100,7 @@ export function harnessEntries(
   for (const platform of platforms) {
     if (Object.keys(entries).some((name) => platformOf(name) === platform)) continue;
     const name = freeName(entries, platform);
-    const own = models?.[platform] ? { models: { ...models[platform] } } : {};
-    entries[name] = (name === platform ? own : { platform, ...own }) as HarnessConfig;
+    entries[name] = name === platform ? {} : ({ platform } as HarnessConfig);
   }
   if (Object.keys(entries).length < 2) return entries;
 
@@ -199,12 +195,7 @@ export function applySetupAnswers(current: AkmConfig, answers: SetupAnswers): Se
   const credentials: PendingCredential[] = [];
 
   if (answers.harnesses) {
-    const entries = harnessEntries(
-      current.harnesses,
-      answers.harnesses.platforms,
-      answers.harnesses.default,
-      answers.harnesses.models,
-    );
+    const entries = harnessEntries(current.harnesses, answers.harnesses.platforms, answers.harnesses.default);
     patch.harnesses = Object.keys(entries).length > 0 ? entries : undefined;
   }
 

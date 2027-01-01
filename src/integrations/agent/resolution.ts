@@ -363,15 +363,16 @@ function harnessModel(
 ): string | undefined {
   if (requested === null) return undefined;
   const own = harness.models ?? {};
-  const shipped = getHarness(platform)?.models ?? {};
   const [first] = Object.entries(own);
   if (requested === undefined) return first ? harnessAliasModel(name, first[0], first[1]) : undefined;
   const entry = Object.hasOwn(own, requested) ? own[requested] : undefined;
   if (entry !== undefined) return harnessAliasModel(name, requested, entry);
+  // Read only now: a harness may ask its own program for them (OpenCode).
+  const shipped = getHarness(platform)?.models ?? {};
   if (Object.hasOwn(shipped, requested)) return shipped[requested];
   if (!aliases.has(requested)) return requested;
-  // A harness with no map at all picks its own model whatever is asked; only one that maps others is worth a word.
-  if (Object.keys(own).length > 0 || Object.keys(shipped).length > 0) {
+  // Only the person's own map is worth a word: a harness that reports its models says itself what is missing.
+  if (Object.keys(own).length > 0) {
     warnOnce(
       `resolution:no-model:${name}:${requested}`,
       `Harness "${name}" has no model for "${requested}", so it uses its own default. Map one under harnesses.${name}.models.`,
