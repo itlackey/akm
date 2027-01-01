@@ -41,7 +41,8 @@ export const logCommand = defineJsonCommand({
   args: {
     since: {
       type: "string",
-      description: "ISO timestamp / epoch ms, OR `@offset:<id>` for a durable row-id cursor (resume across processes)",
+      description:
+        "ISO timestamp / epoch ms / a duration such as 24h or 7d, OR `@offset:<id>` for a durable row-id cursor (resume across processes)",
     },
     type: { type: "string", description: "Filter by event type (add, remove, remember, feedback, ...)" },
     ref: { type: "string", description: "Filter by asset ref ([bundle//]conceptId)" },

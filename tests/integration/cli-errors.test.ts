@@ -901,6 +901,12 @@ describe("S11: sectioned root help", () => {
     expect(stdout).toContain("Deprecated, no effect");
   });
 
+  test("akm task --help says how to list tasks and read one, which `akm task` has no subcommand for", () => {
+    const { stdout } = spawnCli(["task", "--help"], { cwd: repoRoot });
+    expect(stdout).toContain("akm search --type task");
+    expect(stdout).toContain("akm show tasks/<id>");
+  });
+
   test("akm task run --help includes the akm prefix on nested USAGE lines", () => {
     const { stdout } = spawnCli(["task", "run", "--help"], { cwd: repoRoot });
     expect(stdout).toContain("akm task run");

@@ -381,7 +381,7 @@ export const taskCommand = defineGroupCommand({
   meta: {
     name: "task",
     description:
-      "Enable or disable scheduled tasks on this host (cron / launchd / schtasks). The add, run, sync, prune, doctor, history and explain subcommands are Deprecated and removed in 0.11; each help names its replacement",
+      "Enable or disable scheduled tasks on this host (cron / launchd / schtasks). List tasks with `akm search --type task` and read one with `akm show tasks/<id>`. The add, run, sync, prune, doctor, history and explain subcommands are Deprecated and removed in 0.11; each help names its replacement",
   },
   subCommands: {
     add: tasksAddCommand,

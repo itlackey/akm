@@ -332,7 +332,7 @@ export async function akmTasksRun(
   try {
     parsed = parseTaskRef(id);
     bundle = resolveTaskReadBundle(parsed.bundle, options.target);
-    resolvedId = resolveTask(bundle.source, parsed.id)?.id ?? taskNameOf(bundle.source, parsed.id);
+    resolvedId = taskNameOf(bundle.source, parsed.id);
   } catch (failure) {
     if (scheduled) recordUnreadTaskFailure(id, failure, startedAt);
     throw failure;
@@ -391,14 +391,11 @@ function stepTaskRunner(scheduled: boolean): NonNullable<RunTaskOptions["taskSte
     check: async (ref) => {
       const parsed = parseTaskRef(ref);
       const bundle = resolveTaskReadBundle(parsed.bundle, undefined);
-      const prepared = await loadPreparedTask(
-        resolveTask(bundle.source, parsed.id)?.id ?? taskNameOf(bundle.source, parsed.id),
-        {
-          bundleDir: bundle.source.path,
-          bundleName: bundle.source.name,
-          ...(bundle.source.adapterId !== undefined ? { adapterId: bundle.source.adapterId } : {}),
-        },
-      );
+      const prepared = await loadPreparedTask(taskNameOf(bundle.source, parsed.id), {
+        bundleDir: bundle.source.path,
+        bundleName: bundle.source.name,
+        ...(bundle.source.adapterId !== undefined ? { adapterId: bundle.source.adapterId } : {}),
+      });
       if (prepared.kind === "v5") {
         throw new UsageError(
           `Task ${ref} is version 5, and a version 4 task step does not run one. Run \`akm migrate apply\` to convert the task that runs it.`,
@@ -556,7 +553,7 @@ export async function akmTasksHistory(input: {
   let id = parsed?.id;
   if (parsed && source.path !== undefined) {
     const taskSource = { ...source, path: source.path };
-    id = resolveTask(taskSource, parsed.id)?.id ?? taskNameOf(taskSource, parsed.id);
+    id = taskNameOf(taskSource, parsed.id);
   }
   // A bundle named by `--bundle` or by the ref selects the rows that recorded that bundle.
   const named = parsed?.bundle !== undefined || input.target !== undefined;

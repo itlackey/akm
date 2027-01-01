@@ -54,46 +54,48 @@ export function resolveTaskLogPath(logDir: string | undefined, taskId: string, s
  * there.
  *
  * Bounded by construction: only ever reads/deletes inside `logDir` (defaults
- * to {@link getTaskLogDir}), one level of `<taskId>` subdirectories, `.log`
- * files only. A missing/unreadable directory is a no-op, not an error —
- * mirrors the best-effort contract the rest of this module holds for log
- * persistence.
+ * to {@link getTaskLogDir}), in the task folders and the folders below them (a
+ * task in a subfolder logs under `<folder>/<task>`), `.log` files only. A
+ * missing/unreadable directory is a no-op, not an error — mirrors the
+ * best-effort contract the rest of this module holds for log persistence.
  */
 export function purgeOldTaskLogFiles(logDir: string | undefined, retentionDays = 90): number {
   if (!Number.isFinite(retentionDays) || retentionDays <= 0) return 0;
   const dir = logDir ?? getTaskLogDir();
   const cutoffMs = Date.now() - retentionDays * 86_400_000;
   let deleted = 0;
-  let taskDirs: fs.Dirent[];
+  for (const entry of entriesOf(dir)) {
+    if (entry.isDirectory()) deleted += purgeLogFilesUnder(path.join(dir, entry.name), cutoffMs);
+  }
+  return deleted;
+}
+
+function entriesOf(dir: string): fs.Dirent[] {
   try {
-    taskDirs = fs.readdirSync(dir, { withFileTypes: true });
+    return fs.readdirSync(dir, { withFileTypes: true });
   } catch (error) {
     rethrowIfTestIsolationError(error);
-    return 0;
+    return [];
   }
-  for (const taskDirEntry of taskDirs) {
-    if (!taskDirEntry.isDirectory()) continue;
-    const taskDirPath = path.join(dir, taskDirEntry.name);
-    let logFiles: fs.Dirent[];
-    try {
-      logFiles = fs.readdirSync(taskDirPath, { withFileTypes: true });
-    } catch (error) {
-      rethrowIfTestIsolationError(error);
+}
+
+function purgeLogFilesUnder(dir: string, cutoffMs: number): number {
+  let deleted = 0;
+  for (const entry of entriesOf(dir)) {
+    const entryPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      deleted += purgeLogFilesUnder(entryPath, cutoffMs);
       continue;
     }
-    for (const logFile of logFiles) {
-      if (!logFile.isFile() || !logFile.name.endsWith(".log")) continue;
-      const logFilePath = path.join(taskDirPath, logFile.name);
-      try {
-        const stat = fs.statSync(logFilePath);
-        if (stat.mtimeMs < cutoffMs) {
-          fs.unlinkSync(logFilePath);
-          deleted++;
-        }
-      } catch (error) {
-        rethrowIfTestIsolationError(error);
-        // Best-effort: a file that vanished or can't be stat'd/removed is skipped.
+    if (!entry.isFile() || !entry.name.endsWith(".log")) continue;
+    try {
+      if (fs.statSync(entryPath).mtimeMs < cutoffMs) {
+        fs.unlinkSync(entryPath);
+        deleted++;
       }
+    } catch (error) {
+      rethrowIfTestIsolationError(error);
+      // Best-effort: a file that vanished or can't be stat'd/removed is skipped.
     }
   }
   return deleted;

@@ -119,6 +119,12 @@ describe("akm doctor entrypoints", () => {
     expect(result.stderr).toContain("after the subcommand");
   });
 
+  test("a --since duration further back than a date can hold is an invalid value", async () => {
+    const result = await cli(["doctor", "--since", "200000000d", "--format", "json", "--quiet"]);
+    expect(result.code).toBe(2);
+    expect(JSON.parse(result.stderr)).toMatchObject({ code: "INVALID_FLAG_VALUE" });
+  });
+
   test("global options remain usable before the child while child options take effect after it", async () => {
     const result = await cli(["doctor", "--format", "json", "--quiet", "metrics", "--since", "invalid"]);
     expect(result.code).toBe(2);
