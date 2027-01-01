@@ -117,6 +117,18 @@ describe("akm setup --yes --harness opencode: the small_model OpenCode reports",
     });
   }
 
+  test("a failing OpenCode's error is shown as its first line, without colour codes", async () => {
+    fakeOpencode(
+      `printf '\\033[91m\\033[1mError: \\033[0mConfig file at /x/opencode.json is not valid JSON(C): \\n--- JSONC Input ---\\n{}\\n' >&2; exit 1`,
+    );
+    const result = await setup("--harness", "opencode");
+    expect(result.stderr).toContain(
+      "[akm setup] `opencode debug config` failed: Error: Config file at /x/opencode.json is not valid JSON(C):.",
+    );
+    expect(result.stderr).not.toContain("\u001b");
+    expect(result.stderr).not.toContain("JSONC Input");
+  });
+
   test("writes no model, warns once and goes on when opencode is not on PATH", async () => {
     searchPath = `/usr/bin${path.delimiter}/bin`;
     const result = await setup("--harness", "opencode");

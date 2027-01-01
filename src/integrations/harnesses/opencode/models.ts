@@ -12,6 +12,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { toErrorMessage } from "../../../core/common";
 import { READ_TIMEOUT_MS, runCommand } from "../plugin";
 import { resolveOpencodeBin } from "./version";
@@ -22,7 +23,8 @@ export function readOpenCodeModels(): { models: Record<string, string>; missing?
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "akm-opencode-config-"));
   try {
     const result = runCommand(resolveOpencodeBin(), ["debug", "config"], READ_TIMEOUT_MS, { cwd: workDir });
-    if (!result.ok) return { models: {}, missing: result.error };
+    // OpenCode colours its errors and prints the config it could not parse under the first line.
+    if (!result.ok) return { models: {}, missing: stripVTControlCharacters(result.error).split("\n")[0]?.trim() ?? "" };
     let config: { small_model?: unknown; model?: unknown } | null;
     try {
       config = JSON.parse(result.stdout);

@@ -364,7 +364,11 @@ local OpenAI-compatible server (Ollama on 11434, LM Studio on 1234, or a server
 on 8080), when one answers, becomes the connection `default`. On a program, model calls take its fast model:
 Claude's Haiku, Codex's `gpt-6-luna`, and for OpenCode the models it reports in
 `opencode debug config` when setup enables it: `small_model` as `fast`, `model` as `balanced` and `reasoning`
-(OpenCode's default for any it reports none for). Each alias takes
+(OpenCode's default for any it reports none for). This is a copy taken when setup first enables
+OpenCode: a later change to `small_model` or `model` in OpenCode is not picked up. To take OpenCode's current
+models again, remove its entry with `akm config unset harnesses.opencode` (`harnesses.default` when OpenCode is the default of several) and enable it again with
+`akm setup --yes --harness opencode`. When other agent programs are set up too, name them in the same order as
+before, the default first (for example `--harness claude,opencode`). Each alias takes
 the connection's current pick, else the first model the endpoint lists that is
 not an embedding model. Embeddings turn on only for a new default connection
 whose endpoint lists an embedding model.
