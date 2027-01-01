@@ -8,7 +8,6 @@ import path from "node:path";
 import { parse as parseJsonc } from "jsonc-parser";
 import { pluginRelease, runUpgrade, type UpgradeRunDependencies } from "../../src/commands/sources/plugin-upgrade";
 import { moveToTrash } from "../../src/core/trash";
-import { usesHostCache } from "../../src/integrations/harnesses/opencode/plugin";
 import { _setOpencodeVersionProbeForTests } from "../../src/integrations/harnesses/opencode/version";
 import { formatUpgradePlain } from "../../src/output/text/lifecycle-format";
 import type { PluginUpgradeEntry, UpgradeResponse } from "../../src/sources/types";
@@ -764,7 +763,14 @@ posixOnly("OpenCode 1", () => {
       ),
     ).version;
 
-  test("an update moves the cached build to the trash and has OpenCode fetch it again", async () => {
+  const fetchFolders = () =>
+    fs.readdirSync(path.join(world.opencodeCacheDir, "packages")).filter((name) => !name.includes("@"));
+  const inTrash = (name: string) =>
+    (fs.readdirSync(world.root, { recursive: true }) as string[]).some(
+      (item) => /Trash/.test(item) && item.includes(name),
+    );
+
+  test("OpenCode fetches the newest build into an empty cache, and it takes the place of the old one", async () => {
     world.opencode("1.18.25");
     writeOpenCodeConfig('{ "plugin": ["akm-opencode@next"] }');
     const folder = world.cached("akm-opencode@next", OLD);
@@ -773,16 +779,38 @@ posixOnly("OpenCode 1", () => {
       { harness: "opencode", from: OLD, to: PRERELEASE, channel: "next", outcome: "updated" },
     ]);
     expect(cacheVersion("akm-opencode@next")).toBe(PRERELEASE);
-    // Moved to the trash, not deleted.
-    const trashed = (fs.readdirSync(world.root, { recursive: true }) as string[]).filter((item) => /Trash/.test(item));
-    expect(trashed.some((item) => item.includes("akm-opencode@next"))).toBe(true);
+    // The old build is moved to the trash, not deleted, and nothing of the fetch is left beside OpenCode's cache.
+    expect(inTrash("akm-opencode@next")).toBe(true);
+    expect(fetchFolders()).toEqual([]);
     // From a temporary folder, so no project's OpenCode config is read.
     const refresh = world.logWithFolders().find((line) => line.includes("debug config")) as string;
     expect(refresh).toContain("akm-opencode-prefetch-");
     expect(fs.existsSync(folder)).toBe(true);
   });
 
-  test("an OpenCode that fetched nothing is failed, with when it will fetch and where the old build is", async () => {
+  const linuxOnly = process.platform === "linux" ? test : test.skip;
+  // akm read the process list to decide whether an OpenCode 1 was running, and left the plugin alone when one was.
+  linuxOnly("an OpenCode 1 that is running does not stop the update", async () => {
+    world.opencode("1.18.25");
+    writeOpenCodeConfig('{ "plugin": ["akm-opencode"] }');
+    world.cached("akm-opencode@latest", OLD);
+    // A real process whose program is named `opencode` and answers `--version` as OpenCode 1 does.
+    const program = path.join(fs.mkdtempSync(path.join(world.root, "running-")), "opencode");
+    fs.writeFileSync(
+      program,
+      '#!/bin/sh\nif [ "$1" = "--version" ]; then echo 1.18.25; exit 0; fi\nwhile :; do sleep 1; done\n',
+      { mode: 0o755 },
+    );
+    const service = Bun.spawn([program, "serve"], { stdout: "ignore", stderr: "ignore" });
+    try {
+      expect((await upgrade()).of("opencode")).toMatchObject({ outcome: "updated", from: OLD, to: STABLE });
+    } finally {
+      service.kill();
+      await service.exited;
+    }
+  });
+
+  test("an OpenCode that fetched nothing is failed, and the build it has stays where it is", async () => {
     world.opencode("1.18.25");
     world.set((s) => {
       if (s.opencode) s.opencode.fetchesNothing = true;
@@ -793,85 +821,12 @@ posixOnly("OpenCode 1", () => {
     expect(run.of("opencode")).toMatchObject({
       outcome: "failed",
       from: OLD,
-      message:
-        "OpenCode did not fetch the plugin; it fetches it the next time it starts (the old cache is in the trash)",
-    });
-  });
-
-  test("a running OpenCode defers the update and the cache is left", async () => {
-    world.opencode("1.18.25");
-    world.set((s) => {
-      if (s.opencode) s.opencode.running = true;
-    });
-    writeOpenCodeConfig('{ "plugin": ["akm-opencode"] }');
-    world.cached("akm-opencode@latest", OLD);
-    const run = await upgrade();
-    expect(run.of("opencode")).toEqual({
-      harness: "opencode",
-      from: OLD,
-      to: STABLE,
-      channel: "latest",
-      outcome: "deferred",
-      message: "OpenCode is running",
+      to: OLD,
+      message: "OpenCode did not fetch the plugin, so the build it has stays",
     });
     expect(cacheVersion("akm-opencode@latest")).toBe(OLD);
-    // An update that waits is not a failed run, with or without a channel asked for: its entry says what to do.
-    expect(run.failed).toBe(false);
-    for (const channel of ["latest", "next"]) {
-      const asked = await upgrade({ channel });
-      expect(asked.of("opencode")).toMatchObject({ outcome: "deferred", channel: "latest", targetChannel: channel });
-      expect(asked.failed).toBe(false);
-    }
-  });
-
-  test("a pgrep that fails does not say OpenCode is not running: the update is failed and the cache stays", async () => {
-    world.opencode("1.18.25");
-    world.set((s) => {
-      if (s.opencode) s.opencode.running = "unreadable";
-    });
-    writeOpenCodeConfig('{ "plugin": ["akm-opencode"] }');
-    const folder = world.cached("akm-opencode@latest", OLD);
-    expect((await upgrade()).of("opencode")).toEqual({
-      harness: "opencode",
-      from: OLD,
-      channel: "latest",
-      outcome: "failed",
-      message: "akm could not tell whether OpenCode is running, so it left the plugin's cache as it is",
-    });
-    expect(fs.existsSync(folder)).toBe(true);
-  });
-
-  const linuxOnly = process.platform === "linux" ? test : test.skip;
-  // A real process whose program is named `opencode` and answers `--version` as that OpenCode does.
-  const running = (version: string) => {
-    const dir = fs.mkdtempSync(path.join(world.root, "running-"));
-    const program = path.join(dir, "opencode");
-    fs.writeFileSync(
-      program,
-      `#!/bin/sh\nif [ "$1" = "--version" ]; then echo ${version}; exit 0; fi\nwhile :; do sleep 1; done\n`,
-    );
-    fs.chmodSync(program, 0o755);
-    return Bun.spawn([program, "serve", "--service"], { stdout: "ignore", stderr: "ignore" });
-  };
-  linuxOnly("a running OpenCode 2 does not defer OpenCode 1's update, and a running OpenCode 1 does", async () => {
-    world.opencode("1.18.25");
-    writeOpenCodeConfig('{ "plugin": ["akm-opencode"] }');
-    for (const [version, outcome] of [
-      ["2.1.4", "updated"],
-      ["1.18.25", "deferred"],
-    ] as const) {
-      world.cached("akm-opencode@latest", OLD);
-      const service = running(version);
-      try {
-        world.set((s) => {
-          if (s.opencode) s.opencode.running = service.pid;
-        });
-        expect((await upgrade()).of("opencode")).toMatchObject({ outcome, from: OLD });
-      } finally {
-        service.kill();
-        await service.exited;
-      }
-    }
+    expect(inTrash("akm-opencode@latest")).toBe(false);
+    expect(fetchFolders()).toEqual([]);
   });
 
   test("a channel switch changes only the plugin's name in OpenCode's config", async () => {
@@ -1004,7 +959,7 @@ posixOnly("OpenCode 1", () => {
     expect(world.log().some((line) => line.includes("plugin update"))).toBe(false);
   });
 
-  test("an update OpenCode refuses is failed, with what OpenCode said and where the old build is", async () => {
+  test("an update OpenCode refuses is failed, with what OpenCode said, and the build it has stays", async () => {
     world.opencode("1.18.25");
     world.set((s) => {
       s.fail = ["opencode debug config"];
@@ -1015,8 +970,11 @@ posixOnly("OpenCode 1", () => {
     expect(run.of("opencode")).toMatchObject({
       outcome: "failed",
       from: OLD,
-      message: "`opencode debug config` failed: opencode could not do that (the old cache is in the trash)",
+      to: OLD,
+      message: "`opencode debug config` failed: opencode could not do that",
     });
+    expect(cacheVersion("akm-opencode@latest")).toBe(OLD);
+    expect(inTrash("akm-opencode@latest")).toBe(false);
     expect(run.failed).toBe(true);
   });
 
@@ -1043,7 +1001,10 @@ posixOnly("OpenCode 1", () => {
     world.opencode("1.18.25");
     writeOpenCodeConfig('{ "plugin": ["akm-opencode"] }');
     const folder = world.cached("akm-opencode@latest", OLD);
-    fs.chmodSync(path.dirname(folder), 0o555);
+    // No trash tool is on PATH, so the trash is a folder under the data home, which cannot be made here.
+    const dataHome = path.join(world.root, "xdg-data");
+    fs.mkdirSync(dataHome, { recursive: true });
+    fs.chmodSync(dataHome, 0o555);
     try {
       const run = await upgrade();
       expect(run.of("opencode")).toMatchObject({ outcome: "failed", from: OLD, to: OLD });
@@ -1051,9 +1012,24 @@ posixOnly("OpenCode 1", () => {
       expect(run.of("opencode")?.message).toEndWith(
         ". Delete that folder; OpenCode fetches the newest build when it next starts",
       );
+      expect(fetchFolders()).toEqual([]);
+    } finally {
+      fs.chmodSync(dataHome, 0o755);
+    }
+  });
+
+  notRoot("a package cache akm cannot write to is failed with that folder, and nothing is fetched", async () => {
+    world.opencode("1.18.25");
+    writeOpenCodeConfig('{ "plugin": ["akm-opencode"] }');
+    const packages = path.dirname(world.cached("akm-opencode@latest", OLD));
+    fs.chmodSync(packages, 0o555);
+    try {
+      const run = await upgrade();
+      expect(run.of("opencode")).toMatchObject({ outcome: "failed", from: OLD, to: OLD });
+      expect(run.of("opencode")?.message).toStartWith(`could not write to ${packages}: `);
       expect(world.log()).not.toContain("opencode debug config");
     } finally {
-      fs.chmodSync(path.dirname(folder), 0o755);
+      fs.chmodSync(packages, 0o755);
     }
   });
 
@@ -1072,76 +1048,6 @@ posixOnly("OpenCode 1", () => {
     } finally {
       fs.chmodSync(world.opencodeConfigDir, 0o755);
     }
-  });
-
-  linuxOnly("without pgrep a running OpenCode 1 is still found, in the process table", async () => {
-    world.opencode("1.18.25");
-    writeOpenCodeConfig('{ "plugin": ["akm-opencode"] }');
-    world.cached("akm-opencode@latest", OLD);
-    fs.rmSync(path.join(world.root, "bin", "pgrep"));
-    const service = running("1.18.25");
-    try {
-      expect((await upgrade()).of("opencode")).toMatchObject({ outcome: "deferred", message: "OpenCode is running" });
-    } finally {
-      service.kill();
-      await service.exited;
-    }
-  });
-
-  const notLinux = process.platform === "linux" ? test.skip : test;
-  notLinux("where akm cannot tell whether OpenCode is running the update is failed, not left waiting", async () => {
-    world.opencode("1.18.25");
-    writeOpenCodeConfig('{ "plugin": ["akm-opencode"] }');
-    const folder = world.cached("akm-opencode@latest", OLD);
-    fs.rmSync(path.join(world.root, "bin", "pgrep"));
-    const run = await upgrade();
-    expect(run.of("opencode")).toEqual({
-      harness: "opencode",
-      from: OLD,
-      channel: "latest",
-      outcome: "failed",
-      message: "akm could not tell whether OpenCode is running, so it left the plugin's cache as it is",
-    });
-    expect(fs.existsSync(folder)).toBe(true);
-  });
-});
-
-describe("whether a process uses this host's OpenCode cache", () => {
-  let proc: string;
-  beforeEach(() => {
-    proc = path.join(world.root, "proc");
-    fs.mkdirSync(path.join(proc, "self", "ns"), { recursive: true });
-    fs.symlinkSync("mnt:[111]", path.join(proc, "self", "ns", "mnt"));
-  });
-  function fakeProcess(pid: string, mnt?: string, cgroup?: string): void {
-    fs.mkdirSync(path.join(proc, pid, "ns"), { recursive: true });
-    if (mnt) fs.symlinkSync(mnt, path.join(proc, pid, "ns", "mnt"));
-    if (cgroup) fs.writeFileSync(path.join(proc, pid, "cgroup"), cgroup);
-  }
-
-  test("a process in akm's own mount namespace counts, even in a container-looking cgroup", () => {
-    fakeProcess("10", "mnt:[111]", "0::/system.slice/docker-abc.scope\n");
-    expect(usesHostCache("10", proc)).toBe(true);
-  });
-
-  test("a process in another mount namespace is ignored", () => {
-    fakeProcess("11", "mnt:[222]", "0::/user.slice/session-1.scope\n");
-    expect(usesHostCache("11", proc)).toBe(false);
-  });
-
-  test("with the namespace unreadable, a container cgroup is ignored and a host cgroup counts", () => {
-    fakeProcess("12", undefined, "0::/system.slice/docker-abc.scope\n");
-    fakeProcess("13", undefined, "0::/user.slice/user-1000.slice/session-3.scope\n");
-    fakeProcess("14", undefined, "0::/machine.slice/libpod-abc.scope\n");
-    expect(usesHostCache("12", proc)).toBe(false);
-    expect(usesHostCache("13", proc)).toBe(true);
-    expect(usesHostCache("14", proc)).toBe(false);
-  });
-
-  test("with nothing readable the process counts, so the update waits", () => {
-    fakeProcess("15");
-    expect(usesHostCache("15", proc)).toBe(true);
-    expect(usesHostCache("16", proc)).toBe(true);
   });
 });
 
@@ -1228,16 +1134,6 @@ posixOnly("OpenCode 2", () => {
     world.cached("akm-opencode-v2@latest", OLD);
     expect((await upgrade()).of("opencode-v2")).toMatchObject({ outcome: "updated", to: STABLE });
     expect(world.log()).toContain("opencode2 plugin update akm-opencode-v2");
-  });
-
-  test("a running OpenCode 2 does not defer it: the new build goes beside the old one", async () => {
-    world.opencode("2.1.4");
-    world.set((s) => {
-      if (s.opencode) s.opencode.running = true;
-    });
-    writeOpenCodeConfig('{ "plugins": ["akm-opencode-v2"] }');
-    world.cached("akm-opencode-v2@latest", OLD);
-    expect((await upgrade()).of("opencode-v2")).toMatchObject({ outcome: "updated" });
   });
 
   test("a channel switch keeps the entry's options, and waits for OpenCode 2 to load the edited config", async () => {
@@ -1507,12 +1403,6 @@ describe("what the terminal prints for plugins", () => {
       { harness: "claude-code", outcome: "updated", from: OLD, to: STABLE, channel: "latest" },
       { harness: "codex", outcome: "failed", from: OLD, message: "codex could not do that" },
       {
-        harness: "opencode",
-        outcome: "deferred",
-        from: OLD,
-        message: "OpenCode is running",
-      },
-      {
         harness: "opencode-v2",
         outcome: "current",
         from: STABLE,
@@ -1523,9 +1413,6 @@ describe("what the terminal prints for plugins", () => {
     ]);
     expect(printed).toContain(`Claude Code plugin updated v${OLD} → v${STABLE} (latest)`);
     expect(printed).toContain("Codex plugin failed: codex could not do that");
-    expect(printed).toContain(
-      "OpenCode plugin waits: OpenCode is running. Quit the agent, then run this command again",
-    );
     expect(printed).toContain(
       `OpenCode 2 plugin stays on next at v${STABLE}; latest has nothing newer. Run this command again when it has, or add --allow-downgrade to move back now`,
     );

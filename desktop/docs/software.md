@@ -133,7 +133,7 @@ the first step this computer needs, and a step that finishes opens the next. Not
    `powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1`, to `%LOCALAPPDATA%\akm`,
    which it adds to your user PATH.
 2. Use **Check for updates**, then **Update akm and plugins**, which is there when akm reports a newer akm or a
-   plugin update (also one that waits for its agent to close), and before any check has run. These run
+   plugin update, and before any check has run. These run
    `akm upgrade --check` and `akm upgrade`, including AKM's migration and compatibility handling, and pass the
    release channel the page shows (below) as `--channel`, so akm and every installed plugin move onto it; where they
    already follow it, that changes nothing. A Claude Code or Codex plugin whose marketplace is a folder has no

@@ -227,7 +227,7 @@ test("host checks are read-only and upgrades invoke the existing CLI, not the bu
   );
 });
 
-test("each entry of akm's plan reads in words from akm's fields alone: the plan, the stays, the not-checked and the deferred", () => {
+test("each entry of akm's plan reads in words from akm's fields alone: the plan, the stays and the not-checked", () => {
   const { plugins } = summarizeUpgrade({
     plugins: [
       {
@@ -249,7 +249,6 @@ test("each entry of akm's plan reads in words from akm's fields alone: the plan,
         message:
           "codex stays at 0.10.261131-beta; next has nothing newer; engine skew: akm@akm-plugins (Codex): installed 0.10.261131-beta (next channel) — newest release was not probed — bundles akm-cli 0.10.261130, older than the running CLI 0.10.261131; both share the same databases",
       },
-      { harness: "opencode", outcome: "deferred", channel: "latest", message: "OpenCode is running" },
       { harness: "opencode-v2", outcome: "unknown", channel: "next" },
       { harness: "codex", outcome: "unknown", channel: "latest", message: "the newest release could not be read" },
       // The channel asked for holds the build the plugin has: only the channel changes.
@@ -259,7 +258,6 @@ test("each entry of akm's plan reads in words from akm's fields alone: the plan,
   assert.deepEqual(plugins.map(planText), [
     "Update installs 0.10.261131-beta.",
     "Up to date.",
-    "Waiting. Close the agent, then update again.",
     "Could not check for a newer release. Check for updates again.",
     "Could not check for a newer release. Check for updates again.",
     "Update changes its release channel.",
@@ -615,7 +613,7 @@ test("a nonzero upgrade with no failed step says a plugin was not updated, and l
         migration: { status: "current" },
         plugins: [
           { harness: "claude-code", outcome: "current", channel: "next" },
-          { harness: "opencode", outcome: "deferred", channel: "next", message: "OpenCode is running" },
+          { harness: "opencode", outcome: "skipped", channel: "next", message: "`opencode` is not on PATH" },
         ],
       },
     },
@@ -636,19 +634,19 @@ test("a nonzero upgrade that reports nothing unfinished says akm gave no reason"
   assert.match(f.manager.snapshot().error, /did not finish, and akm gave no reason/);
 });
 
-test("a plugin akm deferred is in the plan after the update, from the check that follows (#1609-7)", async () => {
-  // akm defers the plugin of a running agent in the update and in the check after it.
+test("a plugin still to update is in the plan after the update, from the check that follows (#1609-7)", async () => {
+  // The update left a plugin as it was, and the check after it says so again.
   const body = {
     currentVersion: "0.10.261104",
     latestVersion: "0.10.261104",
     updateAvailable: false,
-    plugins: [{ harness: "opencode", outcome: "deferred", message: "OpenCode is running", backups: ["/secret"] }],
+    plugins: [{ harness: "opencode", outcome: "pending", message: "akm's own log", backups: ["/secret"] }],
   };
   const f = await hostFixture({ extra: (args) => (args[0] === "upgrade" ? JSON.stringify(body) : undefined) });
   f.manager.start("upgrade-cli");
   await f.manager.pending;
   let snapshot = f.manager.snapshot();
-  assert.deepEqual(snapshot.upgrade.plugins, [{ harness: "opencode", outcome: "deferred" }]);
+  assert.deepEqual(snapshot.upgrade.plugins, [{ harness: "opencode", outcome: "pending" }]);
   assert.equal(snapshot.receipt, undefined, "akm stayed where it was, so nothing is said of it");
   // The follow-up check fails after the action went through: a partial outcome, the receipt stays.
   const g = await hostFixture({

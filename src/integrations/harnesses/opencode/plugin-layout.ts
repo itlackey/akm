@@ -38,9 +38,9 @@ export interface OpenCodeFlavor {
   /** The `opencode` arguments that install the plugin as `spec` where OpenCode has none. */
   install: (spec: string) => string[];
   /**
-   * Whether `refresh` re-creates a cache that was moved away first (OpenCode 1, which must not be running: its
-   * cache is replaced under it). Otherwise `refresh` installs the new build beside the old one and the running
-   * OpenCode keeps the old build until it restarts (OpenCode 2's `plugin update`), so nothing is moved or deferred.
+   * Whether `refresh` only fills a cache that has no folder for the spec (OpenCode 1): it is run on an empty cache
+   * home and the fetched folder takes the cached one's place. Otherwise `refresh` installs the new build beside the
+   * old one (OpenCode 2's `plugin update`). Either way a running OpenCode loads the new build when it restarts.
    */
   replacesCache: boolean;
 }

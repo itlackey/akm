@@ -78,7 +78,6 @@ const PLUGIN_OUTCOMES = [
   "updated",
   "current",
   "skipped",
-  "deferred",
   "failed",
   "pending",
   "unknown",

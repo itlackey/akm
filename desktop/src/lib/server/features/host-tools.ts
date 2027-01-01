@@ -672,7 +672,7 @@ function upgradeFailure(summary: UpgradeSummary): SoftwareError | undefined {
 
 /** A nonzero exit with no failed step: a plugin left as it was (its row says which, and what to do), else akm's own sentence. */
 function unfinished(summary: UpgradeSummary, message: string | undefined): string {
-  if (summary.plugins?.some((item) => item.outcome === "deferred" || item.outcome === "skipped"))
+  if (summary.plugins?.some((item) => item.outcome === "skipped"))
     return "The update did not finish: a plugin was not updated. Its row says what to do.";
   return summary.upgraded === false && message
     ? `The update did not finish. akm reported: ${message.replace(/\.$/, "")}.`

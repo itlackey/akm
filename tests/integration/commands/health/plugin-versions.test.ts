@@ -108,22 +108,6 @@ posixOnly("the plugin advisories of akm health", () => {
     ]);
   });
 
-  test("an update that waits for OpenCode to close says to quit it first", async () => {
-    world.opencode("1.18.25");
-    world.set((s) => {
-      if (s.opencode) s.opencode.running = true;
-    });
-    fs.writeFileSync(path.join(world.opencodeConfigDir, "opencode.json"), '{ "plugin": ["akm-opencode"] }');
-    world.cached("akm-opencode@latest", OLD);
-    expect(await advisories()).toMatchObject([
-      {
-        name: "opencode-plugin-version",
-        status: "warn",
-        message: `The OpenCode plugin is ${OLD}; ${STABLE} is published on latest. Quit the agent, then run \`akm upgrade\`.`,
-      },
-    ]);
-  });
-
   test("a plugin held to one build that is not fetched yet has no advisory", async () => {
     world.opencode("1.18.25");
     fs.writeFileSync(path.join(world.opencodeConfigDir, "opencode.json"), '{ "plugin": ["akm-opencode@0.10.100"] }');

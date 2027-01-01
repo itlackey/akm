@@ -300,8 +300,6 @@ function formatUpgradePluginLines(r: Record<string, unknown>): string[] {
       lines.push(p.from === p.to ? `${name} now follows ${channel} at v${p.to}` : `${name} updated ${move}`);
     else if (p.outcome === "pending")
       lines.push(p.from === p.to ? `${name} would move to ${channel}` : `${name} ${move} available`);
-    else if (p.outcome === "deferred")
-      lines.push(`${name} waits: ${p.message}. Quit the agent, then run this command again`);
     else if (p.outcome !== "current")
       // A failed switch may have moved the plugin's channel before it stopped: the channel it follows now is said.
       lines.push(

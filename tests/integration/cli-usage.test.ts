@@ -859,14 +859,14 @@ test("akm upgrade's result is noted: upgraded, how akm is installed, the migrati
     migration: { status: "current" },
     plugins: [
       { harness: "claude-code", outcome: "failed", message: "PRIVATE_MESSAGE" },
-      { harness: "opencode-v2", outcome: "deferred" },
+      { harness: "opencode-v2", outcome: "skipped" },
     ],
   });
   expect(takeUsageOutcome().notes).toEqual([
     "install_bun",
     "migration_current",
     "plugin_claude-code_failed",
-    "plugin_opencode-v2_deferred",
+    "plugin_opencode-v2_skipped",
     "upgraded",
   ]);
 });

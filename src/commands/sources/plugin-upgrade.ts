@@ -81,14 +81,6 @@ async function upgradePlugin(plugin: HarnessPlugin, run: PluginRun): Promise<Plu
   const order = newest === undefined || from === undefined ? 1 : semverOrder(newest, from);
   // Nothing newer on the channel it follows, or a channel that would move it back: the plugin stays as it is.
   if (switching ? order < 0 && !run.allowDowngrade : order <= 0) return { ...entry, outcome: "current", to: from };
-  let busy: string | undefined;
-  try {
-    busy = found.busy?.();
-  } catch (error) {
-    // The harness could not say whether it is running: nothing is changed under it, and the entry keeps what was read.
-    return { ...entry, outcome: "failed", message: toErrorMessage(error) };
-  }
-  if (busy) return { ...entry, outcome: "deferred", to: newest, message: busy };
   // `pending` is a run that would change something: the build, or only the channel the plugin follows.
   if (run.dryRun) return { ...entry, outcome: "pending", to: newest };
 
@@ -237,7 +229,7 @@ export async function runUpgrade(
     mode: "upgrade",
     result: { ...upgraded, ...channelFields, ...stays, plugins: updated },
     // The install may have succeeded, but an upgrade whose migration is blocked or could not run is not done, and
-    // neither is one that left a plugin failed. A plugin that waits for its agent to close says so in its entry.
+    // neither is one that left a plugin failed.
     failed: migrationFailed || channelNotRecorded !== undefined || updated.some((p) => p.outcome === "failed"),
   };
 }

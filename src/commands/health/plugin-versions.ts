@@ -56,7 +56,7 @@ export async function collectPluginVersionAdvisories(
         ...base,
         status: stale ? "warn" : "pass",
         message: stale
-          ? `${installed}; ${to} is published on ${channel}. ${outcome === "deferred" ? "Quit the agent, then run" : "Run"} \`akm upgrade\`.`
+          ? `${installed}; ${to} is published on ${channel}. Run \`akm upgrade\`.`
           : `${installed}, the newest on ${channel}.`,
         evidence: { ...evidence, availableVersion: to, stale },
       },
