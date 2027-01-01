@@ -7,7 +7,7 @@ import { GLOBAL_OUTPUT_ARGS, output, runWithJsonErrors } from "../cli/shared";
 import { UsageError } from "../core/errors";
 import { isTerminal } from "../core/stdio";
 import { plainize } from "../core/tty";
-import { isQuiet, warnOnce } from "../core/warn";
+import { isQuiet } from "../core/warn";
 import { getOutputMode } from "../output/context";
 
 /**
@@ -100,7 +100,7 @@ export const setupCommand = defineCommand({
     learning: {
       type: "string",
       description:
-        "on|off: turn background learning on or off on this host, for all bundles. Writes improve.enabled and nothing else; alone it needs no --yes",
+        "on|off: turn background learning on or off on this host, for all bundles. Alone it writes only improve.enabled and needs no --yes; with a setup it is written in the same save",
     },
     // Declared as the POSITIVE name with `default: true` so citty's native
     // `--no-<name>` negation (it strips a leading `--no-` from ANY token and
@@ -136,27 +136,19 @@ export const setupCommand = defineCommand({
         embeddingEndpoint: args["embedding-endpoint"],
         embeddingApiKeyEnv: args["embedding-api-key-env"],
       });
-      if (args.learning !== undefined) {
-        // Alone it is one step: it writes the one switch and nothing else.
-        if (args.learning !== "on" && args.learning !== "off")
-          throw new UsageError("--learning takes `on` or `off`.", "INVALID_FLAG_VALUE");
-        if (hasSetupFlags(flags) || args.from || args.dir)
-          throw new UsageError(
-            "--learning runs on its own; do not combine it with --endpoint, --harness, --dir or the other answer flags.",
-            "INVALID_FLAG_VALUE",
-          );
-        for (const [given, flag] of [
-          [args.yes, "--yes"],
-          [noProbe, "--no-probe"],
-          [noInit, "--no-init"],
-        ] as const)
-          if (given) warnOnce(`setup-learning:${flag}`, `[setup] ${flag} is ignored with --learning.`);
+      if (args.learning !== undefined && args.learning !== "on" && args.learning !== "off")
+        throw new UsageError("--learning takes `on` or `off`.", "INVALID_FLAG_VALUE");
+      // Whether a flag answers a setup question; `--learning` is not one.
+      const answered = hasSetupFlags(flags);
+      if (args.learning !== undefined) flags.learning = args.learning === "on";
+      // Alone it is one step: it writes the one switch and nothing else. Beside a setup, that setup writes it.
+      if (flags.learning !== undefined && !args.yes && !args.from && !args.dir && !answered) {
         const { setLearning } = await import("../setup/learning");
-        output("setup", { learning: setLearning(args.learning === "on") });
+        output("setup", { learning: setLearning(flags.learning) });
         return;
       }
       if (args.from) {
-        if (hasSetupFlags(flags) && !args.yes) {
+        if (answered && !args.yes) {
           throw new UsageError(
             "--from takes --endpoint, --harness and the other answer flags only with --yes.",
             "INVALID_FLAG_VALUE",
