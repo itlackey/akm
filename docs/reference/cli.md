@@ -327,7 +327,7 @@ unless `--yes` or `--from` is given.
 | `--from <file>` | A config file (JSON or YAML) to merge |
 | `--dir <path>`, `--no-init` | The bundle directory; skip scaffolding it |
 | `--learning <on\|off>` | Background learning: see [setup --learning](#setup---learning) |
-| `--no-probe` | Offline: nothing is contacted or downloaded. The endpoint's models are not listed, so a connection added this way has no model until `akm models set` names one, and the built-in embedder's runtime and model are downloaded by the first `akm index` |
+| `--no-probe` | Offline: no network probe is made and nothing is downloaded. The chosen agent programs' own CLIs still run locally (`--version`, and `opencode debug config` to read OpenCode's models). The endpoint's models are not listed, so a connection added this way has no model until `akm models set` names one, and the built-in embedder's runtime and model are downloaded by the first `akm index` |
 
 `akm setup --dir <path>` makes `<path>` the default bundle and drops the previous
 default bundle's entry from the config (its files stay on disk). The result's
