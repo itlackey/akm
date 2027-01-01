@@ -169,7 +169,15 @@ describe("tasks run attempt observability", () => {
       ["task", "run", "stash//tasks/config-preflight"],
       "config-preflight",
     ],
-    // A nested id is no working-stash task name: it keeps its concept id.
+    // A task in a subfolder of tasks/ is recorded under the id its runs have.
+    [
+      "malformed",
+      '{"configVersion":',
+      "INVALID_CONFIG_FILE",
+      ["run", "stash//tasks/coding/config-preflight"],
+      "coding/config-preflight",
+    ],
+    // A ref outside the task type's folder keeps its concept id.
     [
       "malformed",
       '{"configVersion":',

@@ -66,10 +66,11 @@ export function normaliseTaskId(raw: string): string {
 /**
  * Validate an adapter component-relative task identity.
  *
- * Native `akm` task authoring remains deliberately flat and continues to use
- * {@link validateTaskId}. The standalone `akm-task` adapter, however, derives
- * identity from the complete extensionless path beneath its configured
- * component root. Validate every path segment with the portable task-id rules
+ * Native `akm` task authoring (`akm import`, `akm task add`) writes a task
+ * directly under `tasks/` and continues to use {@link validateTaskId}. A task
+ * kept in a subfolder of `tasks/`, and every task of the standalone `akm-task`
+ * adapter, takes its identity from the complete extensionless path beneath
+ * that folder. Validate every path segment with the portable task-id rules
  * without collapsing the `/` separators that distinguish physical owners.
  */
 export function validateTaskConceptId(id: string): string {
