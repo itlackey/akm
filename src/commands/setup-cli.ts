@@ -165,8 +165,7 @@ export const setupCommand = defineCommand({
           dir: args.dir,
           noInit,
           noProbe,
-          flags,
-          learning,
+          flags: { ...flags, learning },
           applyDefaults: args.yes,
         });
         output("setup", result);
@@ -174,7 +173,7 @@ export const setupCommand = defineCommand({
       } else if (args.yes) {
         // Defaults mode — no prompts
         const { runSetupWithDefaults } = await import("../setup/setup");
-        const result = await runSetupWithDefaults({ dir: args.dir, noInit, noProbe, flags, learning });
+        const result = await runSetupWithDefaults({ dir: args.dir, noInit, noProbe, flags: { ...flags, learning } });
         output("setup", result);
         printSetupTtyHint(result);
       } else {
@@ -189,7 +188,7 @@ export const setupCommand = defineCommand({
           );
         }
         const { runSetupWizard } = await import("../setup/setup");
-        await runSetupWizard({ dir: args.dir, noInit, noProbe, flags, learning });
+        await runSetupWizard({ dir: args.dir, noInit, noProbe, flags: { ...flags, learning } });
       }
     });
   },

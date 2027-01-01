@@ -55,8 +55,9 @@ export function learningStatus(config: AkmConfig = loadConfig()) {
   };
 }
 
-/** `config` with learning off (`improve.enabled: false`) or on (without it, and without any legacy off). */
-export function withLearning(config: AkmConfig, on: boolean): AkmConfig {
+/** `config` with learning off (`improve.enabled: false`) or on (without it, and without any legacy off); unchanged when `on` is undefined. */
+export function withLearning(config: AkmConfig, on: boolean | undefined): AkmConfig {
+  if (on === undefined) return config;
   if (!on) return setConfigValue(config, "improve.enabled", "false");
   let updated = config;
   for (const key of ["improve.enabled", ...legacyOff(config)]) {

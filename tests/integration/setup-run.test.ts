@@ -4,6 +4,7 @@ import path from "node:path";
 import { _setClackForTests } from "../../src/cli/clack";
 import { _setAkmInitForTests } from "../../src/commands/sources/init";
 import { loadUserConfig, resetConfigCache } from "../../src/core/config/config";
+import { _setWarnSinkForTests } from "../../src/core/warn";
 import type { IndexResponse } from "../../src/indexer/indexer";
 import { _setAkmIndexForTests } from "../../src/indexer/indexer";
 import { _setAgentDetectForTests } from "../../src/integrations/agent";
@@ -354,6 +355,32 @@ describe("runSetupWizard", () => {
     const config = loadUserConfig();
     expect(() => resolveTarget({ config, modelWork: true, layers: [] })).toThrow(/set not to run akm's model calls/);
     expect(resolveTarget({ config, modelWork: false, layers: [] })).toMatchObject({ kind: "harness", name: "gemini" });
+  });
+
+  test("--harness naming none of the configured ones: the wizard asks, and warns nothing", async () => {
+    installSetupSeams();
+    installHarness("gemini");
+    writeSandboxConfig({ semanticSearchMode: "off", harnesses: { gemini: {} } });
+    resetConfigCache();
+    const warned: string[] = [];
+    _setWarnSinkForTests((level, args) => {
+      if (level === "warn") warned.push(args.map(String).join(" "));
+    });
+
+    promptState.multiselects.push(["gemini"], [...DEFAULT_REGISTRY_URLS], [], []);
+    promptState.confirms.push(true, true, false);
+    promptState.texts.push("");
+    promptState.selects.push("default", "off", "done", "json", "brief");
+
+    try {
+      await runSetupWizard({ flags: { harness: ["claude"] } });
+    } finally {
+      _setWarnSinkForTests(undefined);
+    }
+
+    expect(promptState.trace.some((line) => line.startsWith("[multiselect] Which agent programs"))).toBe(true);
+    expect(warned.join("\n")).not.toContain("changes nothing");
+    expect(readSavedConfig().harnesses).toEqual({ gemini: {} });
   });
 
   test("saying yes keeps the harness for model calls, and a rerun that says yes clears an earlier no", async () => {
