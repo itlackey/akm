@@ -113,6 +113,16 @@ export const APPROVED_ROWS: ReadonlySet<string> = new Set([
   "R7",
   // R8 (#1096): named prose playbooks move to commands, which the migration advisory now explains.
   "R8",
+  // R9 (0.10.261214): `akm search --detail full` prints each hit whole, and a hit carries the asset's title when it has
+  // one. Pending the owner's confirmation.
+  "R9",
+  // R10 (#2004, 0.10.261211): `akm proposal show` reads an older archived proposal that kept its body but recorded no
+  // change, where it failed with exit 70. Pending the owner's confirmation.
+  "R10",
+  // R11 (0.10.261214): an index reads only the files that changed and a full build writes each search row once, so
+  // `index_dir_state` has a `file_stats` column and a full build's progress says the full-text index is current.
+  // Pending the owner's confirmation.
+  "R11",
 ]);
 
 /** True when `row` names only approved §0.2 rows (`A3`, or `A3+A5`). */
