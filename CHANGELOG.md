@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.261216] - 2027-01-01
+
 ### Fixed
 
 - A task kept in a subfolder of `tasks/` (`tasks/coding/nightly.yml`) runs, and `akm doctor explain`, `akm doctor log --task` and `akm task enable | disable` take it, by the ref `akm search` shows for it. They refused it with "The native akm adapter accepts only a bare task id or tasks/<id>". The folder is part of the task's id (`coding/nightly`), and its old log files are purged like any other task's. `akm setup`'s task review and the workspace's `tasks.list` still show only the tasks directly under `tasks/`.
