@@ -24,7 +24,7 @@
 import type { SessionLogHarness } from "../../session-logs/types";
 import type { AkmHarness } from "../harness";
 import { opencodeBuilder } from "./agent-builder";
-import { openCodePlugins, openCodeSmallModel } from "./plugin";
+import { openCodePlugins } from "./plugin";
 import { OpenCodeProvider } from "./session-log";
 import { OPENCODE_BIN } from "./version";
 
@@ -44,15 +44,6 @@ export class OpencodeHarness implements AkmHarness {
   readonly setupDetectionDir = ".config/opencode";
   readonly build = opencodeBuilder.build;
   readonly profile = { bin: OPENCODE_BIN, args: [] };
-  /**
-   * OpenCode's models depend on the provider, so akm ships none: its fast calls take the user's own `small_model`
-   * when their OpenCode config sets one, read each time so a change there applies. Everything else runs on
-   * OpenCode's own default model.
-   */
-  get models(): Readonly<Record<string, string>> | undefined {
-    const small = openCodeSmallModel();
-    return small ? { fast: small } : undefined;
-  }
   // ── Workflow-engine descriptor ────────────
   // Session-id env marker for run attribution.
   readonly identityEnv = ["OPENCODE_SESSION_ID"] as const;

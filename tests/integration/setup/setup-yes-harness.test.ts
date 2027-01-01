@@ -21,12 +21,20 @@ let home: string;
 beforeEach(() => {
   storage = withIsolatedAkmStorage({ AKM_BUNDLE_DIR: undefined });
   home = path.join(storage.root, "home");
-  opencodeConfig = undefined;
+  searchPath = process.env.PATH;
   fs.mkdirSync(home);
 });
 afterEach(() => storage.cleanup());
 
-let opencodeConfig: string | undefined;
+let searchPath: string | undefined;
+
+/** A fake `opencode` alone on PATH (with the system's own tools): `script` is its shell body. */
+function fakeOpencode(script: string) {
+  const bin = path.join(storage.root, "bin");
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(bin, "opencode"), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+  searchPath = `${bin}${path.delimiter}/usr/bin${path.delimiter}/bin`;
+}
 
 async function setup(...args: string[]) {
   const child = Bun.spawn([process.execPath, CLI, "setup", "--yes", "--no-probe", ...args], {
@@ -34,8 +42,7 @@ async function setup(...args: string[]) {
       ...process.env,
       HOME: home,
       AKM_NO_TELEMETRY: "1",
-      OPENCODE_CONFIG: opencodeConfig,
-      OPENCODE_CONFIG_DIR: undefined,
+      PATH: searchPath,
     },
     stdout: "pipe",
     stderr: "pipe",
@@ -46,7 +53,7 @@ async function setup(...args: string[]) {
     child.exited,
   ]);
   if (code !== 0) throw new Error(`akm setup ${args.join(" ")} exited ${code}: ${stderr}`);
-  return JSON.parse(stdout) as { runs: { modelCalls: string; agentWork: string } };
+  return { ...(JSON.parse(stdout) as { runs: { modelCalls: string; agentWork: string } }), stderr };
 }
 const saved = () => JSON.parse(fs.readFileSync(getConfigPath(), "utf8"));
 
@@ -57,37 +64,54 @@ describe("akm setup --yes --harness: the fast model", () => {
     expect(result.runs.agentWork).toBe('harness "codex" (gpt-6.1-sol)');
   });
 
-  test("opencode runs model calls on the small_model its own config names, and agent work on its default", async () => {
-    const dir = path.join(storage.configDir, "opencode");
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, "opencode.json"), JSON.stringify({ small_model: "anthropic/claude-haiku-4-5" }));
-    const result = await setup("--harness", "opencode");
-    expect(result.runs.modelCalls).toStartWith('harness "opencode" (anthropic/claude-haiku-4-5)');
-    expect(result.runs.agentWork).toBe('harness "opencode"');
-  });
-
-  test("opencode: $OPENCODE_CONFIG's small_model wins over the global config's, as OpenCode loads it later", async () => {
-    const dir = path.join(storage.configDir, "opencode");
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, "opencode.json"), JSON.stringify({ small_model: "global/small" }));
-    opencodeConfig = path.join(storage.root, "custom.json");
-    fs.writeFileSync(opencodeConfig, JSON.stringify({ small_model: "custom/small" }));
-    const result = await setup("--harness", "opencode");
-    expect(result.runs.modelCalls).toStartWith('harness "opencode" (custom/small)');
-  });
-
-  test("opencode without a small_model runs on its own default model", async () => {
-    const result = await setup("--harness", "opencode");
-    expect(result.runs.modelCalls).toStartWith('harness "opencode",');
-    expect(result.runs.agentWork).toBe('harness "opencode"');
-  });
-
   test("claude keeps Haiku and Sonnet", async () => {
     const result = await setup("--harness", "claude");
     expect(result.runs.modelCalls).toBe(
       'harness "claude" (claude-haiku-4-5-20251001), limited to reading and searching',
     );
     expect(result.runs.agentWork).toBe('harness "claude" (claude-sonnet-4-6)');
+  });
+});
+
+describe("akm setup --yes --harness opencode: the small_model OpenCode reports", () => {
+  test("is written as its fast model; agent work stays on OpenCode's default", async () => {
+    fakeOpencode(
+      `[ "$1 $2" = "debug config" ] && echo '{"model":"big/one","small_model":"anthropic/claude-haiku-4-5"}'`,
+    );
+    const result = await setup("--harness", "opencode");
+    expect(result.runs.modelCalls).toStartWith('harness "opencode" (anthropic/claude-haiku-4-5)');
+    expect(result.runs.agentWork).toBe('harness "opencode"');
+    expect(saved().harnesses).toEqual({ opencode: { models: { fast: "anthropic/claude-haiku-4-5" } } });
+  });
+
+  for (const [name, script, reason] of [
+    ["sets no small_model", `echo '{"model":"big/one"}'`, "OpenCode's config sets no small_model"],
+    ["exits non-zero", "echo 'bad config' >&2; exit 3", "`opencode debug config` failed: bad config"],
+    ["prints no JSON", "echo 'not json'", "`opencode debug config` printed no JSON"],
+  ] as const) {
+    test(`writes no model, warns once and goes on when OpenCode ${name}`, async () => {
+      fakeOpencode(script);
+      const result = await setup("--harness", "opencode");
+      expect(result.runs.modelCalls).toStartWith('harness "opencode",');
+      expect(saved().harnesses).toEqual({ opencode: {} });
+      expect(result.stderr.split(reason)).toHaveLength(2);
+    });
+  }
+
+  test("writes no model, warns once and goes on when opencode is not on PATH", async () => {
+    searchPath = `/usr/bin${path.delimiter}/bin`;
+    const result = await setup("--harness", "opencode");
+    expect(saved().harnesses).toEqual({ opencode: {} });
+    expect(result.stderr.split("`opencode debug config` could not run").length).toBe(2);
+  });
+
+  // The real OpenCode: a small_model set only in `config.json`, a file akm never reads itself.
+  test.skipIf(!Bun.which("opencode"))("the real OpenCode's own merge decides: config.json alone", async () => {
+    const dir = path.join(storage.configDir, "opencode");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ small_model: "anthropic/from-config-json" }));
+    await setup("--harness", "opencode");
+    expect(saved().harnesses).toEqual({ opencode: { models: { fast: "anthropic/from-config-json" } } });
   });
 });
 
