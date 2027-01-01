@@ -45,13 +45,18 @@ export interface HarnessPlugin {
 export const READ_TIMEOUT_MS = 30_000;
 export const REFRESH_TIMEOUT_MS = 120_000;
 
-type CommandFailure = { ok: false; missing: boolean; error: string; status?: number };
+type CommandFailure = { ok: false; missing: boolean; error: string };
 type CommandResult = { ok: true; stdout: string } | CommandFailure;
 
-export function runCommand(command: string, args: string[], timeoutMs: number, opts?: { cwd?: string }): CommandResult {
+export function runCommand(
+  command: string,
+  args: string[],
+  timeoutMs: number,
+  opts?: { cwd?: string; env?: Record<string, string> },
+): CommandResult {
   const result = childProcess.spawnSync(command, args, {
     encoding: "utf8",
-    env: childProcessEnv(),
+    env: { ...childProcessEnv(), ...opts?.env },
     stdio: "pipe",
     timeout: timeoutMs,
     killSignal: "SIGKILL",
@@ -69,7 +74,7 @@ export function runCommand(command: string, args: string[], timeoutMs: number, o
     const said = (result.stderr ?? "").trim() || (result.stdout ?? "").trim() || `exit code ${result.status}`;
     // What the program said, without the stack trace some print under it.
     const detail = said.replace(/\n\s+at .*/g, "");
-    return { ok: false, missing: false, error: `\`${label}\` failed: ${detail}`, status: result.status ?? undefined };
+    return { ok: false, missing: false, error: `\`${label}\` failed: ${detail}` };
   }
   return { ok: true, stdout: result.stdout ?? "" };
 }
@@ -126,8 +131,6 @@ export interface InstalledPlugin {
   version: string | undefined;
   /** The channel the plugin follows; none when it comes from a source that has no release channels. */
   channel: PluginChannel | undefined;
-  /** Why the plugin cannot change now, for a harness that must not be running while it does. */
-  busy?: () => string | undefined;
   /** Makes the harness follow `channel`. */
   follow: (channel: UpgradeChannel) => Promise<string | undefined>;
   /** Runs the harness's updater. */

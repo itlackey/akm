@@ -11,7 +11,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { existingFileMode, IS_WINDOWS, parseJsonc, toErrorMessage, writeFileAtomic } from "../../../core/common";
+import { existingFileMode, parseJsonc, toErrorMessage, writeFileAtomic } from "../../../core/common";
 import { moveToTrash } from "../../../core/trash";
 import { sleepSync } from "../../../runtime";
 import type { UpgradeChannel } from "../../../sources/types";
@@ -21,12 +21,11 @@ import {
   type PluginInstallPlan,
   type PluginRead,
   type PluginState,
-  READ_TIMEOUT_MS,
   runCommand,
 } from "../plugin";
 import { OPENCODE_V1, OPENCODE_V2, type OpenCodeFlavor, readPackageVersion } from "./plugin-layout";
 import { opencodeCacheDir, opencodeConfigDir } from "./roots";
-import { detectOpencodeMajor, isOpencode2, OPENCODE_BIN, resolveOpencodeBin } from "./version";
+import { detectOpencodeMajor, OPENCODE_BIN, resolveOpencodeBin } from "./version";
 
 const namesPackage = (spec: string, pkg: string) => spec === pkg || spec.startsWith(`${pkg}@`);
 
@@ -100,99 +99,7 @@ function scanOpenCodeConfig(
   return { notList };
 }
 
-const CONTAINER_CGROUP = /docker|containerd|podman|libpod|lxc/;
-
-/**
- * Whether the process could use this host's OpenCode cache. A process in another mount namespace (a container's
- * `opencode serve`) has its own cache; when that cannot be read, a container cgroup says the same. Anything
- * unreadable counts as a host process, so the answer errs towards deferring.
- */
-export function usesHostCache(pid: string, procRoot = "/proc"): boolean {
-  try {
-    return fs.readlinkSync(`${procRoot}/${pid}/ns/mnt`) === fs.readlinkSync(`${procRoot}/self/ns/mnt`);
-  } catch {
-    // not readable (another user's process, or no such namespace file): look at the cgroup instead
-  }
-  try {
-    // asset-io: host process table
-    return !CONTAINER_CGROUP.test(fs.readFileSync(`${procRoot}/${pid}/cgroup`, "utf8"));
-  } catch {
-    return true;
-  }
-}
-
-/**
- * Whether the process is OpenCode 2 or later, which keeps its plugins in another folder: the program it runs says so
- * itself. Only this user's processes are asked, by the full path the process gives, and anything else counts as
- * OpenCode 1.
- */
-function runsOpencode2(pid: string): boolean {
-  try {
-    // asset-io: host process table
-    if (fs.statSync(`/proc/${pid}`).uid !== process.getuid?.()) return false;
-    const exe = fs.readlinkSync(`/proc/${pid}/exe`);
-    // asset-io: host process table
-    const argv = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
-    // A Node-wrapped OpenCode is a script of that name, run by its full path as the interpreter's first argument.
-    const script = argv[1] ?? "";
-    const program =
-      path.basename(exe) === "opencode"
-        ? exe
-        : path.isAbsolute(script) && path.basename(script) === "opencode"
-          ? script
-          : undefined;
-    return program !== undefined && isOpencode2(program);
-  } catch {
-    return false;
-  }
-}
-
-/** Whether an OpenCode 1 is running (its plugin cache would be replaced under it). `undefined` when that cannot be told. */
-function openCode1Running(): boolean | undefined {
-  if (IS_WINDOWS) {
-    const tasks = runCommand("tasklist", ["/FI", "IMAGENAME eq opencode.exe", "/NH"], READ_TIMEOUT_MS);
-    return tasks.ok ? /opencode\.exe/i.test(tasks.stdout) : undefined;
-  }
-  const linux = process.platform === "linux";
-  // Linux can tell which cache a process uses and which OpenCode it is; elsewhere any OpenCode counts.
-  const uses = (pid: string) => !linux || (usesHostCache(pid) && !runsOpencode2(pid));
-  // `-f` because a Node-wrapped opencode shows up as `node …/opencode`; the
-  // pattern needs `opencode` to be a whole path segment so `akm-opencode`
-  // in some other command's arguments does not match.
-  const pgrep = runCommand("pgrep", ["-f", "(^|/)opencode( |$)"], READ_TIMEOUT_MS);
-  if (pgrep.ok) return pgrep.stdout.split(/\s+/).some((pid) => /^\d+$/.test(pid) && uses(pid));
-  if (pgrep.status === 1) return false; // nothing matched
-  // A `pgrep` that failed did not say; with none, Linux has the process table itself.
-  if (!pgrep.missing || !linux) return undefined;
-  try {
-    // asset-io: host process table
-    return fs.readdirSync("/proc").some((pid) => {
-      if (!/^\d+$/.test(pid) || Number(pid) === process.pid) return false;
-      try {
-        // asset-io: host process table
-        const argv = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
-        return argv.slice(0, 2).some((arg) => path.basename(arg) === "opencode") && uses(pid);
-      } catch {
-        return false;
-      }
-    });
-  } catch {
-    return undefined;
-  }
-}
-
 const PREFETCH_TIMEOUT_MS = 180_000;
-
-/**
- * Why OpenCode 1's plugin cannot change now: its cache would be replaced under a running OpenCode 1. When akm cannot
- * tell whether one is running, quitting OpenCode would not change that, so it is a failure and not a wait.
- */
-function busy(): string | undefined {
-  const running = openCode1Running();
-  if (running === undefined)
-    throw new Error("akm could not tell whether OpenCode is running, so it left the plugin's cache as it is");
-  return running ? "OpenCode is running" : undefined;
-}
 
 /** Sets one key of OpenCode's config file, keeping its comments and every other setting. */
 async function writeJsonKey(file: string, keys: (string | number)[], value: unknown): Promise<void> {
@@ -220,7 +127,8 @@ function read(flavor: OpenCodeFlavor): PluginRead {
   const { pkg } = flavor;
   const { spec } = configured;
   // OpenCode resolves a bare name to `@latest`.
-  const folder = path.join(opencodeCacheDir(), flavor.cacheFolder(spec === pkg ? `${pkg}@latest` : spec));
+  const cacheFolder = flavor.cacheFolder(spec === pkg ? `${pkg}@latest` : spec);
+  const folder = path.join(opencodeCacheDir(), cacheFolder);
   // asset-io: install
   const cached = fs.existsSync(folder);
   const modules = cached ? flavor.nodeModulesDir(folder) : undefined;
@@ -236,31 +144,40 @@ function read(flavor: OpenCodeFlavor): PluginRead {
   if (skip) return { skip, ...installed };
   return {
     ...installed,
-    ...(flavor.replacesCache ? { busy } : {}),
     // The one spec string in OpenCode's config; its comments, options and every other setting stay.
     follow: async (channel) => {
       await writeJsonKey(configured.file, configured.jsonPath, channel === "next" ? `${pkg}@next` : pkg);
       return undefined;
     },
-    update: () => update(flavor, bin, spec, folder),
+    update: () => update(flavor, bin, spec, cacheFolder),
   };
 }
 
-/** OpenCode 1 never refreshes a cached spec, so its cache is moved to the trash for OpenCode to fetch again; OpenCode 2 has `plugin update`. */
-function update(flavor: OpenCodeFlavor, bin: string, spec: string, folder: string): string | undefined {
-  // asset-io: install
-  const replaced = flavor.replacesCache && fs.existsSync(folder);
-  if (replaced) {
-    try {
-      moveToTrash(folder);
-    } catch (error) {
-      return `could not move ${folder} to the trash: ${toErrorMessage(error)}. Delete that folder; OpenCode fetches the newest build when it next starts`;
-    }
-  }
+/**
+ * OpenCode 1 never refreshes a cached spec, so it fetches the newest build into an empty cache home and that folder
+ * takes the cached one's place, which goes to the trash. An OpenCode 1 that is running keeps what it has loaded and
+ * reads anything else from the new folder; it loads the new build when it restarts. OpenCode 2 has `plugin update`.
+ */
+function update(flavor: OpenCodeFlavor, bin: string, spec: string, cacheFolder: string): string | undefined {
+  const folder = path.join(opencodeCacheDir(), cacheFolder);
   // From a temp dir, so no project's opencode.json is read.
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "akm-opencode-prefetch-"));
+  // In the cached folder's own directory, so the fetched folder takes its place with a rename. One name: a run
+  // that was stopped leaves it, and the next run starts by removing it.
+  const fetchHome = flavor.replacesCache ? path.join(path.dirname(folder), "akm-opencode-fetch") : undefined;
   try {
-    let refresh = runCommand(bin, flavor.refresh(spec), PREFETCH_TIMEOUT_MS, { cwd: workDir });
+    if (fetchHome) {
+      try {
+        // asset-io: install
+        fs.rmSync(fetchHome, { recursive: true, force: true });
+        // asset-io: install
+        fs.mkdirSync(fetchHome, { recursive: true });
+      } catch (error) {
+        return `could not write to ${path.dirname(folder)}: ${toErrorMessage(error)}`;
+      }
+    }
+    const env = fetchHome ? { XDG_CACHE_HOME: fetchHome } : undefined;
+    let refresh = runCommand(bin, flavor.refresh(spec), PREFETCH_TIMEOUT_MS, { cwd: workDir, env });
     // OpenCode 2's background service answers "Plugin is not configured" until it has loaded the config as it is
     // now, which takes it a few seconds after a start or an edit, and it has no command that waits. Ask again.
     for (
@@ -269,17 +186,29 @@ function update(flavor: OpenCodeFlavor, bin: string, spec: string, folder: strin
       asked++
     ) {
       sleepSync(3000);
-      refresh = runCommand(bin, flavor.refresh(spec), PREFETCH_TIMEOUT_MS, { cwd: workDir });
+      refresh = runCommand(bin, flavor.refresh(spec), PREFETCH_TIMEOUT_MS, { cwd: workDir, env });
     }
-    const kept = replaced ? " (the old cache is in the trash)" : "";
-    if (!refresh.ok) return `${refresh.error}${kept}`;
+    if (!refresh.ok) return refresh.error;
+    const fetched = env ? path.join(opencodeCacheDir(env), cacheFolder) : folder;
+    const modules = flavor.nodeModulesDir(fetched);
+    // The plugin's own package.json is what says a build is there, as it is for the installed one.
+    if (!modules || readPackageVersion(path.join(modules, flavor.pkg, "package.json")) === undefined)
+      // asset-io: install
+      return fs.existsSync(folder)
+        ? "OpenCode did not fetch the plugin, so the build it has stays"
+        : "OpenCode did not fetch the plugin; it fetches it the next time it starts";
+    if (!fetchHome) return undefined;
+    try {
+      moveToTrash(folder);
+    } catch (error) {
+      return `could not move ${folder} to the trash: ${toErrorMessage(error)}. Delete that folder; OpenCode fetches the newest build when it next starts`;
+    }
     // asset-io: install
-    return fs.existsSync(folder)
-      ? undefined
-      : `OpenCode did not fetch the plugin; it fetches it the next time it starts${kept}`;
+    fs.renameSync(fetched, folder);
+    return undefined;
   } finally {
     // asset-io: install
-    fs.rmSync(workDir, { recursive: true, force: true });
+    for (const dir of [workDir, fetchHome]) if (dir) fs.rmSync(dir, { recursive: true, force: true });
   }
 }
 

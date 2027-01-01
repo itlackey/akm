@@ -19,9 +19,8 @@ import {
   searchCount,
 } from "../src/lib/setup-model.ts";
 
-test("a plugin has an update for the person only when akm's own check says one, now or deferred; its version prefix says nothing", () => {
+test("a plugin has an update for the person only when akm's own check says one; its version prefix says nothing", () => {
   assert.equal(pluginNeedsUpdate({ outcome: "pending" }), true);
-  assert.equal(pluginNeedsUpdate({ outcome: "deferred" }), true);
   // A plugin akm could not read has no update Software could install.
   assert.equal(pluginNeedsUpdate({ outcome: "failed" }), false);
   // Up to date by akm's check, whatever its version looks like next to the engine's.

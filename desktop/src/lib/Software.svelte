@@ -45,7 +45,7 @@
       unverified ||
       upgrade?.updateAvailable ||
       // An update a plugin waits for; one that could not be read or checked is not helped by Update.
-      (upgrade?.plugins ?? []).some((item) => ["pending", "deferred"].includes(item.outcome ?? "")),
+      (upgrade?.plugins ?? []).some((item) => item.outcome === "pending"),
   );
   const agents = $derived(data?.host.harnesses.filter((harness) => harness.installed) ?? []);
   const absent = $derived(data?.host.harnesses.filter((harness) => !harness.installed).map(harnessLabel) ?? []);

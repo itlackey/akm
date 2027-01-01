@@ -37,7 +37,6 @@ export function planText(item: PluginEntry): string {
     current: "Up to date",
     // akm's reason for leaving a plugin alone names what the person does about it.
     skipped: `Left as it is${item.reason ? `: ${item.reason}` : ""}`,
-    deferred: "Waiting. Close the agent, then update again",
     // What stopped the check for this plugin (the agent's own words, often) is for a terminal.
     failed: "akm could not check it. Run akm upgrade --check in a terminal to see why",
     unknown: "Could not check for a newer release. Check for updates again",
