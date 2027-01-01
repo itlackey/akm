@@ -39,6 +39,8 @@ export interface SetupFlags {
   /** Another endpoint serving the embedding model, as its base URL. */
   embeddingEndpoint?: string;
   embeddingApiKeyEnv?: string;
+  /** `--learning`: on or off, written in the same save. `akm setup` sets it after counting the answer flags; `parseSetupFlags` never does. */
+  learning?: boolean;
 }
 
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;

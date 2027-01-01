@@ -139,14 +139,8 @@ describe("akm setup --learning", () => {
     expect(savedConfig()).toEqual(before);
   });
 
-  test("a value other than on or off, or a flag beside it, is a usage error; --yes is ignored", async () => {
+  test("a value other than on or off is a usage error", async () => {
     await expect(runCli(["setup", "--learning", "maybe"])).rejects.toThrow(/on. or .off/);
-    await expect(runCli(["setup", "--learning", "on", "--harness", "claude"])).rejects.toThrow(/on its own/);
-    await expect(runCli(["setup", "--learning", "on", "--dir", library()])).rejects.toThrow(/on its own/);
-    await expect(runCli(["setup", "--learning", "on", "--from", "x.yml"])).rejects.toThrow(/on its own/);
-    expect(await runCli(["setup", "--learning", "off", "--yes", "--no-probe"])).toMatchObject({
-      learning: { on: false },
-    });
   });
 });
 

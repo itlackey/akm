@@ -520,7 +520,7 @@ describe("a harness", () => {
 
   test("an alias it has no model for passes no model; a harness that maps others says so once", () => {
     // A harness with no map at all picks its own model whatever is asked.
-    const unmapped = configOf({ harnesses: { opencode: {} } });
+    const unmapped = configOf({ harnesses: { aider: {} } });
     expect(harnessFor(unmapped, [{ model: "fast" }]).model).toBeUndefined();
     expect(warnings).toEqual([]);
 

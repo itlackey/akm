@@ -178,7 +178,7 @@ describe("stepHarnesses", () => {
         interactive: false,
         current,
         installed: installed("claude"),
-        flags: parseSetupFlags({ harness: "claude" }),
+        flags: parseSetupFlags({ harness: "claude,opencode" }),
       }),
     );
 
@@ -258,11 +258,11 @@ describe("stepHarnesses", () => {
     expect(result.answer).toBeUndefined();
   });
 
-  test("--harness enables the named platforms in addition to the configured ones, the first being the default", async () => {
+  test("--harness that names a configured platform too enables the others beside it, the first being the default", async () => {
     fakeOpencodeMajor(2);
     const current = cfg({ harnesses: { aider: {} } });
     const result = await stepHarnesses(
-      input({ interactive: false, current, flags: parseSetupFlags({ harness: "opencode,claude" }) }),
+      input({ interactive: false, current, flags: parseSetupFlags({ harness: "opencode,claude,aider" }) }),
     );
     expect(result.answer).toEqual({ platforms: ["aider", "opencode", "claude"], default: "opencode" });
   });

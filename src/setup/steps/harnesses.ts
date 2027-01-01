@@ -66,7 +66,14 @@ export async function stepHarnesses(input: HarnessStepInput): Promise<HarnessSte
   const installedPlatforms: string[] = installed.map((harness) => harness.platform);
 
   let answer: HarnessAnswer | undefined;
-  if (flags.harness) {
+  // A harness already configured stays: `--harness` adds to it or moves the default only when it names it too.
+  const keep = configured.length > 0 && flags.harness?.every((platform) => !configured.includes(platform));
+  if (keep && flags.harness && !input.interactive) {
+    warn(
+      `[akm setup] ${configured.join(", ")} is already set up, so --harness ${flags.harness.join(",")} changes nothing. To add it, name both: --harness ${[...configured, ...flags.harness].join(",")}.`,
+    );
+  }
+  if (flags.harness && !keep) {
     for (const platform of flags.harness) {
       if (!installedPlatforms.includes(platform)) {
         warn(`[akm setup] ${platform} was not found on PATH; enabling it anyway.`);

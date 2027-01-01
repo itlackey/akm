@@ -46,6 +46,7 @@ import { checkEmbeddingAvailability } from "../llm/embedder";
 import { effectiveEmbedding } from "../llm/embedders/connection";
 import { cloneMissingBundles } from "../sources/providers/git-checkout";
 import { type DetectedEnvironment, detectEnvironment, renderDetectionSummary } from "./detect";
+import { withLearning } from "./learning";
 import { bail, prompt } from "./prompt";
 import { prepareSemanticSearchAssets } from "./semantic-assets";
 import type { SetupFlags } from "./setup-flags";
@@ -657,7 +658,7 @@ export async function runSetupWizard(opts?: {
   );
   if (!shouldSave) bail();
 
-  const finalConfig = finalizeSetupDraft(newConfig);
+  const finalConfig = withLearning(finalizeSetupDraft(newConfig), opts?.flags?.learning);
   validateCompleteConfig(finalConfig);
   const { config: savedConfig } = await saveSetupConfig(
     current,
@@ -788,7 +789,22 @@ async function applySetupDefaults(
 
   const { config, credentials } = await applyNonInteractiveDefaults(current, stashDir, opts);
 
-  const finalConfig = finalizeSetupDraft(config);
+  return saveNonInteractiveSetup(current, config, credentials, stashDir, opts);
+}
+
+/**
+ * Save a non-interactive setup (`--yes`, `--from`): the draft in persisted form with the learning switch, checked
+ * before the library is touched. `fields` lists what the summary names: the `--from` file's keys, else the config's.
+ */
+async function saveNonInteractiveSetup(
+  current: AkmConfig,
+  draft: SetupDraftConfig,
+  credentials: PendingCredential[],
+  stashDir: string,
+  opts: { noInit?: boolean; noProbe?: boolean; flags?: SetupFlags },
+  fields?: object,
+): Promise<SetupSummary> {
+  const finalConfig = withLearning(finalizeSetupDraft(draft), opts.flags?.learning);
   validateCompleteConfig(finalConfig);
   const { config: savedConfig, precommit: initResult } = await saveSetupConfig(current, finalConfig, async () => {
     storeCredentials(credentials);
@@ -803,7 +819,7 @@ async function applySetupDefaults(
     bundleDir: stashDir,
     stashCreated: initResult?.created ?? false,
     written: true,
-    fields: Object.keys(finalConfig).filter((k) => finalConfig[k as keyof AkmConfig] !== undefined),
+    fields: Object.entries(fields ?? finalConfig).flatMap(([key, value]) => (value === undefined ? [] : [key])),
     runs: describeRuns(finalConfig),
     removedBundles: removedBundles(current, savedConfig),
     ...(semanticAssets ? { semanticAssets } : {}),
@@ -887,29 +903,7 @@ export async function runSetupFromConfig(opts: {
     credentials = applied.credentials;
   }
 
-  // Convert the private setup draft to the persisted bundle shape.
-  const finalizedMerged: AkmConfig = finalizeSetupDraft(merged);
-
-  // Reject an invalid merged config before touching the stash.
-  validateCompleteConfig(finalizedMerged);
-  const { config: savedConfig, precommit: initResult } = await saveSetupConfig(current, finalizedMerged, async () => {
-    storeCredentials(credentials);
-    if (opts.noInit) return undefined;
-    return akmInit({ dir: stashDir, setDefault: true, persistConfig: false });
-  });
-  const semanticAssets = await prepareLocalEmbeddings(savedConfig, opts.noProbe);
-  await indexConfiguredLibrary(stashDir);
-
-  return {
-    configPath: getConfigPath(),
-    bundleDir: stashDir,
-    stashCreated: initResult?.created ?? false,
-    written: true,
-    fields: Object.keys(incoming).filter((k) => (incoming as Record<string, unknown>)[k] !== undefined),
-    runs: describeRuns(finalizedMerged),
-    removedBundles: removedBundles(current, savedConfig),
-    ...(semanticAssets ? { semanticAssets } : {}),
-  };
+  return saveNonInteractiveSetup(current, merged, credentials, stashDir, opts, incoming);
 }
 
 // ── Setup --from <file> bootstrap helper ────────────────────────────────────

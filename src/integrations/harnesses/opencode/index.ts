@@ -24,6 +24,7 @@
 import type { SessionLogHarness } from "../../session-logs/types";
 import type { AkmHarness } from "../harness";
 import { opencodeBuilder } from "./agent-builder";
+import { openCodeModels } from "./models";
 import { openCodePlugins } from "./plugin";
 import { OpenCodeProvider } from "./session-log";
 import { OPENCODE_BIN } from "./version";
@@ -44,6 +45,10 @@ export class OpencodeHarness implements AkmHarness {
   readonly setupDetectionDir = ".config/opencode";
   readonly build = opencodeBuilder.build;
   readonly profile = { bin: OPENCODE_BIN, args: [] };
+  /** OpenCode's models depend on the provider, so they are the ones the user's OpenCode reports, read at first use. */
+  get models(): Readonly<Record<string, string>> {
+    return openCodeModels();
+  }
   // ── Workflow-engine descriptor ────────────
   // Session-id env marker for run attribution.
   readonly identityEnv = ["OPENCODE_SESSION_ID"] as const;

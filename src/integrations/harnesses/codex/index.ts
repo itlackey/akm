@@ -21,6 +21,7 @@ import {
   withoutLeading,
   withoutModelFlag,
 } from "../harness";
+import { SHIPPED_HARNESS_MODELS } from "../ids";
 import { codexPlugin } from "./plugin";
 import { CodexProvider } from "./session-log";
 
@@ -32,6 +33,7 @@ export class CodexHarness implements AkmHarness {
   // No `setupDetectionDir`: `~/.codex` holds credentials and session rollouts,
   // not assets, so `akm setup` must not offer it as a stash source.
   readonly profile = { bin: "codex", args: [] };
+  readonly models = SHIPPED_HARNESS_MODELS.codex;
   // CODEX_SANDBOX is stamped only on processes codex itself spawns inside its sandbox, so it
   // means "running under codex"; its value (e.g. "seatbelt") is a sandbox mode, not a session id.
   readonly presenceEnv = ["CODEX_SANDBOX"] as const;
