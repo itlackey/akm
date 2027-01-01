@@ -729,6 +729,8 @@ posixOnly("OpenCode 1", () => {
     expect(cacheVersion("akm-opencode@latest")).toBe(OLD);
     // An update that waits is not a failed run: its entry says what to do.
     expect(run.failed).toBe(false);
+    // A check says the same as the run.
+    expect((await upgrade({ check: true })).of("opencode")).toEqual(run.of("opencode"));
     // A move to another channel replaces nothing under the running OpenCode: the new build goes in a folder of its own.
     const moved = await upgrade({ channel: "next" });
     expect(moved.of("opencode")).toMatchObject({ outcome: "updated", channel: "next", from: OLD, to: PRERELEASE });
@@ -741,6 +743,18 @@ posixOnly("OpenCode 1", () => {
     expect(back.of("opencode")).toMatchObject({ outcome: "deferred", channel: "next", message: "OpenCode is running" });
     expect(fs.readFileSync(config, "utf8")).toBe(before);
     expect(cacheVersion("akm-opencode@latest")).toBe(OLD);
+  });
+
+  test("--allow-downgrade takes a plugin back on the channel it follows", async () => {
+    world.opencode("1.18.25");
+    writeOpenCodeConfig('{ "plugin": ["akm-opencode"] }');
+    world.cached("akm-opencode@latest", "0.10.999");
+    expect((await upgrade()).of("opencode")).toMatchObject({ outcome: "current", from: "0.10.999", to: "0.10.999" });
+    expect((await upgrade({ allowDowngrade: true })).of("opencode")).toMatchObject({
+      outcome: "updated",
+      from: "0.10.999",
+      to: STABLE,
+    });
   });
 
   test("when the running programs cannot be listed the update fails and the cache stays", async () => {
@@ -954,7 +968,7 @@ posixOnly("OpenCode 1", () => {
       to: STABLE,
       channel: "latest",
       outcome: "failed",
-      message: `the update ran, but the plugin is still ${STABLE}`,
+      message: `the update ran, and the plugin is ${STABLE}, not 0.10.999`,
     });
     expect(run.asked.releases).toEqual(["akm-opencode@latest"]);
     expect(run.failed).toBe(true);

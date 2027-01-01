@@ -594,7 +594,7 @@ export type PluginHarness = (typeof PLUGIN_HARNESSES)[number];
  * What `akm upgrade` did (or, under `--check`, would do) for one harness's akm plugin: the build it moved `from` and
  * `to`, and the `channel` the plugin follows afterwards. `pending` and `unknown` appear only under `--check`: `pending`
  * names in `to` the build an update installs, `unknown` means the newest release could not be read. `message` is set
- * only where the plugin was left as it was for a reason: `skipped`, `deferred`, `failed` and `unknown`.
+ * only where the plugin was left as it was for a reason: `deferred`, `failed` and `unknown`.
  */
 export interface PluginUpgradeEntry {
   harness: PluginHarness;

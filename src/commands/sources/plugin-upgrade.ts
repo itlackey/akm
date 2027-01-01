@@ -38,6 +38,13 @@ export interface PluginRun {
   release: (pkg: string, channel: UpgradeChannel) => Promise<string>;
 }
 
+/** A promise's value, or the message of what it rejected with. */
+const settled = <T>(promise: Promise<T>): Promise<{ value?: T; error?: string }> =>
+  promise.then(
+    (value) => ({ value }),
+    (error: unknown) => ({ error: toErrorMessage(error) }),
+  );
+
 async function upgradePlugin(plugin: HarnessPlugin, run: PluginRun): Promise<PluginUpgradeEntry | undefined> {
   const found = await plugin.read();
   if (!found) return undefined;
@@ -54,33 +61,32 @@ async function upgradePlugin(plugin: HarnessPlugin, run: PluginRun): Promise<Plu
   // harness fetches from npm, and before a move to another channel, which must not put an older build over a newer
   // one. Otherwise the harness's own updater is the one that knows what is newer, and it runs.
   const asks = run.dryRun || moving || plugin.npm;
-  const newest = asks ? await run.release(plugin.pkg, channel).catch((error) => error as Error) : undefined;
-  if (newest instanceof Error)
-    return { ...entry, outcome: run.dryRun ? "unknown" : "failed", message: toErrorMessage(newest) };
+  const release = asks ? await settled(run.release(plugin.pkg, channel)) : undefined;
+  if (release?.error !== undefined)
+    return { ...entry, outcome: run.dryRun ? "unknown" : "failed", message: release.error };
+  const newest = release?.value;
   // A move replaces every installation, so it is the newest of them that must not go back.
   const order = newest === undefined ? 1 : semverOrder(newest, moving ? (found.newestVersion ?? from) : from);
-  // Nothing newer on the channel. A channel whose newest build is older keeps the plugin where it is until the
-  // channel has a newer one: every later run looks again.
-  if (moving ? order < 0 && !run.allowDowngrade : order <= 0) return { ...entry, outcome: "current", to: from };
+  // A channel whose newest build is older keeps the plugin where it is until the channel has a newer one: every
+  // later run looks again. The same build is nothing to do, unless the channel changes.
+  if ((order < 0 && !run.allowDowngrade) || (order === 0 && !moving)) return { ...entry, outcome: "current", to: from };
+  const waits = found.waits?.(channel);
+  if (waits !== undefined) return { ...entry, outcome: "deferred", to: newest, message: waits };
   // `pending` is a run that would change something: the build, or only the channel the plugin follows.
   if (run.dryRun) return { ...entry, outcome: "pending", to: newest };
-  let refused: string | undefined;
-  const refuse = (error: unknown) => {
-    refused ??= toErrorMessage(error);
-    return undefined;
-  };
-  const waits = await found.update(channel).catch(refuse);
+  const update = await settled(found.update(channel));
   // What the harness holds now, which is also what a command it refused part way left behind.
-  const now = await plugin.read().catch(refuse);
+  const reread = await settled(plugin.read());
+  const now = reread.value;
   const result = { ...entry, channel: now?.channel, to: now?.version };
-  if (refused) return { ...result, outcome: "failed", message: refused };
-  if (waits) return { ...result, outcome: "deferred", to: newest, message: waits };
+  const refused = update.error ?? reread.error;
+  if (refused !== undefined) return { ...result, outcome: "failed", message: refused };
   if (!now?.version) return { ...result, outcome: "failed", message: "the plugin is no longer installed" };
   if (now.channel !== channel)
     return { ...result, outcome: "failed", message: `the plugin still follows ${now.channel}` };
   // npm named another build for a plugin that comes from npm, and the harness did not fetch it.
   if (plugin.npm && now.version !== newest)
-    return { ...result, outcome: "failed", message: `the update ran, but the plugin is still ${now.version}` };
+    return { ...result, outcome: "failed", message: `the update ran, and the plugin is ${now.version}, not ${newest}` };
   // The harness's updater found nothing newer; a move changed the channel even when the build is the same.
   return { ...result, outcome: now.version === from && !moving ? "current" : "updated" };
 }

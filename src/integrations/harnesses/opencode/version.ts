@@ -56,6 +56,11 @@ function lookup(bin: string): string | undefined {
   return onPath.get(bin);
 }
 
+/** Whether `bin` is a program on PATH. */
+export function opencodeOnPath(bin: string): boolean {
+  return lookup(bin) !== undefined;
+}
+
 /**
  * The major in `opencode --version` output (`1.18.34`, `opencode v2.0.26`), or
  * undefined when the output is not an OpenCode version (another program's

@@ -26,7 +26,7 @@ import {
 } from "../plugin";
 import { OPENCODE_V1, OPENCODE_V2, type OpenCodeFlavor, readPackageVersion } from "./plugin-layout";
 import { opencodeCacheDir, opencodeConfigDir } from "./roots";
-import { detectOpencodeMajor, isOpencode2, OPENCODE_BIN, resolveOpencodeBin } from "./version";
+import { detectOpencodeMajor, isOpencode2, OPENCODE_BIN, opencodeOnPath, resolveOpencodeBin } from "./version";
 
 const namesPackage = (spec: string, pkg: string) => spec === pkg || spec.startsWith(`${pkg}@`);
 
@@ -200,8 +200,8 @@ function read(flavor: OpenCodeFlavor): InstalledPlugin | undefined {
   if (!found && error === undefined) return undefined;
   // OpenCode 2 may sit beside an OpenCode 1 `opencode` as `opencode2`; OpenCode 1 is only ever `opencode`.
   const bin = flavor.major === 2 ? resolveOpencodeBin() : OPENCODE_BIN;
-  const { runnable, reportedMajor } = detectOpencodeMajor(bin);
-  if (!runnable) return undefined;
+  if (!opencodeOnPath(bin)) return undefined;
+  const { reportedMajor } = detectOpencodeMajor(bin);
   if (reportedMajor === undefined) throw new Error(`\`${bin} --version\` did not print an OpenCode version`);
   // Only the OpenCode of this major fetches this plugin.
   if (reportedMajor !== flavor.major) return undefined;
@@ -215,28 +215,28 @@ function read(flavor: OpenCodeFlavor): InstalledPlugin | undefined {
     );
   const modules = flavor.nodeModulesDir(cacheOf(flavor, spec));
   const channel = spec === pkg || spec === `${pkg}@latest` ? "latest" : spec === `${pkg}@next` ? "next" : "pinned";
+  const targetOf = (to: UpgradeChannel) => (to === channel ? spec : to === "next" ? `${pkg}@next` : pkg);
+  // OpenCode 1 never fetches a spec it has cached, so that cache is moved to the trash first.
+  // asset-io: install
+  const replaces = (target: string) => flavor.replacesCache && fs.existsSync(cacheOf(flavor, target));
   return {
     version: modules && readPackageVersion(path.join(modules, pkg, "package.json")),
     channel,
+    // The plugin runs akm from its cache folder, so the folder is not replaced under a running OpenCode 1.
+    waits: (to) => (replaces(targetOf(to)) && openCode1Running() ? "OpenCode is running" : undefined),
     update: async (to) => {
-      const target = to === channel ? spec : to === "next" ? `${pkg}@next` : pkg;
-      const folder = cacheOf(flavor, target);
-      // OpenCode 1 never fetches a spec it has cached, so that cache is moved to the trash first. That waits while an
-      // OpenCode 1 is running, with nothing changed: the cache would be replaced under it.
-      // asset-io: install
-      const replaced = flavor.replacesCache && fs.existsSync(folder);
-      if (replaced && openCode1Running()) return "OpenCode is running";
+      const target = targetOf(to);
+      const replaced = replaces(target);
       // The one spec string in OpenCode's config; its comments, options and every other setting stay.
       if (target !== spec) await writeJsonKey(found.file, found.jsonPath, target);
-      if (replaced) moveToTrash(folder);
-      fetch(flavor, bin, target, replaced ? " (the old cache is in the trash)" : "");
-      return undefined;
+      if (replaced) moveToTrash(cacheOf(flavor, target));
+      refetch(flavor, bin, target, replaced ? " (the old cache is in the trash)" : "");
     },
   };
 }
 
 /** Has OpenCode fetch the newest build of `spec`; OpenCode 2's `plugin update` puts it beside the old one. */
-function fetch(flavor: OpenCodeFlavor, bin: string, spec: string, kept: string): void {
+function refetch(flavor: OpenCodeFlavor, bin: string, spec: string, kept: string): void {
   const folder = cacheOf(flavor, spec);
   // From a temp dir, so no project's opencode.json is read.
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "akm-opencode-prefetch-"));

@@ -51,11 +51,13 @@ export interface InstalledPlugin {
   newestVersion?: string;
   /** The channel the plugin follows, or `pinned` when it is held to one build and is not akm's to update. */
   channel: PluginChannel;
+  /** Why an update to `channel` must wait, when it must. A check and a run both ask; throws when it cannot be told. */
+  waits?(channel: UpgradeChannel): string | undefined;
   /**
-   * Puts the plugin on `channel` at the newest build there, with the harness's own commands. Resolves to why the
-   * update must wait, when it must; rejects with the reason when the harness refuses a command.
+   * Puts the plugin on `channel` at the newest build there, with the harness's own commands; rejects with the reason
+   * when the harness refuses one.
    */
-  update(channel: UpgradeChannel): Promise<string | undefined>;
+  update(channel: UpgradeChannel): Promise<void>;
 }
 
 // ── The harness's own commands ──────────────────────────────────────────────

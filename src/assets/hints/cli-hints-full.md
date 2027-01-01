@@ -340,7 +340,7 @@ akm lint <file> [--type <type>]               # Lint one file; --type is needed 
 akm lint --fail-on-flagged                    # Exit non-zero when summary.flagged > 0 (CI-friendly)
 akm upgrade                                   # Upgrade akm using its install method, then update installed harness plugins
 akm upgrade --check                           # Report pending CLI and plugin updates, changing nothing
-akm upgrade --channel next                   # Follow prereleases (@next); OpenCode needs "akm-opencode@next" (or "akm-opencode-v2@next" on OpenCode 2) in its plugin list
+akm upgrade --channel next                   # Save the prerelease channel and move akm and every installed plugin to it
 akm help bundle                               # Print options and subcommands for one command
 akm hints --detail full                       # Print this complete agent guide (Deprecated, removed in 0.11; plain akm hints prints the short one)
 akm completions                               # Print bash completion script

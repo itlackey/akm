@@ -97,7 +97,6 @@ async function read(): Promise<InstalledPlugin | undefined> {
     update: async (to) => {
       if (to === channel) update(installations);
       else move(sourceAt(marketplace, channelRef(to)) as string, installations);
-      return undefined;
     },
   };
 }
@@ -156,7 +155,7 @@ export const claudePlugin: HarnessPlugin = {
   installPlan: (access: PluginHostAccess, channel: UpgradeChannel) =>
     marketplaceInstallPlan(
       access,
-      [`${MARKETPLACE_REPO}${channel === "next" ? "@next" : ""}`],
+      [[MARKETPLACE_REPO, channelRef(channel)].filter(Boolean).join("@")],
       ["install", PLUGIN_ID, "--scope", "user"],
     ),
 };

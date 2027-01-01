@@ -23,7 +23,7 @@ export const channelWords = (channel: string | undefined): string | undefined =>
     : channel === "next"
       ? "on prereleases"
       : channel === "pinned"
-        ? "pinned to one version"
+        ? "not on a release channel"
         : undefined;
 
 /** What akm reports for one plugin, as its state or the next thing to do. Nothing is compared here. */

@@ -12,9 +12,8 @@ import test, { after } from "node:test";
 const home = await mkdtemp(path.join(os.tmpdir(), "akm-preferences-test-"));
 process.env.XDG_CONFIG_HOME = home;
 after(() => rm(home, { recursive: true, force: true }));
-const { PreferencesUnreadable, preferencesView, readPreferences, savePreferences, tryApply } = await import(
-  "../src/lib/server/features/preferences.ts"
-);
+const { PreferencesUnreadable, preferencesView, readPreferences, savedPluginChannel, savePreferences, tryApply } =
+  await import("../src/lib/server/features/preferences.ts");
 const file = path.join(home, "akm-desktop", "preferences.json");
 
 test("concurrent saves each keep their own choice and the unrelated ones (#1609-4)", async () => {
@@ -30,11 +29,18 @@ test("concurrent saves each keep their own choice and the unrelated ones (#1609-
   assert.match(await readFile(file, "utf8"), /"updateChannel":"stable"/);
 });
 
-test("a key this AKM Desktop no longer keeps is not read, and the next save leaves it out", async () => {
+test("the channel an older AKM Desktop saved for akm is read for the carry-over, and the next save leaves it out", async () => {
   await writeFile(file, '{"theme":"dark","updateChannel":"stable","pluginChannel":"next"}\n');
+  assert.equal(await savedPluginChannel(), "next");
   assert.deepEqual(await readPreferences(), { theme: "dark", updateChannel: "stable" });
   await savePreferences({});
   assert.equal(await readFile(file, "utf8"), '{"theme":"dark","updateChannel":"stable"}\n');
+  assert.equal(await savedPluginChannel(), undefined);
+  // Nothing akm has a channel for, and a file that cannot be read, carry nothing over.
+  await writeFile(file, '{"theme":"dark","pluginChannel":"beta"}\n');
+  assert.equal(await savedPluginChannel(), undefined);
+  await writeFile(file, "{ not json");
+  assert.equal(await savedPluginChannel(), undefined);
   await rm(file);
 });
 

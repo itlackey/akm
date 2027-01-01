@@ -151,7 +151,7 @@ the first step this computer needs, and a step that finishes opens the next. Not
    Installing a plugin leaves an existing marketplace's channel unchanged, and once
    **Check for updates** has run each installed plugin's row says what Update does with it, and when akm
    leaves an up-to-date plugin on another channel it names that channel (stable releases, prereleases, or
-   pinned to one version). Claude/Codex
+   not on a release channel). Claude/Codex
    hooks need Bun. Codex still requires native `/hooks` review: installation is not approval.
    Restart the harness to load a newly installed plugin.
 

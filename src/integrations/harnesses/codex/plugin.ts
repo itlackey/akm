@@ -81,7 +81,6 @@ async function read(): Promise<InstalledPlugin | undefined> {
       if (to !== channel) move(source as string, channelRef(to));
       // Also refreshes the installed plugin's cache.
       codex(["upgrade", MARKETPLACE]);
-      return undefined;
     },
   };
 }
@@ -120,10 +119,8 @@ export const codexPlugin: HarnessPlugin = {
   pkg: "akm-opencode",
   read,
   state,
-  installPlan: (access: PluginHostAccess, channel: UpgradeChannel) =>
-    marketplaceInstallPlan(
-      access,
-      [MARKETPLACE_REPO, ...(channel === "next" ? ["--ref", "next"] : [])],
-      ["add", PLUGIN_ID],
-    ),
+  installPlan: (access: PluginHostAccess, channel: UpgradeChannel) => {
+    const ref = channelRef(channel);
+    return marketplaceInstallPlan(access, [MARKETPLACE_REPO, ...(ref ? ["--ref", ref] : [])], ["add", PLUGIN_ID]);
+  },
 };

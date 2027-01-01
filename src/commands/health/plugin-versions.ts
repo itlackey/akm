@@ -60,12 +60,13 @@ export async function collectPluginVersionAdvisories(
         },
       ];
     const stale = outcome !== "current";
+    const next = outcome === "deferred" ? `${message}: quit it, then run \`akm upgrade\`.` : "Run `akm upgrade`.";
     return [
       {
         ...base,
         status: stale ? "warn" : "pass",
         message: stale
-          ? `${installed}; ${to} is published on ${channel}. Run \`akm upgrade\`.`
+          ? `${installed}; ${to} is published on ${channel}. ${next}`
           : `${installed}; ${channel} has nothing newer.`,
         evidence: { ...evidence, availableVersion: to, stale },
       },
