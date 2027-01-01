@@ -370,8 +370,8 @@ function harnessModel(
   if (entry !== undefined) return harnessAliasModel(name, requested, entry);
   if (Object.hasOwn(shipped, requested)) return shipped[requested];
   if (!aliases.has(requested)) return requested;
-  // A harness with no map at all picks its own model whatever is asked; only one that maps others is worth a word.
-  if (Object.keys(own).length > 0 || Object.keys(shipped).length > 0) {
+  // Only the person's own map is worth a word when it leaves this alias out; a shipped one may leave some on purpose.
+  if (Object.keys(own).length > 0) {
     warnOnce(
       `resolution:no-model:${name}:${requested}`,
       `Harness "${name}" has no model for "${requested}", so it uses its own default. Map one under harnesses.${name}.models.`,

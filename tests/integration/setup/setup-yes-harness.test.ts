@@ -21,13 +21,22 @@ let home: string;
 beforeEach(() => {
   storage = withIsolatedAkmStorage({ AKM_BUNDLE_DIR: undefined });
   home = path.join(storage.root, "home");
+  opencodeConfig = undefined;
   fs.mkdirSync(home);
 });
 afterEach(() => storage.cleanup());
 
+let opencodeConfig: string | undefined;
+
 async function setup(...args: string[]) {
   const child = Bun.spawn([process.execPath, CLI, "setup", "--yes", "--no-probe", ...args], {
-    env: { ...process.env, HOME: home, AKM_NO_TELEMETRY: "1" },
+    env: {
+      ...process.env,
+      HOME: home,
+      AKM_NO_TELEMETRY: "1",
+      OPENCODE_CONFIG: opencodeConfig,
+      OPENCODE_CONFIG_DIR: undefined,
+    },
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -46,6 +55,31 @@ describe("akm setup --yes --harness: the fast model", () => {
     const result = await setup("--harness", "codex");
     expect(result.runs.modelCalls).toBe('harness "codex" (gpt-6-luna), limited to reading and searching');
     expect(result.runs.agentWork).toBe('harness "codex" (gpt-6.1-sol)');
+  });
+
+  test("opencode runs model calls on the small_model its own config names, and agent work on its default", async () => {
+    const dir = path.join(storage.configDir, "opencode");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "opencode.json"), JSON.stringify({ small_model: "anthropic/claude-haiku-4-5" }));
+    const result = await setup("--harness", "opencode");
+    expect(result.runs.modelCalls).toStartWith('harness "opencode" (anthropic/claude-haiku-4-5)');
+    expect(result.runs.agentWork).toBe('harness "opencode"');
+  });
+
+  test("opencode: $OPENCODE_CONFIG's small_model wins over the global config's, as OpenCode loads it later", async () => {
+    const dir = path.join(storage.configDir, "opencode");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "opencode.json"), JSON.stringify({ small_model: "global/small" }));
+    opencodeConfig = path.join(storage.root, "custom.json");
+    fs.writeFileSync(opencodeConfig, JSON.stringify({ small_model: "custom/small" }));
+    const result = await setup("--harness", "opencode");
+    expect(result.runs.modelCalls).toStartWith('harness "opencode" (custom/small)');
+  });
+
+  test("opencode without a small_model runs on its own default model", async () => {
+    const result = await setup("--harness", "opencode");
+    expect(result.runs.modelCalls).toStartWith('harness "opencode",');
+    expect(result.runs.agentWork).toBe('harness "opencode"');
   });
 
   test("claude keeps Haiku and Sonnet", async () => {

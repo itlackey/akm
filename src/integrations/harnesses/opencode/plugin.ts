@@ -13,6 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { existingFileMode, IS_WINDOWS, parseJsonc, toErrorMessage, writeFileAtomic } from "../../../core/common";
 import { moveToTrash } from "../../../core/trash";
+import { warnOnce } from "../../../core/warn";
 import { sleepSync } from "../../../runtime";
 import type { UpgradeChannel } from "../../../sources/types";
 import {
@@ -38,6 +39,62 @@ interface OpenCodeConfigSpec {
 }
 
 /**
+ * The user's global OpenCode config files that exist, parsed, highest precedence first: `$OPENCODE_CONFIG` (OpenCode
+ * loads it after the global config, so it wins), then `opencode.jsonc` and `opencode.json` in the config directory
+ * (OpenCode loads `.jsonc` after `.json`). A file that exists and cannot be read or parsed yields its error. Project
+ * configs are not read: akm does not know which project OpenCode runs in.
+ */
+function* globalOpenCodeConfigs(
+  env: NodeJS.ProcessEnv,
+  withExplicit: boolean,
+): Generator<{ file: string; config: Record<string, unknown> } | { error: string }> {
+  const configDir = opencodeConfigDir(env);
+  const files = [
+    withExplicit ? env.OPENCODE_CONFIG?.trim() : undefined,
+    path.join(configDir, "opencode.jsonc"),
+    path.join(configDir, "opencode.json"),
+  ];
+  for (const file of files) {
+    if (!file) continue;
+    let text: string;
+    try {
+      // asset-io: install
+      text = fs.readFileSync(file, "utf8");
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "ENOENT" || code === "ENOTDIR") continue;
+      yield { error: `could not read ${file}: ${toErrorMessage(error)}` };
+      return;
+    }
+    try {
+      const parsed = parseJsonc(text);
+      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not a JSON object");
+      yield { file, config: parsed as Record<string, unknown> };
+    } catch (error) {
+      yield { error: `could not parse ${file}: ${toErrorMessage(error)}` };
+      return;
+    }
+  }
+}
+
+/**
+ * The `small_model` the user's global OpenCode config names (`provider/model`, OpenCode's own format: "Small model to
+ * use for tasks like title generation"), or `undefined` when none does. A config OpenCode could not read either is
+ * reported and counts as none.
+ */
+export function openCodeSmallModel(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  for (const read of globalOpenCodeConfigs(env, true)) {
+    if ("error" in read) {
+      warnOnce(`opencode-small-model:${read.error}`, `[akm] OpenCode's small_model is not used: ${read.error}.`);
+      return undefined;
+    }
+    const model = read.config.small_model;
+    if (typeof model === "string" && model.trim()) return model.trim();
+  }
+  return undefined;
+}
+
+/**
  * Reads the user's global OpenCode config for the plugin spec it names for this flavor's package (bare, `@latest`,
  * `@next`, an exact version, ...), with the config key it sits under. A config file that exists and cannot be read or
  * parsed is `error`, not an absent spec. A plugin key that holds something other than a list is skipped, and its key is
@@ -48,34 +105,11 @@ function scanOpenCodeConfig(
   flavor: OpenCodeFlavor,
   env: NodeJS.ProcessEnv,
 ): { found?: OpenCodeConfigSpec; error?: string; notList?: string } {
-  const configDir = opencodeConfigDir(env);
   const explicit = flavor.globalConfigOnly ? undefined : env.OPENCODE_CONFIG?.trim();
-  const files = [
-    explicit,
-    // OpenCode loads opencode.jsonc after opencode.json, so its plugin list wins.
-    path.join(configDir, "opencode.jsonc"),
-    path.join(configDir, "opencode.json"),
-  ];
   let notList: string | undefined;
-  for (const file of files) {
-    if (!file) continue;
-    let text: string;
-    try {
-      // asset-io: install
-      text = fs.readFileSync(file, "utf8");
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code === "ENOENT" || code === "ENOTDIR") continue;
-      return { error: `could not read ${file}: ${toErrorMessage(error)}` };
-    }
-    let config: Record<string, unknown>;
-    try {
-      const parsed = parseJsonc(text);
-      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not a JSON object");
-      config = parsed as Record<string, unknown>;
-    } catch (error) {
-      return { error: `could not parse ${file}: ${toErrorMessage(error)}` };
-    }
+  for (const read of globalOpenCodeConfigs(env, !flavor.globalConfigOnly)) {
+    if ("error" in read) return { error: read.error };
+    const { file, config } = read;
     let setsList = false;
     for (const key of flavor.configKeys) {
       const entries = config[key];

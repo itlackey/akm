@@ -12,7 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - When an OpenCode 1 plugin cache cannot be moved to the trash (always on Windows), the message says to delete the folder, so that OpenCode fetches the newest build when it next starts.
 - AKM Desktop carries the release channel an older AKM Desktop saved into akm's config only when akm has none recorded. It replaced a channel recorded with `akm upgrade --channel`. The workspace SDK has `plugins.savedChannel()` for this.
 - `akm setup --yes --learning off` (and `--learning` beside any other setup flag, `--from` or `--dir`) runs the full setup and writes the switch in the same save. It refused, or wrote only the switch and created no library.
-- `akm setup --harness codex` runs akm's model calls on Codex's fast model (`gpt-6-luna`) and agent work on `gpt-6.1-sol`, as Claude runs them on Haiku and Sonnet. They ran on the person's default Codex model. OpenCode still uses its own default: its models depend on the provider.
+- `akm setup --harness codex` runs akm's model calls on Codex's fast model (`gpt-6-luna`) and agent work on `gpt-6.1-sol`, as Claude runs them on Haiku and Sonnet. They ran on the person's default Codex model.
+- With `--harness opencode`, akm's model calls run on the `small_model` the person's global OpenCode config names (`$OPENCODE_CONFIG`, else `opencode.jsonc`, else `opencode.json` in OpenCode's config folder), read each time. With none set they run on OpenCode's default model, as before. Agent work stays on OpenCode's default.
 - A second `akm setup --harness <other>` keeps the harness already configured, with a warning that says how to add the other. It added a `default` harness on the other platform and moved improve and extraction to it.
 - Migrating an old models overlay that asks a Codex harness for `fast`, `balanced` or `reasoning` now writes Codex's shipped model for it (`gpt-6-luna`, `gpt-6.1-sol`, `gpt-6-astra`); it wrote nothing.
 

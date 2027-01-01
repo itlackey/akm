@@ -361,7 +361,9 @@ The detected defaults are: when no agent program is configured yet, every one
 found on `PATH` is enabled and the first found is the default. If no connection
 exists, model calls go to that program when akm can limit it to reading and searching; otherwise a
 local OpenAI-compatible server (Ollama on 11434, LM Studio on 1234, or a server
-on 8080), when one answers, becomes the connection `default`. Each alias takes
+on 8080), when one answers, becomes the connection `default`. On a program, model calls take its fast model:
+Claude's Haiku, Codex's `gpt-6-luna`, and for OpenCode the `small_model` its own global config names
+(`$OPENCODE_CONFIG`, else `opencode.jsonc`, else `opencode.json`), or OpenCode's default when none is set. Each alias takes
 the connection's current pick, else the first model the endpoint lists that is
 not an embedding model. Embeddings turn on only for a new default connection
 whose endpoint lists an embedding model.
