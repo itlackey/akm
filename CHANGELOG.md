@@ -11,6 +11,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A `pgrep` that fails leaves the OpenCode 1 plugin `failed` with "akm could not tell whether OpenCode is running" and its cache in place. akm read the failure as "not running" and replaced the cache.
 - When an OpenCode 1 plugin cache cannot be moved to the trash (always on Windows), the message says to delete the folder, so that OpenCode fetches the newest build when it next starts.
 - AKM Desktop carries the release channel an older AKM Desktop saved into akm's config only when akm has none recorded. It replaced a channel recorded with `akm upgrade --channel`. The workspace SDK has `plugins.savedChannel()` for this.
+- `akm setup --yes --learning off` (and `--learning` beside any other setup flag, `--from` or `--dir`) runs the full setup and writes the switch in the same save. It refused, or wrote only the switch and created no library.
+- `akm setup --harness codex` runs akm's model calls on Codex's fast model (`gpt-6-luna`) and agent work on `gpt-6.1-sol`, as Claude runs them on Haiku and Sonnet. They ran on the person's default Codex model. OpenCode still uses its own default: its models depend on the provider.
+- A second `akm setup --harness <other>` keeps the harness already configured, with a warning that says how to add the other. It added a `default` harness on the other platform and moved improve and extraction to it. Two setups raced still leave one harness: the later one stops with a setup config conflict.
 
 ## [0.10.261215] - 2026-12-31
 

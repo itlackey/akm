@@ -46,6 +46,7 @@ import { checkEmbeddingAvailability } from "../llm/embedder";
 import { effectiveEmbedding } from "../llm/embedders/connection";
 import { cloneMissingBundles } from "../sources/providers/git-checkout";
 import { type DetectedEnvironment, detectEnvironment, renderDetectionSummary } from "./detect";
+import { withLearning } from "./learning";
 import { bail, prompt } from "./prompt";
 import { prepareSemanticSearchAssets } from "./semantic-assets";
 import type { SetupFlags } from "./setup-flags";
@@ -202,10 +203,11 @@ async function saveSetupConfig<T>(
   original: AkmConfig,
   desired: AkmConfig,
   precommit: (config: AkmConfig) => Promise<T>,
-  options?: { persistTopLevelKeys?: readonly (keyof AkmConfig)[] },
+  options?: { persistTopLevelKeys?: readonly (keyof AkmConfig)[]; learning?: boolean },
 ): Promise<{ config: AkmConfig; precommit: T }> {
+  const wanted = options?.learning === undefined ? desired : withLearning(desired, options.learning);
   const result = await mutateConfigWithPrecommit(
-    (latest) => rebaseSetupChanges(original, desired, latest) as AkmConfig,
+    (latest) => rebaseSetupChanges(original, wanted, latest) as AkmConfig,
     precommit,
     options,
   );
@@ -586,6 +588,8 @@ function resolveIsolatedSetupConfig(opts?: { dir?: string }): {
 
 export async function runSetupWizard(opts?: {
   dir?: string;
+  /** `--learning`: on or off, written in the same save. */
+  learning?: boolean;
   noInit?: boolean;
   flags?: SetupFlags;
   noProbe?: boolean;
@@ -666,7 +670,7 @@ export async function runSetupWizard(opts?: {
       storeCredentials(outcome.credentials);
       if (!opts?.noInit) await akmInit({ dir: stashDir, setDefault: true, persistConfig: false });
     },
-    { persistTopLevelKeys: ["semanticSearchMode"] },
+    { persistTopLevelKeys: ["semanticSearchMode"], learning: opts?.learning },
   );
 
   const dropped = removedBundles(current, savedConfig);
@@ -766,6 +770,8 @@ async function applyNonInteractiveDefaults(
  */
 export async function runSetupWithDefaults(opts: {
   dir?: string;
+  /** `--learning`: on or off, written in the same save. */
+  learning?: boolean;
   noInit?: boolean;
   flags?: SetupFlags;
   noProbe?: boolean;
@@ -780,7 +786,7 @@ export async function runSetupWithDefaults(opts: {
 }
 
 async function applySetupDefaults(
-  opts: { noInit?: boolean; flags?: SetupFlags; noProbe?: boolean },
+  opts: { noInit?: boolean; flags?: SetupFlags; noProbe?: boolean; learning?: boolean },
   explicitStashDir?: string,
 ): Promise<SetupSummary> {
   const current = loadUserConfig();
@@ -790,11 +796,16 @@ async function applySetupDefaults(
 
   const finalConfig = finalizeSetupDraft(config);
   validateCompleteConfig(finalConfig);
-  const { config: savedConfig, precommit: initResult } = await saveSetupConfig(current, finalConfig, async () => {
-    storeCredentials(credentials);
-    if (opts.noInit) return undefined;
-    return akmInit({ dir: stashDir, setDefault: true, persistConfig: false });
-  });
+  const { config: savedConfig, precommit: initResult } = await saveSetupConfig(
+    current,
+    finalConfig,
+    async () => {
+      storeCredentials(credentials);
+      if (opts.noInit) return undefined;
+      return akmInit({ dir: stashDir, setDefault: true, persistConfig: false });
+    },
+    { learning: opts.learning },
+  );
   const semanticAssets = await prepareLocalEmbeddings(savedConfig, opts.noProbe);
   await indexConfiguredLibrary(stashDir);
 
@@ -817,6 +828,8 @@ async function applySetupDefaults(
 export async function runSetupFromConfig(opts: {
   configJson: string;
   dir?: string;
+  /** `--learning`: on or off, written in the same save. */
+  learning?: boolean;
   noInit?: boolean;
   noProbe?: boolean;
   /** Flags that answer the setup questions; they apply only with `applyDefaults`. */
@@ -892,11 +905,16 @@ export async function runSetupFromConfig(opts: {
 
   // Reject an invalid merged config before touching the stash.
   validateCompleteConfig(finalizedMerged);
-  const { config: savedConfig, precommit: initResult } = await saveSetupConfig(current, finalizedMerged, async () => {
-    storeCredentials(credentials);
-    if (opts.noInit) return undefined;
-    return akmInit({ dir: stashDir, setDefault: true, persistConfig: false });
-  });
+  const { config: savedConfig, precommit: initResult } = await saveSetupConfig(
+    current,
+    finalizedMerged,
+    async () => {
+      storeCredentials(credentials);
+      if (opts.noInit) return undefined;
+      return akmInit({ dir: stashDir, setDefault: true, persistConfig: false });
+    },
+    { learning: opts.learning },
+  );
   const semanticAssets = await prepareLocalEmbeddings(savedConfig, opts.noProbe);
   await indexConfiguredLibrary(stashDir);
 

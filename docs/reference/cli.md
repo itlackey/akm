@@ -321,12 +321,12 @@ unless `--yes` or `--from` is given.
 | `--endpoint <url>` | The connection to add or update (the first is named `default`) |
 | `--api-key-env <NAME>` | The environment variable holding its key (`apiKey: "$NAME"`) |
 | `--name <name>` | A further connection, with `--endpoint` |
-| `--harness <a,b>` | Agent programs to enable; the first is the default |
+| `--harness <a,b>` | Agent programs to enable; the first is the default. When one is already configured, the flag changes it only if it names a configured one too (`--harness claude,opencode` adds opencode to claude); otherwise setup warns and keeps it |
 | `--embedding <model\|local\|off>` | Embeddings |
 | `--embedding-endpoint <url>`, `--embedding-api-key-env <NAME>` | Another endpoint serving the embedding model |
 | `--from <file>` | A config file (JSON or YAML) to merge |
 | `--dir <path>`, `--no-init` | The bundle directory; skip scaffolding it |
-| `--learning <on\|off>` | Background learning, on its own: see [setup --learning](#setup---learning) |
+| `--learning <on\|off>` | Background learning: see [setup --learning](#setup---learning) |
 | `--no-probe` | Offline: nothing is contacted or downloaded. The endpoint's models are not listed, so a connection added this way has no model until `akm models set` names one, and the built-in embedder's runtime and model are downloaded by the first `akm index` |
 
 `akm setup --dir <path>` makes `<path>` the default bundle and drops the previous
@@ -343,8 +343,9 @@ akm setup --learning on
 ```
 
 `--learning off` writes `improve.enabled: false` and nothing else; `--learning on` removes that key and nothing else
-(no task, schedule, connection or harness is written). It is one step: no `--yes`, no bundle, no agent program.
-`--yes`, `--no-probe` and `--no-init` are ignored with a warning; any other setup flag is a usage error. The switch is
+(no task, schedule, connection or harness is written). Alone it is one step: no bundle, no agent program. With
+`--yes`, `--from`, `--dir` or another setup flag it is part of that setup and is written in the same save, so
+`akm setup --yes --harness claude --learning off` sets up the library with learning off. The switch is
 per host and covers all bundles. While it is off, every `akm improve` run (scheduled or by hand, `--dry-run` too) and
 `akm proposal extract` do nothing: improve prints one line to stderr and returns `skipped: { reason: "learning-off" }`
 at exit 0. The `improve` task stays scheduled (`akm task enable improve` and `disable` change that). A plugin can hold
