@@ -110,6 +110,9 @@ Directories that declare a type (`DIR_TYPE_MAP`) and the files they accept:
 | `env/` | `env` | `.env` and `*.env` |
 | `secrets/` | `secret` | any file except `.lock` and `.sensitive` |
 
+`rules/` and `tasks/` declare a type only as the bundle's top-level folder: a folder of either name deeper down declares
+none, and a file in it is whatever the folders above it say.
+
 A bundle's own folder declares nothing: a file at the root of a bundle in a folder named `skills` or `agents` is typed like a file at the root of any bundle.
 
 A `README.md` in a typed directory is not the directory's type; it is indexed as
