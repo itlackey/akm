@@ -74,18 +74,37 @@ describe("akm setup --yes --harness: the fast model", () => {
 });
 
 describe("akm setup --yes --harness opencode: the small_model OpenCode reports", () => {
-  test("is written as its fast model; agent work stays on OpenCode's default", async () => {
+  test("small_model answers fast and model answers balanced and reasoning, with no notice", async () => {
     fakeOpencode(
       `[ "$1 $2" = "debug config" ] && echo '{"model":"big/one","small_model":"anthropic/claude-haiku-4-5"}'`,
     );
     const result = await setup("--harness", "opencode");
+    expect(saved().harnesses).toEqual({
+      opencode: { models: { fast: "anthropic/claude-haiku-4-5", balanced: "big/one", reasoning: "big/one" } },
+    });
     expect(result.runs.modelCalls).toStartWith('harness "opencode" (anthropic/claude-haiku-4-5)');
-    expect(result.runs.agentWork).toBe('harness "opencode"');
-    expect(saved().harnesses).toEqual({ opencode: { models: { fast: "anthropic/claude-haiku-4-5" } } });
+    expect(result.runs.agentWork).toBe('harness "opencode" (big/one)');
+    expect(result.stderr).not.toContain("has no model for");
+  });
+
+  test("with model alone, balanced and reasoning are saved and model calls stay on OpenCode's default", async () => {
+    fakeOpencode(`echo '{"model":"big/one"}'`);
+    const result = await setup("--harness", "opencode");
+    expect(saved().harnesses).toEqual({ opencode: { models: { balanced: "big/one", reasoning: "big/one" } } });
+    expect(result.runs.modelCalls).toStartWith('harness "opencode",');
+    expect(
+      result.stderr.split(
+        "OpenCode's config sets no small_model, so akm's model calls run on OpenCode's default model (set `small_model` to choose one).",
+      ).length,
+    ).toBe(2);
   });
 
   for (const [name, script, reason] of [
-    ["sets no small_model", `echo '{"model":"big/one"}'`, "OpenCode's config sets no small_model"],
+    [
+      "sets no model",
+      `echo '{}'`,
+      "OpenCode's config sets no small_model, so akm's model calls run on OpenCode's default model (set `small_model` to choose one); and no model, so akm's agent work runs on OpenCode's default (set `model` to choose one)",
+    ],
     ["exits non-zero", "echo 'bad config' >&2; exit 3", "`opencode debug config` failed: bad config"],
     ["prints no JSON", "echo 'not json'", "`opencode debug config` printed no JSON"],
   ] as const) {
@@ -111,7 +130,7 @@ describe("akm setup --yes --harness opencode: the small_model OpenCode reports",
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ small_model: "anthropic/from-config-json" }));
     await setup("--harness", "opencode");
-    expect(saved().harnesses).toEqual({ opencode: { models: { fast: "anthropic/from-config-json" } } });
+    expect(saved().harnesses.opencode.models.fast).toBe("anthropic/from-config-json");
   });
 });
 
