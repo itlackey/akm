@@ -81,6 +81,7 @@ export function isoDay(value: string): string | undefined {
  * string (e.g. `"2026-01-15T10:30:00.000Z"`).
  *
  * Accepted input formats:
+ *   - A duration back from now ({@link DURATION_UNITS}): `"24h"`, `"7d"`
  *   - ISO-8601 timestamp (preferred): `"2026-04-01T00:00:00Z"`
  *   - Plain date: `"2026-04-01"` (interpreted as start-of-day UTC)
  *   - Epoch milliseconds (pure digit string): `"1744329600000"`
@@ -96,19 +97,16 @@ export function parseSinceToIso(since: string): string {
   if (!trimmed) {
     throw new UsageError("--since cannot be empty.", "INVALID_FLAG_VALUE");
   }
+  // Not lower-cased: case distinguishes `m` (minutes) from `M` (months).
+  const durationMs = parseDuration(trimmed);
+  let parsed: Date;
+  if (durationMs !== null) parsed = new Date(Date.now() - durationMs);
   // Pure-digit input → epoch milliseconds
-  if (/^\d+$/.test(trimmed)) {
-    const ms = Number.parseInt(trimmed, 10);
-    const d = new Date(ms);
-    if (Number.isNaN(d.getTime())) {
-      throw new UsageError(`Invalid --since value: ${since}`, "INVALID_FLAG_VALUE");
-    }
-    return d.toISOString();
-  }
-  const parsed = new Date(trimmed);
+  else if (/^\d+$/.test(trimmed)) parsed = new Date(Number.parseInt(trimmed, 10));
+  else parsed = new Date(trimmed);
   if (Number.isNaN(parsed.getTime())) {
     throw new UsageError(
-      `Invalid --since value: ${since}. Expected ISO timestamp (e.g. 2026-04-01T00:00:00Z) or epoch ms.`,
+      `Invalid --since value: ${since}. Expected ISO timestamp (e.g. 2026-04-01T00:00:00Z), a date (YYYY-MM-DD), epoch ms, or a duration such as 24h or 7d.`,
       "INVALID_FLAG_VALUE",
     );
   }

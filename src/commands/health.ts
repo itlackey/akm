@@ -8,7 +8,7 @@ import { loadConfig } from "../core/config/config";
 import { ConfigError, rethrowIfTestIsolationError, UsageError } from "../core/errors";
 import { classifyPathAccess, describeInaccessiblePath } from "../core/path-access";
 import { getStateDbPathInDataDir } from "../core/paths";
-import { DURATION_UNITS, parseDuration, parseSinceToIso } from "../core/time";
+import { parseSinceToIso } from "../core/time";
 import { probeLlmEndpoint } from "../llm/client";
 import { type Database, openDatabase } from "../storage/database";
 import { insertEvent, verifyAndDeleteEvent } from "../storage/repositories/events-repository";
@@ -103,25 +103,7 @@ export function parseHealthSince(since?: string): string {
   if (since === undefined || since.trim() === "") {
     return new Date(Date.now() - DEFAULT_SINCE_MS).toISOString();
   }
-  const trimmed = since.trim();
-  // Unit grammar is the CLI-wide canonical map: `m` = minutes, `M` = months.
-  // (Historically `--since 5m` meant 5 months here; it now means 5 minutes,
-  // with `5M` for months — unified with consolidate / `--window-compare`.)
-  // Not lower-cased: case distinguishes `m` (minutes) from `M` (months).
-  const durationMs = parseDuration(trimmed, DURATION_UNITS);
-  if (durationMs !== null) {
-    return new Date(Date.now() - durationMs).toISOString();
-  }
-  try {
-    return parseSinceToIso(trimmed);
-  } catch (error) {
-    if (!(error instanceof UsageError)) throw error;
-    // Name every form this command takes, the duration shorthand included.
-    throw new UsageError(
-      `Invalid --since value: ${trimmed}. Expected ISO timestamp (e.g. 2026-04-01T00:00:00Z), a date (YYYY-MM-DD), epoch ms, or a duration such as 24h or 7d.`,
-      "INVALID_FLAG_VALUE",
-    );
-  }
+  return parseSinceToIso(since);
 }
 
 function validateAkmHealthOptions(options: AkmHealthOptions): void {

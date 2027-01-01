@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- A task kept in a subfolder of `tasks/` (`tasks/coding/nightly.yml`) runs, and `akm doctor explain`, `akm doctor log --task` and `akm task enable | disable` take it, by the ref `akm search` shows for it. They refused it with "The native akm adapter accepts only a bare task id or tasks/<id>". The folder is part of the task's id (`coding/nightly`); `akm setup` and AKM Desktop list it, and its old log files are purged like any other task's. A task file akm indexes outside `tasks/` (`knowledge/tasks/x.yml`) runs by its ref too.
+- `akm doctor log --since` takes a duration such as `24h` or `7d`, as `akm doctor --since` does. It accepted only a timestamp or epoch milliseconds. A duration further back than a date can hold is an invalid value; `akm doctor --since` crashed on it.
+- `akm task --help` says how to list tasks (`akm search --type task`) and read one (`akm show tasks/<id>`).
 - A `pgrep` that fails leaves the OpenCode 1 plugin `failed` with "akm could not tell whether OpenCode is running" and its cache in place. akm read the failure as "not running" and replaced the cache.
 - When an OpenCode 1 plugin cache cannot be moved to the trash (always on Windows), the message says to delete the folder, so that OpenCode fetches the newest build when it next starts.
 - AKM Desktop carries the release channel an older AKM Desktop saved into akm's config only when akm has none recorded. It replaced a channel recorded with `akm upgrade --channel`. The workspace SDK has `plugins.savedChannel()` for this.

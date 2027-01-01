@@ -167,27 +167,29 @@ export function findTask(scope: TaskScope, input: string): Asset | undefined {
 }
 
 /**
- * The name `input` gives a task in the bundle: the id without the prefix its adapter places tasks under. An adapter
- * that places tasks names one by a bare id or by `tasks/<id>`, nothing deeper.
+ * The name `input` gives a task in the bundle: the id without the prefix its adapter places tasks under, so a task
+ * in a subfolder keeps that folder in its name.
  */
 export function taskNameOf(source: TaskBundleSource, input: string): string {
   if (!adapterWrites(taskBundle(source), "task")) return input;
   const prefix = taskPrefixIn(source);
-  const name = prefix !== "" && input.startsWith(prefix) ? input.slice(prefix.length) : input;
-  if (name.includes("/")) {
-    throw new UsageError(
-      `The native akm adapter accepts only a bare task id or tasks/<id>, got "${input}".`,
-      "INVALID_FLAG_VALUE",
-    );
-  }
-  return name;
+  return prefix !== "" && input.startsWith(prefix) ? input.slice(prefix.length) : input;
 }
 
 /** The task `input` names in a source's bundle, with its id; undefined when it holds none. */
 export function resolveTask(source: TaskBundleSource, input: string): { asset: Asset; id: string } | undefined {
-  const asset = findTask(taskScopeOf(source), taskNameOf(source, input));
+  const asset = findTask(taskScopeOf(source), input);
   if (asset === undefined) return undefined;
   return { asset, id: taskIdOf(asset, source) };
+}
+
+/**
+ * The task with this id in a source's bundle, the other way round from {@link taskIdOf}: the one its adapter places
+ * under that name, else the one with that concept id. An id is not text a person typed, so the name comes first.
+ */
+export function taskWithId(source: TaskBundleSource, id: string): Asset | undefined {
+  const scope = taskScopeOf(source);
+  return findTask(scope, `${taskPrefixIn(source)}${id}`) ?? findTask(scope, id);
 }
 
 /** The sentence for a task a bundle does not hold, naming the id and the adapter. */
@@ -214,9 +216,9 @@ export function isShadowedByYml(asset: Asset, id: string, claimed: ReadonlySet<s
  * (where its adapter would place it), so a task whose file is gone still has the ref its activation was stored under.
  */
 export function taskRefIn(source: TaskBundleSource, input: string): string {
-  const name = taskNameOf(source, input);
-  const found = findTask(taskScopeOf(source), name);
+  const found = findTask(taskScopeOf(source), input);
   if (found) return found.ref;
+  const name = taskNameOf(source, input);
   // An adapter that writes no task places none: a task there is named by its concept id.
   const bundle = taskBundle(source);
   return makeBundleRef(

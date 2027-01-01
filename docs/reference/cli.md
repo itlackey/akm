@@ -2854,7 +2854,7 @@ akm log --run <run-id>                       # Only events for one workflow run
 
 | Flag | Description |
 | --- | --- |
-| `--since` | Lower bound. Accepts ISO 8601, epoch ms, or `@offset:<id>` for a durable row-id cursor that survives across processes. |
+| `--since` | Lower bound. Accepts ISO 8601, epoch ms, shorthand like `24h` / `7d`, or `@offset:<id>` for a durable row-id cursor that survives across processes. |
 | `--type` | Filter by event type. Common values include `add`, `remove`, `update`, `remember`, `import`, `sync`, `feedback`, `promoted`, `rejected`, `propose_invoked`, `reflect_invoked`, `distill_invoked`, `select`, and `improve_skipped`. |
 | `--ref` | Filter by asset ref (`[bundle//]conceptId`). |
 | `--run` | Filter to one workflow run's events (`metadata.runId`) — the replacement for the dropped `akm workflow watch <run-id>`. Poll with `--since '@offset:<id>'` for a live tail; there is no daemon. |
@@ -4943,7 +4943,7 @@ hand with `akm run <ref>`.
 scheduler runs every minute on a host in dispatch mode (`akm doctor scheduler
 sync --dispatch`). It reads `scheduler.enabled` and those task files, starts
 each schedule entry due since the last dispatch with the `run … --scheduled`
-invocation and the log file (`<cache>/tasks/logs/<id>.log`) the entry's own row
+invocation and the log file (`<cache>/tasks/logs/<scheduler id>.log`) the entry's own row
 would have had, and exits. It does not wait for the runs. A task's own run lock
 applies as it does to a row's run: an earlier run still going keeps a v4 run
 from starting and skips a v5 one. The last dispatched minute is kept in
@@ -5036,7 +5036,8 @@ A non-default bundle is recorded in the installed scheduler entry as a
 `--bundle <bundle>` token, so the scheduled `akm task run` resolves the task
 (and its relative asset refs) from that bundle. `sync --bundle` limits a run to
 one bundle; unscoped `sync` reconciles every configured bundle as one
-transaction. Scheduler ids are the bare task id and
+transaction. Scheduler ids are the bare task id (for a task in a subfolder of
+`tasks/`, `task-` and a digest of its id) and
 are never namespaced: registering a task whose id is already scheduled from a
 different bundle is a hard error.
 

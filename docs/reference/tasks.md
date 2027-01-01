@@ -1,7 +1,9 @@
 # Tasks
 
 Task assets are strict, local automation sources. They live at
-`<bundle>/tasks/<id>.yml` and can be run directly or reconciled to cron,
+`<bundle>/tasks/<id>.yml`, or in a subfolder of `tasks/`, where the folder is
+part of the id (`tasks/coding/nightly.yml` is `coding/nightly`, run with `akm
+run <bundle>//tasks/coding/nightly`), and can be run directly or reconciled to cron,
 launchd, or Windows Task Scheduler with `akm doctor scheduler sync`, one row per
 schedule entry or, in the Experimental dispatch mode, one row that runs
 [`akm task dispatch`](cli.md#task-dispatch) every minute. The task file is

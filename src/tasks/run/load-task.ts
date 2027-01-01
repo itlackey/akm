@@ -40,11 +40,11 @@ import { TASK_INPUT_DIAGNOSTICS } from "../source/task-input-diagnostics";
 import { validateTaskConceptId } from "../task-id";
 import {
   resolveOwnBundleAsset,
-  resolveTask,
   taskAssetFile,
   taskAssetNotFound,
   taskNameOf,
   taskNotFound,
+  taskWithId,
 } from "../task-ref";
 import type { PreparedTaskV5 } from "../v5/run";
 import type { RunTaskOptions } from "./task-result";
@@ -111,9 +111,8 @@ export async function loadPreparedTask(
     path: bundleDir,
     adapterId: options.adapterId ?? bundle.adapterId,
   };
-  const found = resolveTask(taskSource, id);
-  if (!found) throw taskNotFound(taskSource, taskNameOf(taskSource, id));
-  const { asset } = found;
+  const asset = taskWithId(taskSource, id);
+  if (!asset) throw taskNotFound(taskSource, taskNameOf(taskSource, id));
   const taskConceptId = asset.conceptId;
   // asset-io: display the file names the task source in messages
   const filePath = asset.entry.file;

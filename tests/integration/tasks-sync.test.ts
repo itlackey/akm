@@ -431,6 +431,21 @@ describe("akmTasksSync — schedule drift", () => {
     );
   });
 
+  test("a task in a subfolder of tasks/ is enabled, scheduled and disabled by its ref", async () => {
+    const exec = memoryExec();
+    const backend = backendFor(exec);
+    fs.mkdirSync(path.join(tasksDir, "coding"));
+    writeTask("coding/nightly", "*/5 * * * *", false);
+    const enabled = await akmTasksEnable("tasks/coding/nightly", {}, { backend, commitBoundary() {} } as never);
+    expect(enabled.ref).toBe("stash//tasks/coding/nightly");
+    expect(schedulerEnabledRefs(loadConfig())).toEqual(["stash//tasks/coding/nightly"]);
+    expect(exec.current()).toContain("stash//tasks/coding/nightly --scheduled");
+    const disabled = await akmTasksDisable("coding/nightly", {}, { backend });
+    expect(disabled.ref).toBe("stash//tasks/coding/nightly");
+    expect(schedulerEnabledRefs(loadConfig())).toEqual([]);
+    expect(exec.current()).not.toContain("coding/nightly");
+  });
+
   test("a stray file named after a type folder (`knowledge`) leaves the index complete and sync as it was", async () => {
     const exec = memoryExec();
     const backend = backendFor(exec);

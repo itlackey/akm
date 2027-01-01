@@ -189,6 +189,42 @@ describe("additive akm run", () => {
     expect(invalid.stderr).toContain("missing");
   });
 
+  test("a task in a subfolder of tasks/ runs, is explained and shows its runs by the ref search gives it", async () => {
+    write("tasks/coding/check.yml", "version: 4\nrun: printf nested-task\nshell: sh\n");
+    for (const ref of ["tasks/coding/check", "fixture//tasks/coding/check"]) {
+      const run = await runCliCapture(["run", ref]);
+      expect(run.code, run.stderr).toBe(0);
+      const ran = JSON.parse(run.stdout);
+      expect(ran).toMatchObject({ shape: "task-run", result: { status: "completed" } });
+      expect(fs.readFileSync(ran.result.log, "utf8")).toContain("nested-task");
+      const history = await runCliCapture(["doctor", "log", "--task", ref]);
+      expect(history.code, history.stderr).toBe(0);
+      expect(JSON.parse(history.stdout).rows[0]).toMatchObject({ id: "coding/check", status: "completed" });
+      const explained = await runCliCapture(["doctor", "explain", ref]);
+      expect(explained.code, explained.stderr).toBe(0);
+      expect(JSON.parse(explained.stdout)).toMatchObject({ taskId: "coding/check", target: { kind: "shell" } });
+    }
+    // The id alone names it too, as it does a task directly under tasks/.
+    expect(JSON.parse((await runCliCapture(["doctor", "log", "--task", "coding/check"])).stdout).rows).toHaveLength(2);
+  });
+
+  test("a ref names the task at that path, also when a folder inside tasks/ is itself named tasks", async () => {
+    write("tasks/check.yml", "version: 4\nrun: printf flat-task\nshell: sh\n");
+    write("tasks/tasks/check.yml", "version: 4\nrun: printf inner-task\nshell: sh\n");
+    for (const [ref, id, output] of [
+      ["tasks/tasks/check", "tasks/check", "inner-task"],
+      ["tasks/check", "check", "flat-task"],
+    ] as const) {
+      const run = await runCliCapture(["run", ref]);
+      expect(run.code, run.stderr).toBe(0);
+      const ran = JSON.parse(run.stdout);
+      expect(ran.result.id).toBe(id);
+      expect(fs.readFileSync(ran.result.log, "utf8")).toContain(output);
+      const history = await runCliCapture(["doctor", "log", "--task", ref]);
+      expect(JSON.parse(history.stdout).rows.map((row: { id: string }) => row.id)).toEqual([id]);
+    }
+  });
+
   test("a task found in another bundle runs from that bundle, not from a same-named task in the default one", async () => {
     const other = path.join(storage.root, "other");
     write("tasks/only-there.yml", "version: 4\nrun: printf from-other\nshell: sh\n", other);
