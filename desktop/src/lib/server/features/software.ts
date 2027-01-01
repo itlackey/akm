@@ -105,13 +105,13 @@ void readPreferences()
   .then((preferences) => followUpdateChannel(preferences.updateChannel))
   .catch(() => undefined);
 // TODO(0.11:reader-conversions): an older AKM Desktop kept the channel of akm and its plugins in its own preferences.
-// akm records it now, so it is carried over once: recorded in akm, then left out of the file the save rewrites. It
-// leaves the preferences also when akm's config could not take it, so that it is never recorded over a later choice.
+// akm records it now, so it is carried over once: recorded in akm unless akm has a channel recorded already, then left
+// out of the file the save rewrites. It leaves the preferences also when akm's config could not take it.
 void savedPluginChannel()
   .then(async (channel) => {
     if (!channel) return;
     try {
-      plugins.followChannel(channel);
+      if (!plugins.savedChannel()) plugins.followChannel(channel);
     } finally {
       await savePreferences({});
     }

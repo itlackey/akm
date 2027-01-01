@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A `pgrep` that fails leaves the OpenCode 1 plugin `failed` with "akm could not tell whether OpenCode is running" and its cache in place. akm read the failure as "not running" and replaced the cache.
+- When an OpenCode 1 plugin cache cannot be moved to the trash (always on Windows), the message says to delete the folder, so that OpenCode fetches the newest build when it next starts.
+- AKM Desktop carries the release channel an older AKM Desktop saved into akm's config only when akm has none recorded. It replaced a channel recorded with `akm upgrade --channel`. The workspace SDK has `plugins.savedChannel()` for this.
+
 ## [0.10.261215] - 2026-12-31
 
 ### Changed
