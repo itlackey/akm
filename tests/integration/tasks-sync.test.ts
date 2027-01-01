@@ -446,6 +446,17 @@ describe("akmTasksSync — schedule drift", () => {
     expect(exec.current()).not.toContain("coding/nightly");
   });
 
+  test("disabling a task whose file is gone leaves the task beside it enabled", async () => {
+    const exec = memoryExec();
+    const backend = backendFor(exec);
+    writeTask("x", "*/5 * * * *", true);
+    await akmTasksSync({ backend });
+    const disabled = await akmTasksDisable("tasks/tasks/x", {}, { backend });
+    expect(disabled.ref).toBe("stash//tasks/tasks/x");
+    expect(schedulerEnabledRefs(loadConfig())).toEqual(["stash//tasks/x"]);
+    expect(exec.current()).toContain("stash//tasks/x --scheduled");
+  });
+
   test("a stray file named after a type folder (`knowledge`) leaves the index complete and sync as it was", async () => {
     const exec = memoryExec();
     const backend = backendFor(exec);

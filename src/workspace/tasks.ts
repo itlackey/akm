@@ -12,7 +12,10 @@ import { runAction } from "./action";
 
 export type Task = ReturnType<typeof list>["tasks"][number];
 
-/** The tasks the default bundle holds that have a schedule, and whether this host has enabled each. Nothing is written. */
+/**
+ * The tasks directly under the default bundle's tasks folder that have a schedule (not those in a folder below it),
+ * and whether this host has enabled each. Nothing is written.
+ */
 export function list() {
   if (!loadConfig().defaultBundle) return { tasks: [] as ReturnType<typeof listSetupTaskDefinitions> };
   return { tasks: listSetupTaskDefinitions() };

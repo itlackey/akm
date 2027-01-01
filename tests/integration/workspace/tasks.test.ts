@@ -38,33 +38,6 @@ describe("tasks", () => {
     }
   });
 
-  test("a task in a subfolder of tasks/ is listed, enabled and disabled under its id", async () => {
-    const dir = path.join(ctx.storage.root, "library");
-    await setup.apply({ dir });
-    fs.mkdirSync(path.join(dir, "tasks", "coding"));
-    fs.writeFileSync(
-      path.join(dir, "tasks", "coding", "nightly.yml"),
-      'version: 4\nrun: akm index\nschedule: "0 3 * * *"\n',
-    );
-    expect(tasks.list().tasks).toEqual([
-      expect.objectContaining({ id: "coding/nightly", schedule: "0 3 * * *", enabled: false }),
-    ]);
-
-    const cron = fakeCrontab();
-    try {
-      await withUnavailableAkm(async () => {
-        expect(await tasks.enable({ task: "coding/nightly" })).toMatchObject({ enabled: true, changed: true });
-        expect(tasks.list().tasks[0]?.enabled).toBe(true);
-        expect(fs.readFileSync(cron.file, "utf8")).toContain("tasks/coding/nightly --scheduled");
-        expect(await tasks.disable({ task: "coding/nightly" })).toMatchObject({ enabled: false, changed: true });
-        expect(tasks.list().tasks[0]?.enabled).toBe(false);
-        expect(fs.readFileSync(cron.file, "utf8")).not.toContain("coding/nightly");
-      });
-    } finally {
-      cron.restore();
-    }
-  });
-
   test("an unknown task is not found, and nothing is listed before there is a default bundle", async () => {
     expect(tasks.list()).toEqual({ tasks: [] });
     expect(fs.existsSync(getConfigPath())).toBe(false);

@@ -132,7 +132,8 @@ export function listSetupTaskDefinitions(): SetupTaskDefinition[] {
 
   const tasks: SetupTaskDefinition[] = [];
   for (const asset of listAssets({ bundle: target.source.name, type: "task", folder })) {
-    if (!asset.conceptId.startsWith(prefix)) continue;
+    // The tasks of the folder itself, not those of a folder below it.
+    if (!asset.conceptId.startsWith(prefix) || asset.conceptId.includes("/", prefix.length)) continue;
     const id = asset.conceptId.slice(prefix.length);
     const filePath = taskFileOf(asset);
     try {

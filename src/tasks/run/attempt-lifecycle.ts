@@ -256,7 +256,8 @@ export function recordTaskAttemptFailure(input: {
 /**
  * Record a scheduled start whose task could not be read (a config that cannot load, a ref that does not parse). With no
  * adapter to ask, a task under the task type's own folder (`bundle//tasks/<id>`, a subfolder being part of the id) is
- * recorded as `<id>`, as a run of it would be; any other ref by its concept id, or as written when it does not parse.
+ * recorded as `<id>`, as a run of it is where the adapter places tasks there (the `akm` adapter does); any other ref by
+ * its concept id, or as written when it does not parse.
  */
 export function recordUnreadTaskFailure(ref: string, failure: unknown, startedAt: Date): void {
   let taskId = ref;
