@@ -240,6 +240,32 @@ describe("additive akm run", () => {
     }
   });
 
+  test("only the bundle's top-level tasks/ folder holds tasks; a .yml in a tasks folder elsewhere is not one", async () => {
+    write("tasks/coding/tasks/deep.yml", "version: 4\nrun: printf deep-task\nshell: sh\n");
+    write("knowledge/tasks/outside.yml", "version: 4\nrun: printf outside-file\nshell: sh\n");
+    // Under `workflows/` the folder above decides: a workflow source, which must be `.md`, so it is no asset either.
+    write("workflows/tasks/flow.yml", "version: 4\nrun: printf flow-file\nshell: sh\n");
+    // The task whose name is `knowledge/tasks/outside`: the ref of the file above must not reach it.
+    write("tasks/knowledge/tasks/outside.yml", "version: 4\nrun: printf named-task\nshell: sh\n");
+    expect((await runCliCapture(["index"])).code).toBe(0);
+    const listed = await runCliCapture(["search", "", "--type", "task", "--limit", "50"]);
+    expect(listed.code, listed.stderr).toBe(0);
+    expect(
+      JSON.parse(listed.stdout)
+        .hits.map((hit: { ref: string }) => hit.ref)
+        .sort(),
+    ).toEqual(["tasks/check", "tasks/coding/tasks/deep", "tasks/knowledge/tasks/outside"]);
+    const deep = await runCliCapture(["run", "tasks/coding/tasks/deep"]);
+    expect(deep.code, deep.stderr).toBe(0);
+    expect(JSON.parse(deep.stdout).result.id).toBe("coding/tasks/deep");
+    const outside = await runCliCapture(["run", "fixture//knowledge/tasks/outside"]);
+    expect(outside.code, outside.stdout).toBe(1);
+    expect(JSON.parse(outside.stderr)).toMatchObject({ code: "ASSET_NOT_FOUND" });
+    expect(
+      JSON.parse((await runCliCapture(["doctor", "log", "--task", "knowledge/tasks/outside"])).stdout).rows,
+    ).toEqual([]);
+  });
+
   test("`akm task run` with no task file at the one path a name gives is not found, whatever task has a similar name", async () => {
     write("tasks/check.yml", "version: 4\nrun: printf flat-task\nshell: sh\n");
     write("tasks/tasks/only.yml", "version: 4\nrun: printf inner-task\nshell: sh\n");

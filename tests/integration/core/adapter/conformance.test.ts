@@ -358,7 +358,7 @@ describe("conformance — identity and spellings are two-way canonical peers", (
         ["workflows/README.md", "# Workflow documentation\n"],
         ["foreign/package/SKILL.md", "---\nname: package\ndescription: package\n---\n"],
         ["foreign/run.PY", "print('ok')\n"],
-        ["foreign/tasks/nightly.YML", "schedule: '* * * * *'\nprompt: hello\n"],
+        ["tasks/foreign/nightly.YML", "schedule: '* * * * *'\nprompt: hello\n"],
         ["foreign/workflows/release.MD", "---\ntype: workflow\n---\n\n# Release\n"],
         ["env/team/.env", "TOKEN=hidden\n"],
       ] as const;

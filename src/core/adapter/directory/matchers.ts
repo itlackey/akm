@@ -29,6 +29,8 @@ interface DirTypeRule {
   dir: string;
   type: MatchFact["type"];
   test: (ext: string, fileName: string) => boolean;
+  /** The folder is a type folder at the top of the bundle only; one of that name deeper down is whatever its parent says. */
+  topLevelOnly?: true;
 }
 
 // ---------------------------------------------------------------------------
@@ -72,6 +74,7 @@ const DIR_TYPE_MAP: DirTypeRule[] = [
     dir: "rules",
     type: "rule",
     test: (ext) => ext === ".md",
+    topLevelOnly: true,
   },
   {
     dir: "workflows",
@@ -108,6 +111,8 @@ const DIR_TYPE_MAP: DirTypeRule[] = [
     // the placement specs, renderers, and the task-linter, but missed this
     // matcher — tasks/*.yml were unrecognized until this fix).
     test: (ext) => ext === ".yml",
+    // A task's id is its path under the bundle's `tasks/`, so a `.yml` in a `tasks` folder elsewhere is no task.
+    topLevelOnly: true,
   },
   {
     // #561 — agent session assets live under `sessions/<harness>/<id>.md`.
@@ -166,12 +171,12 @@ function isNestedSkillResource(ctx: PathFileContext): boolean {
 
 /**
  * Whether `secrets/` is the outermost type folder the file is in: it is a secret then, whatever the folders below and the
- * file are called. A `skills` folder holds skills at any depth (one may be called `secrets`); `rules/` is a type folder
- * at the top of the bundle only.
+ * file are called. A `skills` folder holds skills at any depth (one may be called `secrets`); `rules/` and `tasks/` are
+ * type folders at the top of the bundle only.
  */
 function isInSecrets(ctx: PathFileContext): boolean {
   const isTypeFolder = (dir: string, depth: number) =>
-    dir === "skills" || (DIR_TYPE_MAP.some((rule) => rule.dir === dir) && (dir !== "rules" || depth === 0));
+    dir === "skills" || DIR_TYPE_MAP.some((rule) => rule.dir === dir && (!rule.topLevelOnly || depth === 0));
   return ctx.ancestorDirs.find(isTypeFolder) === "secrets";
 }
 
@@ -187,8 +192,7 @@ function matchDirectoryHint(dirName: string, ctx: PathFileContext, specificity: 
   }
 
   for (const rule of DIR_TYPE_MAP) {
-    // `rules/` is the bundle's top-level folder only; a `rules` folder deeper down is whatever its parent says.
-    if (rule.dir === "rules" && ctx.ancestorDirs[0] !== "rules") continue;
+    if (rule.topLevelOnly && ctx.ancestorDirs[0] !== rule.dir) continue;
     if (rule.dir === dirName && rule.test(ctx.ext, ctx.fileName)) {
       // Skip `README.md` (case-insensitive) so `workflows/README.md`,
       // `agents/README.md`, etc. are not parsed as the typed asset and don't
