@@ -234,12 +234,12 @@
   });
 </script>
 
-<svelte:head
-  ><title>{page.error ? "Page not found · AKM Desktop" : pageTitle(address, workspace.opened)}</title><meta
+<svelte:head>
+  <title>{page.error ? "Page not found · AKM Desktop" : pageTitle(address, workspace.opened)}</title><meta
     name="color-scheme"
     content="light dark"
-  /></svelte:head
->
+  />
+</svelte:head>
 <!-- akm is used from other windows too: the open page is read again, behind what it shows, for whoever comes back. -->
 <svelte:window onkeydown={shortcuts} onbeforeunload={unload} onfocus={() => void refreshAll()} />
 <a
@@ -248,8 +248,10 @@
   onclick={(event) => {
     event.preventDefault();
     main.focus();
-  }}>Skip to content</a
+  }}
 >
+  Skip to content
+</a>
 <div class={["shell", { "workspace-active": workspaceActive }]}>
   <header class="sidebar">
     <div class="identity">
@@ -257,9 +259,9 @@
       <span class="host" title="The computer this library is on: {metadata?.hostname}">{metadata?.hostname ?? ""}</span>
       <div class="session">
         <ThemeMenu value={workspace.theme} onchange={saveTheme} />
-        {#if session}<button class="btn-quiet icon-button" aria-label="Log out" title="Log out" onclick={logout}
-            ><Icon name="log-out" size={18} /></button
-          >{/if}
+        {#if session}<button class="btn-quiet icon-button" aria-label="Log out" title="Log out" onclick={logout}>
+            <Icon name="log-out" size={18} />
+          </button>{/if}
       </div>
     </div>
     <nav aria-label="Primary navigation" data-sveltekit-preload-code="eager">
@@ -276,21 +278,24 @@
               detail: `${item.name} opens once there is one.`,
               key: "needs-library",
             })}
-          ><span class="nav-icon"><Icon name={item.icon} size={20} /></span
-          >{item.name}{#if item.name === "Review" && waiting}<span class="nav-count num"
-              ><span aria-hidden="true">{waiting > 99 ? "99+" : waiting}</span><span class="sr-only"
-                >{plural(waiting, "suggested change")} waiting</span
-              ></span
-            >{/if}</a
         >
+          <span class="nav-icon">
+            <Icon name={item.icon} size={20} />
+          </span>{item.name}{#if item.name === "Review" && waiting}<span class="nav-count num">
+              <span aria-hidden="true">{waiting > 99 ? "99+" : waiting}</span><span class="sr-only">
+                {plural(waiting, "suggested change")} waiting
+              </span>
+            </span>{/if}
+        </a>
       {/each}
     </nav>
     {#if metadata?.version}<a
         class="version"
         href={appHref("/settings/software")}
         title={`AKM Desktop ${metadata.version}${metadata.commit ? `, build ${metadata.commit}` : ""}. Opens Software, where updates are.`}
-        ><span class="word">Version&nbsp;</span>{metadata.version}</a
-      >{/if}
+      >
+        <span class="word">Version&nbsp;</span>{metadata.version}
+      </a>{/if}
   </header>
   <main id="main" tabindex="-1" bind:this={main}>
     {#if opens}{@render children()}

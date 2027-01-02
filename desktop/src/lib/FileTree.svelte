@@ -181,15 +181,15 @@
         }}
         title={node.unavailable || node.path || node.name}
       >
-        <span class="twisty" data-expander aria-hidden="true"
-          >{#if node.kind === "directory"}<Icon
+        <span class="twisty" data-expander aria-hidden="true">
+          {#if node.kind === "directory"}<Icon
               name={tree.expanded.has(node.key) ? "chevron-down" : "chevron-right"}
-            />{/if}</span
-        >
+            />{/if}
+        </span>
         <Icon name={node.kind === "directory" ? "folder" : "file"} />
-        <span class="node-name"
-          ><span>{node.name.slice(0, -12)}</span><span class="end">{node.name.slice(-12)}</span></span
-        >{#if node.unavailable}<span class="unavailable-dot"></span>{/if}
+        <span class="node-name">
+          <span>{node.name.slice(0, -12)}</span><span class="end">{node.name.slice(-12)}</span>
+        </span>{#if node.unavailable}<span class="unavailable-dot"></span>{/if}
       </button>
     {/if}
   {/each}

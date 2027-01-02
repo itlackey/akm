@@ -19,9 +19,9 @@
 {#if page.url.searchParams.get("view") === "files" && asset && !asset.redacted && !asset.location}<ErrorBlock
     title="This asset could not open"
     error="This asset is not in a folder on this computer, so Files cannot show it."
-    ><a class="btn btn-secondary" href={appHref("/library/asset?ref=" + encodeURIComponent(ref))}>Read it in Search</a
-    ></ErrorBlock
-  >{:else if data.document && data.improve}<AssetPage
+  >
+    <a class="btn btn-secondary" href={appHref("/library/asset?ref=" + encodeURIComponent(ref))}>Read it in Search</a>
+  </ErrorBlock>{:else if data.document && data.improve}<AssetPage
     document={data.document}
     improve={data.improve}
     view={data.view}

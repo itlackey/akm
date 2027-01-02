@@ -521,43 +521,52 @@
       class="btn-delete"
       aria-keyshortcuts={shortcuts ? "r" : undefined}
       aria-disabled={busy || leaving || !detail}
-      onclick={() => begin("reject")}>Reject change{@render hint("R")}</button
-    ><button
+      onclick={() => begin("reject")}
+    >
+      Reject change{@render hint("R")}
+    </button><button
       type="button"
       aria-keyshortcuts={shortcuts ? "a" : undefined}
       aria-disabled={busy || leaving || !detail || arriving || stale}
       aria-describedby={stale ? "out-of-date" : undefined}
       aria-busy={busy}
-      onclick={(event) => event.detail < 2 && begin("accept")}>Accept change{@render hint("A")}</button
-    >{:else if current?.status === "rejected"}<button
+      onclick={(event) => event.detail < 2 && begin("accept")}
+    >
+      Accept change{@render hint("A")}
+    </button>{:else if current?.status === "rejected"}<button
       type="button"
       class="btn-secondary"
       aria-disabled={busy || leaving || !detail}
-      onclick={() => begin("reopen")}>Reopen change</button
-    >{:else if current?.status === "accepted" && current.revertable}<button
+      onclick={() => begin("reopen")}
+    >
+      Reopen change
+    </button>{:else if current?.status === "accepted" && current.revertable}<button
       type="button"
       class="btn-secondary"
       aria-disabled={busy || leaving || !detail}
-      onclick={() => begin("revert")}>Revert change</button
-    >{/if}
+      onclick={() => begin("revert")}
+    >
+      Revert change
+    </button>{/if}
 {/snippet}
 {#snippet filters()}
-  {#if source || sources.length > 1}<label class="filter"
-      >Source<select value={source} onchange={(event) => filter("source", event.currentTarget.value)}
-        ><option value="">All</option>{#each sources as [name, count] (name)}<option value={name}
-            >{recent && name === "propose"
+  {#if source || sources.length > 1}<label class="filter">
+      Source<select value={source} onchange={(event) => filter("source", event.currentTarget.value)}>
+        <option value="">All</option>{#each sources as [name, count] (name)}<option value={name}>
+            {recent && name === "propose"
               ? "Suggested by an agent, or archived by hand"
               : changeSource({ source: name })}
-            ({count})</option
-          >{/each}</select
-      ></label
-    >{/if}
-  {#if age || (!recent && bands.length > 1)}<label class="filter"
-      >Waiting<select value={age} onchange={(event) => filter("age", event.currentTarget.value)}
-        ><option value="">Any time</option>{#each bands as [band, label] (band)}<option value={band}>{label}</option
-          >{/each}</select
-      ></label
-    >{/if}
+            ({count})
+          </option>{/each}
+      </select>
+    </label>{/if}
+  {#if age || (!recent && bands.length > 1)}<label class="filter">
+      Waiting<select value={age} onchange={(event) => filter("age", event.currentTarget.value)}>
+        <option value="">Any time</option>{#each bands as [band, label] (band)}<option value={band}>
+            {label}
+          </option>{/each}
+      </select>
+    </label>{/if}
 {/snippet}
 {#snippet notDecided()}
   {#if failure}<ErrorBlock
@@ -578,11 +587,13 @@
             type="button"
             class="btn-quiet"
             aria-haspopup="dialog"
-            onclick={() => shortcutList?.showModal()}><Icon name="keyboard" /> Shortcuts</button
-          >{/if}
-        <button type="button" class="btn-quiet" aria-disabled={busy || refreshing} onclick={refresh}
-          ><Icon name="refresh" /> Refresh</button
-        ><span class="sr-only" role="status">{refreshed}</span>
+            onclick={() => shortcutList?.showModal()}
+          >
+            <Icon name="keyboard" /> Shortcuts
+          </button>{/if}
+        <button type="button" class="btn-quiet" aria-disabled={busy || refreshing} onclick={refresh}>
+          <Icon name="refresh" /> Refresh
+        </button><span class="sr-only" role="status">{refreshed}</span>
       {/snippet}
     </PageHeader>
     {#if phone.current}<div class="filters">{@render filters()}</div>{/if}{/if}
@@ -606,8 +617,10 @@
           onclick={() => {
             report = null;
             void focusOpen();
-          }}>Dismiss</button
+          }}
         >
+          Dismiss
+        </button>
       </div>
     </Notice>{/if}
   {#if queue.error && (list || openId)}<ErrorBlock
@@ -628,9 +641,9 @@
           ? "Nothing has been decided yet."
           : "Nothing to review."}
     />
-  {:else if !openId && list && queueState(list) === "refill"}<Empty text="The next changes did not load."
-      ><button type="button" class="btn-secondary" onclick={refresh}>Try again</button></Empty
-    >
+  {:else if !openId && list && queueState(list) === "refill"}<Empty text="The next changes did not load.">
+      <button type="button" class="btn-secondary" onclick={refresh}>Try again</button>
+    </Empty>
   {:else}
     <div class="review-workspace">
       {#if !alone}<div class="review-side">

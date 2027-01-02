@@ -36,8 +36,9 @@
   );
 </script>
 
-{#snippet one(item: unknown)}{#if href && typeof item === "string"}<a href={href(item)} title={item}>{refTitle(item)}</a
-    >{:else}{text(item)}{/if}{/snippet}
+{#snippet one(item: unknown)}{#if href && typeof item === "string"}<a href={href(item)} title={item}>
+      {refTitle(item)}
+    </a>{:else}{text(item)}{/if}{/snippet}
 
 {#if signed}{propertySummary(value)}
 {:else if sessions(value)}<span title={(value as string[]).join("\n")}>{plural(sessions(value), "agent session")}</span>

@@ -159,9 +159,9 @@
 </script>
 
 <section class="sensitive-editor" aria-label={creating ? `Create ${noun}` : `Edit ${noun}`}>
-  <PageHeader level={2} title={creating ? `New ${noun}` : `Edit ${file.split("/").at(-1)}`}
-    >Unsaved text is lost if you leave this page.</PageHeader
-  >
+  <PageHeader level={2} title={creating ? `New ${noun}` : `Edit ${file.split("/").at(-1)}`}>
+    Unsaved text is lost if you leave this page.
+  </PageHeader>
   {#if error}<ErrorBlock title={loaded ? "The file was not saved" : "The file could not open"} {error} />{/if}
   {#if loaded}<form
       novalidate
@@ -173,11 +173,11 @@
     >
       <div class="settings-fields">
         {#if creating}<Field label="Bundle" error={asked && !bundle ? "No bundle accepts changes." : ""}>
-            {#snippet children(field)}<select {...field} bind:value={bundle} disabled={busy} onchange={changed}
-                >{#each bundles as item}<option value={item.name} disabled={item.writeBlocker !== null}
-                    >{item.name}{item.writeBlocker === null ? "" : " (read only)"}</option
-                  >{/each}</select
-              >{/snippet}
+            {#snippet children(field)}<select {...field} bind:value={bundle} disabled={busy} onchange={changed}>
+                {#each bundles as item}<option value={item.name} disabled={item.writeBlocker !== null}>
+                    {item.name}{item.writeBlocker === null ? "" : " (read only)"}
+                  </option>{/each}
+              </select>{/snippet}
           </Field>
           <Field label="File name" error={asked && !name.trim() ? "Enter a name." : ""}>
             {#snippet children(field)}<input
@@ -207,14 +207,17 @@
         <div class="btn-row">
           <button type="button" class="btn-secondary" disabled={busy} onclick={cancel}>Cancel</button><button
             disabled={busy || (!creating && !dirty)}
-            >{busy ? "Saving…" : creating ? `Create ${noun}` : "Save changes"}</button
           >
+            {busy ? "Saving…" : creating ? `Create ${noun}` : "Save changes"}
+          </button>
         </div>
       </div>
     </form>{:else if busy}<Loading label="Opening the editor…" rows={8} />{:else}<button
       class="btn-secondary"
-      onclick={() => onCancel?.()}>Back to file</button
-    >{/if}
+      onclick={() => onCancel?.()}
+    >
+      Back to file
+    </button>{/if}
 </section>
 <ConfirmDialog
   bind:open={asking}

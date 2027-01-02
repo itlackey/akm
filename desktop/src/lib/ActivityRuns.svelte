@@ -100,31 +100,33 @@
       onchange={(value: Result | "") => show({ result: value })}
     />
   </div>
-  <label class="name"
-    ><span class="sr-only">Filter by name</span><input
+  <label class="name">
+    <span class="sr-only">Filter by name</span><input
       type="search"
       placeholder="Filter by name"
       bind:value={typed}
       oninput={type}
       onkeydown={(event) => event.key === "Enter" && show({ q: typed.trim() })}
-    /></label
-  >
-  <label
-    ><span class="sr-only">Kind</span><select
+    />
+  </label>
+  <label>
+    <span class="sr-only">Kind</span><select
       value={kind}
       onchange={(event) => show({ kind: event.currentTarget.value })}
-      ><option value="">Every kind</option>{#each Object.entries(KIND_LABEL) as [value, label] (value)}<option {value}
-          >{label}</option
-        >{/each}</select
-    ></label
-  >
-  <label
-    ><span class="sr-only">Period</span><select
+    >
+      <option value="">Every kind</option>{#each Object.entries(KIND_LABEL) as [value, label] (value)}<option {value}>
+          {label}
+        </option>{/each}
+    </select>
+  </label>
+  <label>
+    <span class="sr-only">Period</span><select
       value={period}
       onchange={(event) => show({ window: event.currentTarget.value })}
-      >{#each Object.entries(WINDOWS) as [value, label] (value)}<option {value}>Last {label}</option>{/each}</select
-    ></label
-  >
+    >
+      {#each Object.entries(WINDOWS) as [value, label] (value)}<option {value}>Last {label}</option>{/each}
+    </select>
+  </label>
 </div>
 
 {#if runs.error && runs.rows}<ErrorBlock
@@ -139,27 +141,30 @@
     {#if rows.length}<div class="table-wrap">
         <table bind:this={table} {@attach rowLinks}>
           <caption>Runs, newest first</caption>
-          <thead
-            ><tr
-              ><th scope="col">Run</th><th scope="col" class="wide">Details</th><th scope="col" class="kind">Kind</th
-              ><th scope="col">Result</th><th scope="col" class="started">Started</th><th scope="col" class="num took"
-                >Took</th
-              ></tr
-            ></thead
-          >
-          <tbody
-            >{#each rows.slice(0, runList.shown) as run (run.key)}<tr
-                ><th scope="row"
-                  ><a href={appHref(run.href)} title={run.name} onclick={() => (runList.opened = run.href)}
-                    >{run.name}</a
-                  >{#if run.more}<span class="row-more more" title={run.more}>{run.more}</span>{/if}</th
-                ><td class="wide muted" title={run.more}>{run.more}</td><td class="kind">{KIND_LABEL[run.kind]}</td><td
-                  ><Outcome outcome={run.outcome} /><span class="when"><Time value={run.startedAt} /></span></td
-                ><td class="started"><Time value={run.startedAt} /></td><td class="num took"
-                  >{run.durationMs === null ? "" : duration(run.durationMs)}</td
-                ></tr
-              >{/each}</tbody
-          >
+          <thead>
+            <tr>
+              <th scope="col">Run</th><th scope="col" class="wide">Details</th><th scope="col" class="kind">Kind</th><th
+                scope="col"
+              >
+                Result
+              </th><th scope="col" class="started">Started</th><th scope="col" class="num took">Took</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each rows.slice(0, runList.shown) as run (run.key)}<tr>
+                <th scope="row">
+                  <a href={appHref(run.href)} title={run.name} onclick={() => (runList.opened = run.href)}>
+                    {run.name}
+                  </a>{#if run.more}<span class="row-more more" title={run.more}>{run.more}</span>{/if}
+                </th><td class="wide muted" title={run.more}>{run.more}</td><td class="kind">
+                  {KIND_LABEL[run.kind]}
+                </td><td>
+                  <Outcome outcome={run.outcome} /><span class="when"><Time value={run.startedAt} /></span>
+                </td><td class="started"><Time value={run.startedAt} /></td><td class="num took">
+                  {run.durationMs === null ? "" : duration(run.durationMs)}
+                </td>
+              </tr>{/each}
+          </tbody>
         </table>
       </div>
       <ShowMore bind:shown={runList.shown} total={rows.length} step={STEP} one="run" />
@@ -174,19 +179,24 @@
                 ? "No run matches these filters"
                 : "Nothing ran"
         } in the last ${WINDOWS[period]}.`}
-        >{#if filtered}<button
+      >
+        {#if filtered}<button
             type="button"
             class="btn-secondary"
             onclick={() => {
               typed = "";
               show({ kind: "", result: "", q: "" });
-            }}>Show all runs</button
-          >{:else if period !== "90d"}<button
+            }}
+          >
+            Show all runs
+          </button>{:else if period !== "90d"}<button
             type="button"
             class="btn-secondary"
-            onclick={() => show({ window: "90d" })}>Show the last 90 days</button
-          >{/if}</Empty
-      >{/if}
+            onclick={() => show({ window: "90d" })}
+          >
+            Show the last 90 days
+          </button>{/if}
+      </Empty>{/if}
   </div>
 {/if}
 

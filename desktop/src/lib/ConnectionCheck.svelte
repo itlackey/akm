@@ -25,9 +25,9 @@
     </p>
   </Notice>{/if}
 <div class="check">
-  <button class="btn-secondary" aria-disabled={health.checking} onclick={() => health.check()}
-    >Check this connection</button
-  >
+  <button class="btn-secondary" aria-disabled={health.checking} onclick={() => health.check()}>
+    Check this connection
+  </button>
   <p class="muted" role="status">
     {#if health.checking}Checking…{:else if !answer}Not checked yet.{:else if answer.reachable}Its address answered.
       Checked <Time value={answer.checkedAt} />, without the key.{:else}It does not answer. Check its address, and that

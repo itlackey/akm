@@ -29,11 +29,11 @@
   const mark = $derived(marks[agent.split("-")[0] ?? ""]);
 </script>
 
-<span class="agent"
-  >{#if mark}<svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"
-      ><path d={mark} /></svg
-    >{:else}<Icon name="terminal" {size} />{/if}{name}</span
->
+<span class="agent">
+  {#if mark}<svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d={mark} />
+    </svg>{:else}<Icon name="terminal" {size} />{/if}{name}
+</span>
 
 <style>
   .agent {

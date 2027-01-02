@@ -35,11 +35,9 @@
 </script>
 
 {#if total > 0}<div class="more">
-    <span bind:this={count} tabindex="-1" role="status"
-      >{shown < total
-        ? `Showing ${shown.toLocaleString()} of ${plural(total, one, many)}`
-        : plural(total, one, many)}</span
-    >{#if shown < total}<button type="button" class="btn-secondary" onclick={more}>Show more</button>{/if}
+    <span bind:this={count} tabindex="-1" role="status">
+      {shown < total ? `Showing ${shown.toLocaleString()} of ${plural(total, one, many)}` : plural(total, one, many)}
+    </span>{#if shown < total}<button type="button" class="btn-secondary" onclick={more}>Show more</button>{/if}
   </div>{/if}
 
 <style>

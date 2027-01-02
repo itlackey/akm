@@ -138,8 +138,10 @@
           <button
             class="btn-secondary icon-label"
             aria-disabled={hostBusy || updateBusy}
-            onclick={() => !updateBusy && check()}><Icon name="refresh" />Check for updates</button
+            onclick={() => !updateBusy && check()}
           >
+            <Icon name="refresh" />Check for updates
+          </button>
         </div>
         <section class="program" aria-labelledby="desktop-software">
           <div class="row">
@@ -223,29 +225,37 @@
             <div class="btn-row">
               {#if data.host.cli && !data.host.cli.installed}<button
                   aria-disabled={hostBusy}
-                  onclick={() => run("install-cli", {}, "host-cli")}>Install akm</button
+                  onclick={() => run("install-cli", {}, "host-cli")}
                 >
+                  Install akm
+                </button>
               {:else if data.host.cli?.runnable}
                 {#if data.host.cliManaged && skew === "host-older"}<button
                     class="btn-secondary"
                     aria-disabled={hostBusy}
-                    onclick={() => run("install-cli", {}, "host-cli")}>Match this app's version</button
-                  >{/if}
+                    onclick={() => run("install-cli", {}, "host-cli")}
+                  >
+                    Match this app's version
+                  </button>{/if}
                 {#if updatable}<button
                     aria-disabled={hostBusy || held || unverified}
                     aria-describedby={held ? "host-cli-behind" : unverified ? "host-cli-unverified" : undefined}
                     onclick={() => !held && !unverified && run("upgrade-cli", {}, "host-cli")}
-                    >Update akm and plugins</button
-                  >{/if}
+                  >
+                    Update akm and plugins
+                  </button>{/if}
               {:else if data.host.cli?.installed && data.host.cliManaged}<button
                   aria-disabled={hostBusy}
-                  onclick={() => run("install-cli", {}, "host-cli")}>Repair akm</button
-                >{/if}
+                  onclick={() => run("install-cli", {}, "host-cli")}
+                >
+                  Repair akm
+                </button>{/if}
               {#if data.host.consent === "cli"}<button
                   aria-disabled={hostBusy}
                   onclick={() => run("install-cli", { consent: true }, "host-cli")}
-                  >Replace it with the release that matches this app</button
-                >{/if}
+                >
+                  Replace it with the release that matches this app
+                </button>{/if}
             </div>
           </div>
           {#if data.host.error}<p class="notice notice-warn" role="alert">{data.host.error}</p>
@@ -285,8 +295,9 @@
                   value={updateChannel}
                   aria-describedby={waitsForStable ? "desktop-channel-hint" : undefined}
                   onchange={(event) => chooseDesktopChannel(event.currentTarget.value)}
-                  ><option value="stable">Stable</option><option value="prerelease">Prerelease</option></select
                 >
+                  <option value="stable">Stable</option><option value="prerelease">Prerelease</option>
+                </select>
                 {#if waitsForStable}<p class="field-hint" id="desktop-channel-hint">
                     The next stable release replaces this prerelease. It is never replaced by an older one.
                   </p>{/if}
@@ -298,8 +309,9 @@
                 value={channel}
                 aria-disabled={hostBusy}
                 onchange={(event) => chooseChannel(event.currentTarget)}
-                ><option value="latest">Stable</option><option value="next">Prerelease</option></select
               >
+                <option value="latest">Stable</option><option value="next">Prerelease</option>
+              </select>
             </div>
           </div>
           {#if unapplied}<div class="notice notice-warn" role="status">
@@ -307,8 +319,10 @@
               <button
                 class="btn-secondary"
                 aria-label="Try applying the update channel again"
-                onclick={() => unapplied && chooseDesktopChannel(unapplied.value)}>Try again</button
+                onclick={() => unapplied && chooseDesktopChannel(unapplied.value)}
               >
+                Try again
+              </button>
             </div>{/if}
           {#if data.preferences?.unreadable}<p class="notice notice-warn" role="alert">
               The saved channel of AKM Desktop could not be read. Choose it again.
@@ -340,15 +354,17 @@
                         class="btn-secondary"
                         aria-disabled={hostBusy}
                         onclick={() => run("install-plugin", { harness: harness.id }, `plugin-${harness.id}`)}
-                        >Install plugin for {harnessLabel(harness)}</button
-                      >{/if}
+                      >
+                        Install plugin for {harnessLabel(harness)}
+                      </button>{/if}
                     {#if data.host.consent === harness.id}<button
                         class="btn-secondary"
                         aria-disabled={hostBusy}
                         onclick={() =>
                           run("install-plugin", { harness: harness.id, consent: true }, `plugin-${harness.id}`)}
-                        >Install from the marketplace you have</button
-                      >{/if}
+                      >
+                        Install from the marketplace you have
+                      </button>{/if}
                   </div>
                 </li>
               {/each}

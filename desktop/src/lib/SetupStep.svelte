@@ -38,23 +38,27 @@
 </script>
 
 <section {id} class:open={isOpen} aria-labelledby="{id}-title" aria-busy={busy}>
-  <span class="marker" class:done aria-hidden="true"
-    >{#if done}<Icon name="check" />{:else}{number}{/if}</span
-  >
+  <span class="marker" class:done aria-hidden="true">
+    {#if done}<Icon name="check" />{:else}{number}{/if}
+  </span>
   <div class="head">
     <h2 id="{id}-title">
       <button
         type="button"
         aria-current={isOpen ? "step" : undefined}
         aria-describedby={status ? `${id}-status` : undefined}
-        onclick={() => (open = id)}>{title}</button
+        onclick={() => (open = id)}
       >
+        {title}
+      </button>
     </h2>
     {#if status}<span
         id="{id}-status"
         class={attention ? "badge" : "muted small"}
-        data-tone={attention ? "warn" : undefined}>{status}</span
-      >{/if}
+        data-tone={attention ? "warn" : undefined}
+      >
+        {status}
+      </span>{/if}
   </div>
   <!-- One step is worked on at a time. The others keep what was typed and ticked. -->
   <div id="{id}-body" class="body" hidden={!isOpen}>{@render children()}</div>

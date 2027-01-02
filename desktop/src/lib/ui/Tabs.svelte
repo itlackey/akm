@@ -49,11 +49,12 @@
       aria-current={tab.name === current ? "page" : undefined}
       onpointerenter={tab.ahead}
       onfocus={tab.ahead}
-      >{tab.name}{#if tab.count}<span class="count num">{number(tab.count)}</span>{/if}{#if tab.mark}<span
+    >
+      {tab.name}{#if tab.count}<span class="count num">{number(tab.count)}</span>{/if}{#if tab.mark}<span
           class="dot"
           aria-hidden="true"
-        ></span><span class="sr-only">{tab.mark}</span>{/if}</a
-    >{/each}
+        ></span><span class="sr-only">{tab.mark}</span>{/if}
+    </a>{/each}
 </nav>
 
 <style>

@@ -62,8 +62,9 @@
   popovertarget={id}
   aria-label={iconOnly ? text : undefined}
   title={iconOnly ? text : undefined}
-  ><Icon name={icon} size={iconOnly ? 18 : 16} />{#if !iconOnly}{text}{/if}</button
 >
+  <Icon name={icon} size={iconOnly ? 18 : 16} />{#if !iconOnly}{text}{/if}
+</button>
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events (a key presses the items) -->
 <div
   {id}

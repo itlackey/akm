@@ -142,15 +142,15 @@
 >
   <PageHeader title={view?.name ?? asked} {crumbs}>
     {#snippet actions()}
-      {#if view?.outcome === "running"}<button class="btn-quiet" onclick={refresh} disabled={answer?.loading}
-          ><Icon name="refresh" /> Refresh</button
-        >{/if}
+      {#if view?.outcome === "running"}<button class="btn-quiet" onclick={refresh} disabled={answer?.loading}>
+          <Icon name="refresh" /> Refresh
+        </button>{/if}
     {/snippet}
-    {#if view}<Outcome outcome={view.outcome} /><span>{KIND_LABEL[view.kind]}</span><span
-        >{exactDate(view.startedAt)} (<Time value={view.startedAt} />)</span
-      >{#if view.durationMs !== null}<span>Took {duration(view.durationMs)}</span>{/if}{#if view.by}<span
-          >{view.by}</span
-        >{/if}{/if}
+    {#if view}<Outcome outcome={view.outcome} /><span>{KIND_LABEL[view.kind]}</span><span>
+        {exactDate(view.startedAt)} (<Time value={view.startedAt} />)
+      </span>{#if view.durationMs !== null}<span>Took {duration(view.durationMs)}</span>{/if}{#if view.by}<span>
+          {view.by}
+        </span>{/if}{/if}
   </PageHeader>
 
   {#if error && record}<ErrorBlock title="The run could not load" {error} retry={refresh} />{/if}
@@ -158,10 +158,11 @@
       text={task && !at
         ? "This address does not say which run of the task to show."
         : "akm has no record of this run. It may have been removed since."}
-      ><a class="btn btn-secondary" href={appHref(task ? runsHref({ window: "90d", q: task }) : "/activity/runs")}
-        >{task ? "See the runs of this task" : "See all runs"}</a
-      ></Empty
-    >{:else if !view || !record}{#if answer}<Unread
+    >
+      <a class="btn btn-secondary" href={appHref(task ? runsHref({ window: "90d", q: task }) : "/activity/runs")}>
+        {task ? "See the runs of this task" : "See all runs"}
+      </a>
+    </Empty>{:else if !view || !record}{#if answer}<Unread
         {answer}
         title="The run could not load"
         label="Loading the run…"
@@ -178,13 +179,16 @@
             {#if view.failure.text}<p>{view.failure.text}</p>{/if}
             {#if view.failure.said}<pre class="said">{view.failure.said}</pre>{/if}
             {#if childRun || view.failure.href || sources.length}<div class="btn-row">
-                {#if childRun}<a class="btn btn-secondary" href={appHref(workflowRunHref(childRun))}
-                    >Open the workflow run</a
-                  >{:else if view.failure.href}<a class="btn btn-secondary" href={appHref(view.failure.href)}
-                    >{view.failure.action}</a
-                  >{/if}{#each sources as source (source.href)}<a class="btn btn-secondary" href={appHref(source.href)}
-                    >{source.label}</a
-                  >{/each}
+                {#if childRun}<a class="btn btn-secondary" href={appHref(workflowRunHref(childRun))}>
+                    Open the workflow run
+                  </a>{:else if view.failure.href}<a class="btn btn-secondary" href={appHref(view.failure.href)}>
+                    {view.failure.action}
+                  </a>{/if}{#each sources as source (source.href)}<a
+                    class="btn btn-secondary"
+                    href={appHref(source.href)}
+                  >
+                    {source.label}
+                  </a>{/each}
               </div>{/if}
           </section>{:else if childRun}<p>
             <a href={appHref(workflowRunHref(childRun))}>Open the workflow run</a>
@@ -196,13 +200,13 @@
               <table>
                 <caption>Assets that could not be improved</caption>
                 <thead><tr><th scope="col">Asset</th><th scope="col">What akm recorded</th></tr></thead>
-                <tbody
-                  >{#each errors.shown as row, index (index)}<tr
-                      ><th scope="row" class="wrap" title={row.ref}>{refName(row.ref)}</th><td class="wrap"
-                        >{row.error}</td
-                      ></tr
-                    >{/each}</tbody
-                >
+                <tbody>
+                  {#each errors.shown as row, index (index)}<tr>
+                      <th scope="row" class="wrap" title={row.ref}>{refName(row.ref)}</th><td class="wrap">
+                        {row.error}
+                      </td>
+                    </tr>{/each}
+                </tbody>
               </table>
             </div>
             {#if errors.count > errors.shown.length}<p class="muted all">
@@ -257,23 +261,27 @@
               <div class="table-wrap">
                 <table>
                   <caption>Model use</caption>
-                  <thead
-                    ><tr
-                      ><th scope="col">{view.kind === "improve" ? "What it did" : "Agent or connection"}</th><th
+                  <thead>
+                    <tr>
+                      <th scope="col">{view.kind === "improve" ? "What it did" : "Agent or connection"}</th><th
                         scope="col"
-                        class="num">Calls</th
-                      ><th scope="col" class="num">Failed</th><th scope="col" class="num">Tokens</th></tr
-                    ></thead
-                  >
-                  <tbody
-                    >{#each view.usage as row, index (index)}<tr
-                        ><th scope="row" class="wrap"
-                          >{row.name}{#each row.more as line (line)}<span class="row-more">{line}</span>{/each}</th
-                        ><td class="num">{number(row.calls)}</td><td class="num">{number(row.failures)}</td><td
-                          class="num">{row.tokens}</td
-                        ></tr
-                      >{/each}</tbody
-                  >
+                        class="num"
+                      >
+                        Calls
+                      </th><th scope="col" class="num">Failed</th><th scope="col" class="num">Tokens</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {#each view.usage as row, index (index)}<tr>
+                        <th scope="row" class="wrap">
+                          {row.name}{#each row.more as line (line)}<span class="row-more">{line}</span>{/each}
+                        </th><td class="num">{number(row.calls)}</td><td class="num">{number(row.failures)}</td><td
+                          class="num"
+                        >
+                          {row.tokens}
+                        </td>
+                      </tr>{/each}
+                  </tbody>
                 </table>
               </div>
             </section>{:else if view.kind === "improve"}<section>
@@ -290,20 +298,20 @@
               <div class="table-wrap">
                 <table {@attach rowLinks}>
                   <caption>Other runs of this task, newest first</caption>
-                  <thead
-                    ><tr
-                      ><th scope="col">Started</th><th scope="col">Result</th><th scope="col" class="num">Took</th></tr
-                    ></thead
-                  >
-                  <tbody
-                    >{#each previous.slice(0, 5) as run (run.startedAt)}<tr
-                        ><th scope="row"
-                          ><a href={appHref(taskRunHref(task, run.startedAt))}>{clock(run.startedAt)}</a></th
-                        ><td><Outcome outcome={statusOutcome(run.status)} /></td><td class="num"
-                          >{run.durationMs ? duration(run.durationMs) : ""}</td
-                        ></tr
-                      >{/each}</tbody
-                  >
+                  <thead>
+                    <tr>
+                      <th scope="col">Started</th><th scope="col">Result</th><th scope="col" class="num">Took</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {#each previous.slice(0, 5) as run (run.startedAt)}<tr>
+                        <th scope="row">
+                          <a href={appHref(taskRunHref(task, run.startedAt))}>{clock(run.startedAt)}</a>
+                        </th><td><Outcome outcome={statusOutcome(run.status)} /></td><td class="num">
+                          {run.durationMs ? duration(run.durationMs) : ""}
+                        </td>
+                      </tr>{/each}
+                  </tbody>
                 </table>
               </div>
               {#if previous.length > 5}<p class="all">

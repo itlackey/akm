@@ -30,8 +30,8 @@
 </script>
 
 <div class="field">
-  {#if field.kind === "boolean"}<label class="check-label"
-      ><input
+  {#if field.kind === "boolean"}<label class="check-label">
+      <input
         type="checkbox"
         {id}
         {disabled}
@@ -40,18 +40,21 @@
         aria-invalid={error ? "true" : undefined}
         aria-describedby={described}
       />
-      {field.label}</label
-    >{:else}<label class="field-label" for={id}>{field.label}</label>{#if field.kind === "select"}<select
+      {field.label}
+    </label>{:else}<label class="field-label" for={id}>{field.label}</label>{#if field.kind === "select"}<select
         {id}
         bind:value
         {disabled}
         aria-invalid={error ? "true" : undefined}
         aria-describedby={described}
-        >{#each field.options ?? [] as [option, label]}<option
+      >
+        {#each field.options ?? [] as [option, label]}<option
             value={option}
-            disabled={field.disabledOptions?.includes(option)}>{label}</option
-          >{/each}</select
-      >{:else if field.kind === "json" || field.kind === "lines"}<textarea
+            disabled={field.disabledOptions?.includes(option)}
+          >
+            {label}
+          </option>{/each}
+      </select>{:else if field.kind === "json" || field.kind === "lines"}<textarea
         {id}
         class="mono"
         rows="4"

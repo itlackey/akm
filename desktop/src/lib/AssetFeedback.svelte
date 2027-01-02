@@ -85,8 +85,10 @@
       </Field>
       <div class="btn-row at-end">
         <button type="button" class="btn-secondary" onclick={() => ask(false)}>Cancel</button><button
-          aria-disabled={busy ? "true" : undefined}>{busy ? "Sending…" : "Send feedback"}</button
+          aria-disabled={busy ? "true" : undefined}
         >
+          {busy ? "Sending…" : "Send feedback"}
+        </button>
       </div>
     </form>
   {:else}<div class="line">
@@ -98,9 +100,12 @@
           type="button"
           class="btn-secondary"
           aria-disabled={busy ? "true" : undefined}
-          onclick={() => send("positive")}>Helpful</button
-        ><button type="button" class="btn-secondary" bind:this={notRight} onclick={() => ask(true)}>Not right</button
-        >{/if}
+          onclick={() => send("positive")}
+        >
+          Helpful
+        </button><button type="button" class="btn-secondary" bind:this={notRight} onclick={() => ask(true)}>
+          Not right
+        </button>{/if}
       {#if changeHref}<a class="btn btn-quiet" href={changeHref}>Correct a mistake</a>{/if}
     </div>{/if}
   {#if error}<ErrorBlock title="The feedback was not saved" {error} />{/if}

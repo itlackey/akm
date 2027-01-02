@@ -31,8 +31,11 @@
   <p><strong>{title}</strong></p>
   <p>{said.message}</p>
   {#if retry || children || said.href}<div class="btn-row">
-      {#if retry}<button type="button" class="btn-secondary" onclick={retry}>Try again</button
-        >{/if}{#if children}{@render children()}{:else if said.href}<a href={appHref(said.href)}>{said.action}</a>{/if}
+      {#if retry}<button type="button" class="btn-secondary" onclick={retry}>
+          Try again
+        </button>{/if}{#if children}{@render children()}{:else if said.href}<a href={appHref(said.href)}>
+          {said.action}
+        </a>{/if}
     </div>{/if}
   {#if said.original}<pre class="original">{said.original}</pre>{/if}
 </div>

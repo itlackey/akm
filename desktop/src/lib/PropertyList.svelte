@@ -83,11 +83,11 @@
           autocomplete="off"
           onkeydown={changeKey}
           onblur={(event) => changed(at, event.currentTarget.value)}
-        />{:else}<button type="button" class="words" title={item} aria-label="Change {item}" onclick={() => change(at)}
-          >{refs ? refTitle(item) : item}</button
-        ><button type="button" class="out" aria-label="Remove {item}" title="Remove" onclick={() => remove(at)}
-          ><Icon name="close" size={12} /></button
-        >{/if}
+        />{:else}<button type="button" class="words" title={item} aria-label="Change {item}" onclick={() => change(at)}>
+          {refs ? refTitle(item) : item}
+        </button><button type="button" class="out" aria-label="Remove {item}" title="Remove" onclick={() => remove(at)}>
+          <Icon name="close" size={12} />
+        </button>{/if}
     </li>{/each}
   <li class="next">
     <input

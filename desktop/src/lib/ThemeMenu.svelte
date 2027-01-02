@@ -23,9 +23,11 @@
       type="button"
       aria-pressed={choice === chosen}
       onclick={() => onchange(choice.value)}
-      ><Icon name={choice.icon} />{choice.label}{#if choice === chosen}<span class="chosen"><Icon name="check" /></span
-        >{/if}</button
-    >{/each}
+    >
+      <Icon name={choice.icon} />{choice.label}{#if choice === chosen}<span class="chosen">
+          <Icon name="check" />
+        </span>{/if}
+    </button>{/each}
 </MoreMenu>
 
 <style>

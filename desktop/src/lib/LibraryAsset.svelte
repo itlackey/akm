@@ -233,22 +233,28 @@
         class="btn btn-quiet icon-button"
         href={appHref(filesHref)}
         aria-label="View in folder"
-        title="View in folder"><Icon name="folder" size={18} /></a
-      >{/if}
+        title="View in folder"
+      >
+        <Icon name="folder" size={18} />
+      </a>{/if}
     <button
       type="button"
       class="btn-quiet icon-button"
       aria-label="Compare with another asset"
       title="Compare with another asset"
-      onclick={() => onCompare([canonical])}><Icon name="compare" size={18} /></button
+      onclick={() => onCompare([canonical])}
     >
+      <Icon name="compare" size={18} />
+    </button>
     <button
       type="button"
       class="btn-quiet icon-button"
       aria-label="Copy ID"
       title="Copy ID: {canonical}"
-      onclick={copyId}><Icon name="link" size={18} /></button
+      onclick={copyId}
     >
+      <Icon name="link" size={18} />
+    </button>
     {#if allowed}
       {const refusal = $derived(allowed.copy.allowed ? "" : explain(allowed.copy.reason).message)}
       <button
@@ -259,8 +265,10 @@
         title={refusal ? `Copy to… ${refusal}` : "Copy to…"}
         onclick={beginCopy}
         aria-disabled={refusal ? "true" : undefined}
-        aria-describedby={refusal ? "copy-reason" : undefined}><Icon name="copy" size={18} /></button
-      >{#if refusal}<span class="sr-only" id="copy-reason">{refusal}</span>{/if}
+        aria-describedby={refusal ? "copy-reason" : undefined}
+      >
+        <Icon name="copy" size={18} />
+      </button>{#if refusal}<span class="sr-only" id="copy-reason">{refusal}</span>{/if}
       {const kept = $derived(allowed.retire.allowed ? "" : explain(allowed.retire.reason).message)}
       <button
         type="button"
@@ -269,8 +277,10 @@
         title={kept ? `Archive. ${kept}` : "Archive: takes it out of the library. You can restore it."}
         onclick={archive}
         aria-disabled={busy || kept || !file ? "true" : undefined}
-        aria-describedby={kept ? "retire-reason" : undefined}><Icon name="archive" size={18} /></button
-      >{#if kept}<span class="sr-only" id="retire-reason">{kept}</span>{/if}{/if}
+        aria-describedby={kept ? "retire-reason" : undefined}
+      >
+        <Icon name="archive" size={18} />
+      </button>{#if kept}<span class="sr-only" id="retire-reason">{kept}</span>{/if}{/if}
   </div>
 {/snippet}
 
@@ -304,9 +314,9 @@
     {#if compact}{:else if data}
       {#if facts.updated}<span>Updated {facts.updated}</span>{/if}
       {#if facts.tags}<span>Tags: {facts.tags}</span>{/if}
-      {#if pending.length}<a href={appHref("/review/" + encodeURIComponent(pending[0].id))}
-          >{plural(pending.length, "suggested change")}</a
-        >{/if}
+      {#if pending.length}<a href={appHref("/review/" + encodeURIComponent(pending[0].id))}>
+          {plural(pending.length, "suggested change")}
+        </a>{/if}
     {/if}
   </AssetHeader>
 {/snippet}
@@ -338,9 +348,9 @@
               error={answer.error}
               retry={() => answer.refresh()}
             />{/if}
-          {#if gone}<Empty text={explain(answer.error).message}
-              ><a class="btn btn-secondary" href={appHref("/library/search")}>Search the library</a></Empty
-            >
+          {#if gone}<Empty text={explain(answer.error).message}>
+              <a class="btn btn-secondary" href={appHref("/library/search")}>Search the library</a>
+            </Empty>
           {:else if !data}<Unread {answer} title="This asset could not open" label="Loading the asset…" rows={10} />
           {:else if changing}<AssetChange
               ref={canonical}

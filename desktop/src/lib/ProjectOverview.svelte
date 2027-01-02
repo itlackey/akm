@@ -64,20 +64,22 @@
 
 <PageHeader level={2} title={row.name} id="project-title" crumbs={[{ label: "Projects", href: appHref("/projects") }]}>
   {#snippet actions()}
-    {#if overview && counts?.eligible !== 0}<a class="btn btn-secondary" href={appHref(projectAssetsHref(row.name))}
-        >Browse assets</a
-      >{/if}
+    {#if overview && counts?.eligible !== 0}<a class="btn btn-secondary" href={appHref(projectAssetsHref(row.name))}>
+        Browse assets
+      </a>{/if}
     <button
       type="button"
       class="btn-quiet btn-delete"
       aria-disabled={!!row.inherited}
       aria-describedby={row.inherited ? "project-remove-reason" : undefined}
-      onclick={() => !row.inherited && (removing = true)}><Icon name="trash" />Remove project…</button
+      onclick={() => !row.inherited && (removing = true)}
     >
+      <Icon name="trash" />Remove project…
+    </button>
   {/snippet}
-  {#if row.inherited}<span id="project-remove-reason"
-      >From a config file this one extends, which is where it can be removed</span
-    >{/if}
+  {#if row.inherited}<span id="project-remove-reason">
+      From a config file this one extends, which is where it can be removed
+    </span>{/if}
 </PageHeader>
 
 <!-- What does not work stands above the fields, so the page waits for the counts and nothing moves when they arrive. -->
@@ -110,15 +112,15 @@
 
 {#snippet about(name: string)}
   {const bundle = $derived(overview?.bundles.find((one) => one.name === name))}
-  {#if bundle}<span class="about"
-      >{#if !bundle.configured}<span class="badge" data-tone="warn">Not added</span>
+  {#if bundle}<span class="about">
+      {#if !bundle.configured}<span class="badge" data-tone="warn">Not added</span>
         <a href={appHref("/settings/bundles?add")}>Add {name}</a>
       {:else if !bundle.enabled}<span class="badge" data-tone="warn">Turned off</span>
         <a href={appHref(`/settings/bundles?manage=${encodeURIComponent(name)}`)}>Turn on {name}</a>
       {:else if !bundle.total || !bundle.eligible}<span class="muted">Not counted</span>
       {:else if !bundle.eligible.count}<span class="muted">{assets(bundle)}</span>
-      {:else}<a href={appHref(projectAssetsHref(row.name, name))}>{assets(bundle)}</a>{/if}</span
-    >{/if}
+      {:else}<a href={appHref(projectAssetsHref(row.name, name))}>{assets(bundle)}</a>{/if}
+    </span>{/if}
 {/snippet}
 
 <ConfirmDialog

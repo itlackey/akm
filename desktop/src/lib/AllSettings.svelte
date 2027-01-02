@@ -123,8 +123,10 @@
           type="button"
           class="btn-quiet btn-delete"
           disabled={busy}
-          onclick={() => (removing = true)}><Icon name="trash" />Remove setting…</button
-        >{/if}{/snippet}
+          onclick={() => (removing = true)}
+        >
+          <Icon name="trash" />Remove setting…
+        </button>{/if}{/snippet}
   </PageHeader>
   {#if !settings.current}<Unread answer={settings} title="The setting could not load" label="Loading the setting…" />
   {:else}
@@ -172,8 +174,10 @@
       if (!(await save({ unset: [open] }))) return;
       await navigate(here, true);
       await reread();
-    }}><p>It is taken out of config.json, and akm uses its default.</p></ConfirmDialog
+    }}
   >
+    <p>It is taken out of config.json, and akm uses its default.</p>
+  </ConfirmDialog>
 {:else if query.has("add")}
   <div class="section-head">
     <h2 {id} tabindex="-1">Add a setting</h2>
@@ -210,14 +214,15 @@
             {const key = $derived(item.setting.key)}
             {const shown = $derived(item.state === "hidden" ? "Hidden" : (drafts[key] ?? item.text) || "None")}
             <tr>
-              <th scope="row"
-                ><span class="badges"
-                  ><a href={hrefOf(key)}>{key}</a>
+              <th scope="row">
+                <span class="badges">
+                  <a href={hrefOf(key)}>{key}</a>
                   {#if key in drafts}<span class="badge" data-tone="warn">Not saved</span>{/if}
-                  {#if fieldFor(item, item.text, names).problem}<span class="badge" data-tone="fail">Not found</span
-                    >{/if}</span
-                ></th
-              >
+                  {#if fieldFor(item, item.text, names).problem}<span class="badge" data-tone="fail">
+                      Not found
+                    </span>{/if}
+                </span>
+              </th>
               <td class="muted" title={shown}>{shown}</td>
             </tr>
           {/each}

@@ -44,14 +44,16 @@
       <button class="btn-secondary" disabled={busy} onclick={() => (preview = null)}>Cancel</button><button
         class="btn-danger"
         disabled={busy}
-        onclick={() => run(false)}>Delete {plural(preview.count, "backup")}</button
+        onclick={() => run(false)}
       >
+        Delete {plural(preview.count, "backup")}
+      </button>
     </div>
   {:else}
     {#if preview}<p role="status">No backup is older than {preview.olderThan}.</p>{/if}
-    <button class="btn-secondary" disabled={busy} onclick={() => run(true)}
-      >{busy ? "Checking…" : "Delete old backups…"}</button
-    >
+    <button class="btn-secondary" disabled={busy} onclick={() => run(true)}>
+      {busy ? "Checking…" : "Delete old backups…"}
+    </button>
   {/if}
   {#if error}<p class="notice notice-fail" role="alert">{error}</p>{/if}
 </div>

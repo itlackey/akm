@@ -114,20 +114,21 @@
           spellcheck="false"
         />{/snippet}
     </Field>
-    <label class="field"
-      ><span class="field-label">Type</span><select bind:value={chosenType}
-        >{#each types as option (option.type)}<option value={option.type}>{option.label}</option>{/each}</select
-      ></label
-    >
-    <label class="field"
-      ><span class="field-label">Bundle</span><select bind:value={chosenBundle}
-        >{#each bundles.filter((entry) => entry.enabled) as option (option.name)}<option
+    <label class="field">
+      <span class="field-label">Type</span><select bind:value={chosenType}>
+        {#each types as option (option.type)}<option value={option.type}>{option.label}</option>{/each}
+      </select>
+    </label>
+    <label class="field">
+      <span class="field-label">Bundle</span><select bind:value={chosenBundle}>
+        {#each bundles.filter((entry) => entry.enabled) as option (option.name)}<option
             value={option.name}
             disabled={option.writeBlocker !== null}
-            >{option.name}{option.writeBlocker === null ? "" : " (read only)"}</option
-          >{/each}</select
-      ></label
-    >
+          >
+            {option.name}{option.writeBlocker === null ? "" : " (read only)"}
+          </option>{/each}
+      </select>
+    </label>
     {#if inFolder}<p class="field-hint">Saves to {chosenBundle}/{inFolder}</p>{/if}
   </div>
 </ConfirmDialog>

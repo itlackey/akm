@@ -20,35 +20,36 @@
 <div class="table-wrap">
   <table>
     <caption>Steps, in order</caption>
-    <thead
-      ><tr
-        ><th scope="col">Step</th><th scope="col" class="result">Result</th><th scope="col" class="num took">Took</th
-        >{#if timeline.spanMs !== null}<th scope="col" class="clock"
-            ><span class="axis"><span>Start</span><span>{duration(timeline.spanMs)}</span></span></th
-          >{/if}</tr
-      ></thead
-    >
-    <tbody
-      >{#each timeline.rows.slice(0, shown) as row (row.key)}<tr class:part={row.part}
-          ><th scope="row"
-            >{row.label}{#if row.note}<span class="row-more">{row.note}</span>{/if}</th
-          ><td class="result"
-            >{#if row.outcome}<Outcome outcome={row.outcome} />{:else}<span class="muted small">{row.word}</span
-              >{/if}</td
-          ><td class="num took">{row.durationMs === null ? "" : duration(row.durationMs)}</td
-          >{#if timeline.spanMs !== null}<td class="clock" aria-hidden="true"
-              ><span class="track"
-                >{#each row.bars as bar, index (index)}<span
+    <thead>
+      <tr>
+        <th scope="col">Step</th><th scope="col" class="result">Result</th><th scope="col" class="num took">
+          Took
+        </th>{#if timeline.spanMs !== null}<th scope="col" class="clock">
+            <span class="axis"><span>Start</span><span>{duration(timeline.spanMs)}</span></span>
+          </th>{/if}
+      </tr>
+    </thead>
+    <tbody>
+      {#each timeline.rows.slice(0, shown) as row (row.key)}<tr class:part={row.part}>
+          <th scope="row">
+            {row.label}{#if row.note}<span class="row-more">{row.note}</span>{/if}
+          </th><td class="result">
+            {#if row.outcome}<Outcome outcome={row.outcome} />{:else}<span class="muted small">{row.word}</span>{/if}
+          </td><td class="num took">
+            {row.durationMs === null ? "" : duration(row.durationMs)}
+          </td>{#if timeline.spanMs !== null}<td class="clock" aria-hidden="true">
+              <span class="track">
+                {#each row.bars as bar, index (index)}<span
                     class="bar"
                     data-outcome={bar.outcome}
                     style:inset-inline-start={`${bar.from}%`}
                     style:inline-size={`${bar.length}%`}
                     title={bar.title}
-                  ></span>{/each}</span
-              ></td
-            >{/if}</tr
-        >{/each}</tbody
-    >
+                  ></span>{/each}
+              </span>
+            </td>{/if}
+        </tr>{/each}
+    </tbody>
   </table>
 </div>
 {#if timeline.rows.length > STEP}<ShowMore bind:shown total={timeline.rows.length} step={STEP} one="row" />{/if}

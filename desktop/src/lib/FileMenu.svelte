@@ -114,11 +114,14 @@
       aria-disabled={item.verdict.allowed ? undefined : "true"}
       aria-describedby={reasonId(item)}
       onclick={() => choose(item)}
-      ><span>{item.label}</span>{#if !item.verdict.allowed && !shared.includes(item.verdict.reason)}<span
-          class="menu-reason"
-          id={reasonId(item)}>{explain(item.verdict.reason).message}</span
-        >{/if}</button
     >
+      <span>{item.label}</span>{#if !item.verdict.allowed && !shared.includes(item.verdict.reason)}<span
+          class="menu-reason"
+          id={reasonId(item)}
+        >
+          {explain(item.verdict.reason).message}
+        </span>{/if}
+    </button>
   {/each}
   {#each shared as reason, index (reason)}<div class="menu-reason shared" id={`menu-shared-${index}`}>
       {explain(reason).message}

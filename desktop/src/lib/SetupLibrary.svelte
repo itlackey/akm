@@ -121,8 +121,10 @@
           type="button"
           aria-disabled={!pickable}
           aria-describedby={pickable ? undefined : "setup-dir-hint"}
-          onclick={browse}>Browse folders…</button
+          onclick={browse}
         >
+          Browse folders…
+        </button>
       </div>
       <p class="field-hint" id="setup-dir-hint">
         The folder where akm keeps what your agents learn.
@@ -146,9 +148,9 @@
     </div>{/if}
   {#if !created}
     <div class="btn-row at-end">
-      <button aria-disabled={busy} onclick={() => !busy && run()}
-        >{busy ? "Creating…" : failure ? "Try again" : "Create library"}</button
-      >
+      <button aria-disabled={busy} onclick={() => !busy && run()}>
+        {busy ? "Creating…" : failure ? "Try again" : "Create library"}
+      </button>
     </div>
   {:else if offerStarter}
     <div class="btn-row at-end">
@@ -159,8 +161,10 @@
           if (busy) return;
           starter = true;
           void run();
-        }}>{busy ? "Adding…" : failure ? "Try again" : "Add the starter bundle"}</button
+        }}
       >
+        {busy ? "Adding…" : failure ? "Try again" : "Add the starter bundle"}
+      </button>
     </div>
   {/if}
 </SetupStep>

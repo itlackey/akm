@@ -64,15 +64,15 @@
     <fieldset class="field" bind:this={reasons}>
       <legend class="field-label">Reason</legend>
       <div class="reasons">
-        {#each rejectionChoices as reason (reason)}<label class="reason"
-            ><input
+        {#each rejectionChoices as reason (reason)}<label class="reason">
+            <input
               type="radio"
               name="reject-choice"
               value={reason}
               bind:group={choice}
               aria-describedby={missing?.field === "choice" ? "reject-choice-missing" : undefined}
-            />{reason}</label
-          >{/each}
+            />{reason}
+          </label>{/each}
       </div>
       {#if missing?.field === "choice"}<p class="field-error" id="reject-choice-missing">{missing.text}</p>{/if}
     </fieldset>

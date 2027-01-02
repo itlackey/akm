@@ -20,7 +20,8 @@
 {#if outcome === "completed"}<span class="muted">{OUTCOME_LABEL[outcome]}</span>{:else}<span
     class="badge"
     data-tone={tone[outcome]}
-    ><svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true"
-      ><path d={mark[outcome]} /></svg
-    >{OUTCOME_LABEL[outcome]}</span
-  >{/if}
+  >
+    <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true">
+      <path d={mark[outcome]} />
+    </svg>{OUTCOME_LABEL[outcome]}
+  </span>{/if}

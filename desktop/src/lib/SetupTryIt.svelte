@@ -161,8 +161,9 @@
               class="btn-secondary"
               aria-label="{copied === card.id ? 'Copied' : 'Copy'} the prompt for {card.name}"
               onclick={() => copy(card.id, prompt)}
-              ><Icon name={copied === card.id ? "check" : "copy"} />{copied === card.id ? "Copied" : "Copy"}</button
             >
+              <Icon name={copied === card.id ? "check" : "copy"} />{copied === card.id ? "Copied" : "Copy"}
+            </button>
           </li>
         {/each}
       </ul>

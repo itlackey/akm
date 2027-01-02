@@ -139,11 +139,9 @@
     {#if on}
       <Field id="embedding-source" label="Where the model runs" error={shown("source")}>
         {#snippet children(field)}<select {...field} bind:value={draft.source} disabled={busy}>
-            {#each sources as [value, label]}<option {value} disabled={disabled(value)}
-                >{label}{value === "local" && !config.localEmbeddings
-                  ? " (not available on this computer)"
-                  : ""}</option
-              >{/each}
+            {#each sources as [value, label]}<option {value} disabled={disabled(value)}>
+                {label}{value === "local" && !config.localEmbeddings ? " (not available on this computer)" : ""}
+              </option>{/each}
           </select>{/snippet}
       </Field>
       {#if draft.source !== "local"}

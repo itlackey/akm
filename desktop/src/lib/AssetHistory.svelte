@@ -44,11 +44,11 @@
 {:else}<ul class="row-list versions">
     {#each history.commits.slice(0, shown) as commit (commit.sha)}
       <li>
-        <a href={href(commit.sha === revision ? "" : commit.sha)} aria-expanded={commit.sha === revision}
-          ><span class="subject">{commit.subject}</span><span class="who"
-            ><Time value={commit.time} /> by {commit.author}</span
-          ><span class="mono">{commit.sha.slice(0, 8)}</span></a
-        >
+        <a href={href(commit.sha === revision ? "" : commit.sha)} aria-expanded={commit.sha === revision}>
+          <span class="subject">{commit.subject}</span><span class="who">
+            <Time value={commit.time} /> by {commit.author}
+          </span><span class="mono">{commit.sha.slice(0, 8)}</span>
+        </a>
         {#if commit.sha === revision && diff}<div class="change">
             <Diff
               before={diff.before}

@@ -56,8 +56,10 @@
           class="btn btn-secondary"
           aria-disabled={busy ? "true" : undefined}
           aria-busy={busy || undefined}
-          onclick={update}>{busy ? "Updating…" : `Update ${plural(count, "link")}`}</button
-        >{/if}
+          onclick={update}
+        >
+          {busy ? "Updating…" : `Update ${plural(count, "link")}`}
+        </button>{/if}
     </p>
     {#each blocked as entry}<p class="muted small">
         {plural(entry.links.length, "link")} in {entry.bundle} cannot be updated: {entry.writeBlocker}

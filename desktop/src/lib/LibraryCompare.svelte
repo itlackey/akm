@@ -35,10 +35,10 @@
 </script>
 
 <PageHeader title="Compare assets" {crumbs}>
-  {#each refs as ref, i (i)}<span
-      ><a href={appHref(href(ref))}>{names[i]}</a>{#if read[i] && !read[i].redacted}{" "}in {read[i].bundle ??
-          "this library"}{/if}</span
-    >{/each}
+  {#each refs as ref, i (i)}<span>
+      <a href={appHref(href(ref))}>{names[i]}</a>{#if read[i] && !read[i].redacted}{" "}in {read[i].bundle ??
+          "this library"}{/if}
+    </span>{/each}
 </PageHeader>
 {#if failed && !unread}<ErrorBlock
     title="The assets could not be read again"

@@ -84,7 +84,7 @@
     if (!editor || !at) return;
     const text = editor.doc.text,
       starts = new Set<number>();
-    for (let from = at.from; ; ) {
+    for (let from = at.from; ;) {
       const block = editor.blockAt(from);
       starts.add(text.lastIndexOf("\n", (block?.from ?? from) - 1) + 1);
       const next = text.indexOf("\n", Math.max(from, (block?.to ?? from) - 1)) + 1;
@@ -198,8 +198,9 @@
         title={format.label}
         onmousedown={(event) => event.preventDefault()}
         onclick={format.run}
-        >{#if format.icon}<Icon name={format.icon} />{:else}<span class={format.text}>{format.text}</span>{/if}</button
-      >{/each}
+      >
+        {#if format.icon}<Icon name={format.icon} />{:else}<span class={format.text}>{format.text}</span>{/if}
+      </button>{/each}
     <MoreMenu label="Insert a block" text="Insert" icon="plus" start>
       {#each inserts as row (row.id)}<button type="button" onclick={() => insert(row)}>{row.label}</button>{/each}
     </MoreMenu>

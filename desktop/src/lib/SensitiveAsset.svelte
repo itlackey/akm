@@ -133,8 +133,9 @@
           disabled={busy}
           aria-pressed={content !== null}
           onclick={() => (content === null ? show() : hide())}
-          >{busy ? "Opening…" : content === null ? "Show" : "Hide"}</button
         >
+          {busy ? "Opening…" : content === null ? "Show" : "Hide"}
+        </button>
         <button
           class="btn-secondary"
           disabled={busy}
@@ -144,8 +145,10 @@
             if (!info?.actions.edit.allowed) return;
             hide();
             editing = true;
-          }}><Icon name="edit" />Edit</button
+          }}
         >
+          <Icon name="edit" />Edit
+        </button>
         {#if level === 1 && git}<BundleChanges {git} onDone={() => heading?.focus()} />{/if}
         {const kept = $derived(!info || info.actions.delete.allowed ? "" : explain(info.actions.delete.reason).message)}
         <button
@@ -158,12 +161,15 @@
             if (kept) return;
             hide();
             deleting = true;
-          }}><Icon name="trash" />Delete file…</button
-        >{#if kept}<span class="sr-only" id="protected-delete-reason">{kept}</span>{/if}
+          }}
+        >
+          <Icon name="trash" />Delete file…
+        </button>{#if kept}<span class="sr-only" id="protected-delete-reason">{kept}</span>{/if}
       {/snippet}
       <span>{info.type === "env" ? "Environment file" : "Secret"} in {info.bundle}</span>
-      {#if !info.actions.edit.allowed}<span id="protected-reason">{explain(info.actions.edit.reason).message}</span
-        >{/if}
+      {#if !info.actions.edit.allowed}<span id="protected-reason">
+          {explain(info.actions.edit.reason).message}
+        </span>{/if}
     </PageHeader>
     <ConfirmDialog
       bind:open={deleting}

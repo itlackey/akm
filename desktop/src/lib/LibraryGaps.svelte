@@ -29,9 +29,9 @@
 </script>
 
 <PageHeader title="Searches with no results" crumbs={[{ label: "Search", href: appHref("/library/search") }]}>
-  {#if found?.searches}<span
-      >{number(found.foundNothing)} of {plural(found.searches, "search", "searches")} in the last 30 days</span
-    >{/if}
+  {#if found?.searches}<span>
+      {number(found.foundNothing)} of {plural(found.searches, "search", "searches")} in the last 30 days
+    </span>{/if}
 </PageHeader>
 {#if found && answer.error}<ErrorBlock
     title="The searches could not load"
@@ -45,32 +45,36 @@
 {:else}<div class="table-wrap">
     <table {@attach rowLinks}>
       <caption>Searches with no results</caption>
-      <thead
-        ><tr
-          ><th scope="col">Search</th><th scope="col" class="num times">Times</th><th scope="col" class="last"
-            >Last searched</th
-          ><th class="create"><span class="sr-only">Actions</span></th></tr
-        ></thead
-      >
-      <tbody
-        >{#each found.misses.slice(0, shown) as miss (miss.query)}<tr
-            ><th scope="row" class="wrap"
-              ><a href={appHref(searchHref(new URLSearchParams({ q: miss.query })))}>{miss.query}</a><span
+      <thead>
+        <tr>
+          <th scope="col">Search</th><th scope="col" class="num times">Times</th><th scope="col" class="last">
+            Last searched
+          </th><th class="create"><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {#each found.misses.slice(0, shown) as miss (miss.query)}<tr>
+            <th scope="row" class="wrap">
+              <a href={appHref(searchHref(new URLSearchParams({ q: miss.query })))}>{miss.query}</a><span
                 class="row-more when"
-                >{miss.count === 1 ? "Searched once," : `Searched ${plural(miss.count, "time")}, last`}
-                <Time value={miss.lastAt} /></span
-              ></th
-            ><td class="num times">{number(miss.count)}</td><td class="last"><Time value={miss.lastAt} /></td><td
+              >
+                {miss.count === 1 ? "Searched once," : `Searched ${plural(miss.count, "time")}, last`}
+                <Time value={miss.lastAt} />
+              </span>
+            </th><td class="num times">{number(miss.count)}</td><td class="last"><Time value={miss.lastAt} /></td><td
               class="create"
-              ><button
+            >
+              <button
                 type="button"
                 class="btn-quiet"
                 aria-label={`Create asset for ${miss.query}`}
-                onclick={() => onCreate(miss.query)}>Create asset</button
-              ></td
-            ></tr
-          >{/each}</tbody
-      >
+                onclick={() => onCreate(miss.query)}
+              >
+                Create asset
+              </button>
+            </td>
+          </tr>{/each}
+      </tbody>
     </table>
   </div>
   {#if found.misses.length > 50}<ShowMore

@@ -24,36 +24,41 @@
   } = $props();
 </script>
 
-{#snippet folder(path: string | undefined, more: number)}{#if path}<span class="mono">{path}</span
-    >{#if more}{` and ${plural(more, "more folder")}`}{/if}{:else}No folder{/if}{/snippet}
+{#snippet folder(path: string | undefined, more: number)}{#if path}<span class="mono">
+      {path}
+    </span>{#if more}{` and ${plural(more, "more folder")}`}{/if}{:else}No folder{/if}{/snippet}
 {#if warnings.length}<Notice tone="warn" title="Some projects in config.json could not be read">
     <ul>
       {#each warnings as warning}<li>{warning}</li>{/each}
     </ul>
     <p>Saving a project here fixes its entry.</p>
   </Notice>{/if}
-{#if !projects.length}<Empty text="No projects yet. A project tells akm what to read and write in a folder you work in."
-    ><a class="btn" href={appHref("/projects?add")}><Icon name="plus" /> Add project</a></Empty
-  >{:else}<div class="table-wrap">
+{#if !projects.length}<Empty
+    text="No projects yet. A project tells akm what to read and write in a folder you work in."
+  >
+    <a class="btn" href={appHref("/projects?add")}><Icon name="plus" /> Add project</a>
+  </Empty>{:else}<div class="table-wrap">
     <table class="one-line" {@attach rowLinks}>
       <caption>Projects</caption>
-      <thead
-        ><tr
-          ><th scope="col">Project</th><th scope="col" class="folder">Folder</th><th scope="col">Reads</th><th
+      <thead>
+        <tr>
+          <th scope="col">Project</th><th scope="col" class="folder">Folder</th><th scope="col">Reads</th><th
             scope="col"
-            class="saves">Saves to</th
-          ></tr
-        ></thead
-      >
+            class="saves"
+          >
+            Saves to
+          </th>
+        </tr>
+      </thead>
       <tbody>
         {#each projects as { name, entry, inherited } (name)}
           {const [first, ...more] = $derived(entry.paths ?? [])}
           <tr>
             <th scope="row">
-              <span class="badges"
-                ><a href={appHref(`/projects/${encodeURIComponent(name)}`)}>{name}</a>
-                {#if inherited}<span class="badge">Inherited</span>{/if}</span
-              >
+              <span class="badges">
+                <a href={appHref(`/projects/${encodeURIComponent(name)}`)}>{name}</a>
+                {#if inherited}<span class="badge">Inherited</span>{/if}
+              </span>
               <span class="row-more under">{@render folder(first, more.length)}</span>
             </th>
             <td class="muted folder">{@render folder(first, more.length)}</td>

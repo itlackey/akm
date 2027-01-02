@@ -69,13 +69,14 @@
 
 <div>
   <div class="toolbar">
-    <label
-      ><span class="sr-only">Period</span><select
+    <label>
+      <span class="sr-only">Period</span><select
         value={period}
         onchange={(event) => navigate(`/activity/insights?window=${event.currentTarget.value}`)}
-        >{#each INSIGHTS_PERIODS as value (value)}<option {value}>Last {WINDOWS[value]}</option>{/each}</select
-      ></label
-    >
+      >
+        {#each INSIGHTS_PERIODS as value (value)}<option {value}>Last {WINDOWS[value]}</option>{/each}
+      </select>
+    </label>
   </div>
   <div class="answers">
     <section aria-labelledby="search-title">
@@ -117,12 +118,12 @@
                           ? `Week of ${day(week.week)}: no searches`
                           : `Week of ${day(week.week)}: ${week.n - week.x} of ${plural(week.n, "search", "searches")} found something${week.partial ? ". Not a whole week." : ""}`}
                       >
-                        <span class="space"
-                          >{#if week.rate !== null}<span class="value num">{whole(1 - week.rate)}</span><span
+                        <span class="space">
+                          {#if week.rate !== null}<span class="value num">{whole(1 - week.rate)}</span><span
                               class="fill"
                               style:block-size={`${Math.round((1 - week.rate) * 100)}%`}
-                            ></span>{/if}</span
-                        ><span class="week">{day(week.week)}</span>
+                            ></span>{/if}
+                        </span><span class="week">{day(week.week)}</span>
                       </div>{/each}
                   </div>
                   {#if weeks.some((week) => week.partial)}<p class="muted small">
@@ -130,23 +131,27 @@
                     </p>{/if}{:else}<div class="table-wrap">
                     <table>
                       <caption>Searches that found something, by week</caption>
-                      <thead
-                        ><tr
-                          ><th scope="col">Week of</th><th scope="col" class="num">Searches</th><th
+                      <thead>
+                        <tr>
+                          <th scope="col">Week of</th><th scope="col" class="num">Searches</th><th
                             scope="col"
-                            class="num">Found something</th
-                          ><th scope="col" class="num">Share</th></tr
-                        ></thead
-                      >
-                      <tbody
-                        >{#each weeks as week (week.week)}<tr
-                            ><th scope="row">{day(week.week)}{week.partial ? " (not a whole week)" : ""}</th><td
-                              class="num">{number(week.n)}</td
-                            ><td class="num">{number(week.n - week.x)}</td><td class="num"
-                              >{week.rate === null ? "No data" : whole(1 - week.rate)}</td
-                            ></tr
-                          >{/each}</tbody
-                      >
+                            class="num"
+                          >
+                            Found something
+                          </th><th scope="col" class="num">Share</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {#each weeks as week (week.week)}<tr>
+                            <th scope="row">{day(week.week)}{week.partial ? " (not a whole week)" : ""}</th><td
+                              class="num"
+                            >
+                              {number(week.n)}
+                            </td><td class="num">{number(week.n - week.x)}</td><td class="num">
+                              {week.rate === null ? "No data" : whole(1 - week.rate)}
+                            </td>
+                          </tr>{/each}
+                      </tbody>
                     </table>
                   </div>{/if}
               </div>{/if}
@@ -156,22 +161,22 @@
               <div class="table-wrap">
                 <table {@attach rowLinks}>
                   <caption>Searches with no results</caption>
-                  <thead
-                    ><tr
-                      ><th scope="col">Search</th><th scope="col" class="num">Times</th><th scope="col"
-                        >Last searched</th
-                      ></tr
-                    ></thead
-                  >
-                  <tbody
-                    >{#each searched.misses.slice(0, FEW) as miss (miss.query)}<tr
-                        ><th scope="row" class="wrap"
-                          ><a href={appHref(`/library/search?${new URLSearchParams({ q: miss.query })}`)}
-                            >{miss.query}</a
-                          ></th
-                        ><td class="num">{number(miss.count)}</td><td><Time value={miss.lastAt} /></td></tr
-                      >{/each}</tbody
-                  >
+                  <thead>
+                    <tr>
+                      <th scope="col">Search</th><th scope="col" class="num">Times</th><th scope="col">
+                        Last searched
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {#each searched.misses.slice(0, FEW) as miss (miss.query)}<tr>
+                        <th scope="row" class="wrap">
+                          <a href={appHref(`/library/search?${new URLSearchParams({ q: miss.query })}`)}>
+                            {miss.query}
+                          </a>
+                        </th><td class="num">{number(miss.count)}</td><td><Time value={miss.lastAt} /></td>
+                      </tr>{/each}
+                  </tbody>
                 </table>
               </div>
               {#if searched.misses.length > FEW}<p class="all">
@@ -208,9 +213,9 @@
                 )}
                 {judge.reverted === 1 ? "was" : "were"} reverted.
               </p>{/if}
-            {#if impact.errors}<Notice tone="warn"
-                ><p>Some records could not be read, so these figures may be too low.</p></Notice
-              >{/if}
+            {#if impact.errors}<Notice tone="warn">
+                <p>Some records could not be read, so these figures may be too low.</p>
+              </Notice>{/if}
           </div>
           {#if harm.length}<div>
               <h3>Changes that caused problems</h3>
@@ -220,24 +225,22 @@
               <div class="table-wrap">
                 <table {@attach rowLinks}>
                   <caption>Changes that caused problems</caption>
-                  <thead
-                    ><tr
-                      ><th scope="col">Asset</th><th scope="col">What happened</th><th scope="col" class="date">When</th
-                      ></tr
-                    ></thead
-                  >
-                  <tbody
-                    >{#each harm.slice(0, shown) as item, index (index)}<tr
-                        ><th scope="row" class="wrap"
-                          ><a href={item.proposalId ? appHref(changeHref(item.proposalId)) : openAsset(item.ref)}
-                            >{item.title || nameTitle(item.ref)}</a
-                          ><span class="row-more">{conceptLocation(item.ref)}</span></th
-                        ><td
-                          >{HARM[item.kind] ?? item.detail}<span class="row-more when"><Time value={item.at} /></span
-                          ></td
-                        ><td class="date"><Time value={item.at} /></td></tr
-                      >{/each}</tbody
-                  >
+                  <thead>
+                    <tr>
+                      <th scope="col">Asset</th><th scope="col">What happened</th><th scope="col" class="date">When</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {#each harm.slice(0, shown) as item, index (index)}<tr>
+                        <th scope="row" class="wrap">
+                          <a href={item.proposalId ? appHref(changeHref(item.proposalId)) : openAsset(item.ref)}>
+                            {item.title || nameTitle(item.ref)}
+                          </a><span class="row-more">{conceptLocation(item.ref)}</span>
+                        </th><td>
+                          {HARM[item.kind] ?? item.detail}<span class="row-more when"><Time value={item.at} /></span>
+                        </td><td class="date"><Time value={item.at} /></td>
+                      </tr>{/each}
+                  </tbody>
                 </table>
               </div>
               <ShowMore bind:shown total={harm.length} step={20} one="change" />

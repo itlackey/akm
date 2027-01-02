@@ -157,15 +157,16 @@
     mark: unsaved[section.id] ? plural(unsaved[section.id], "unsaved change") : undefined,
   }))}
 >
-  <label class="field section-select"
-    ><span class="field-label">Section</span><select
+  <label class="field section-select">
+    <span class="field-label">Section</span><select
       value={selected}
       onchange={(event) => navigate(`/settings/config?section=${event.currentTarget.value}`)}
-      >{#each sections as section (section.id)}<option value={section.id}
-          >{section.title}{unsaved[section.id] ? " (unsaved)" : ""}</option
-        >{/each}</select
-    ></label
-  >
+    >
+      {#each sections as section (section.id)}<option value={section.id}>
+          {section.title}{unsaved[section.id] ? " (unsaved)" : ""}
+        </option>{/each}
+    </select>
+  </label>
   <div class="content">
     {#if group && selected !== SEMANTIC_SEARCH}
       {const count = $derived(editCount(group))}
