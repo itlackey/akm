@@ -34,12 +34,15 @@ const WriteFields = {
   metadata: z.record(nonEmptyString, z.union([z.string(), z.number(), z.boolean()])),
 };
 
+/** Rule refs a session loads, exactly and in order: a project's, or the top-level list (which may be empty) for sessions outside every project. */
+export const RulesListSchema = z.array(nonEmptyString);
+
 const ProjectFields = {
   include: IncludeSchema.passthrough(),
   from: z.union([nonEmptyString, z.array(nonEmptyString).min(1)]),
   filters: z.record(nonEmptyString, scopeValues),
   prefer: z.record(nonEmptyString, scopeValues),
-  rules: z.array(nonEmptyString).min(1),
+  rules: RulesListSchema.min(1),
 };
 
 /** A directory a project lives in: absolute, `~` or `~/...` (not `~user/...`). */

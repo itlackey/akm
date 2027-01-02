@@ -7,7 +7,7 @@
  * bundles the selection names (never the index), recognized by the same adapter
  * and filtered by the same project and scope functions search uses, so it works
  * with no index and a new rule applies at once. A project that lists its `rules` gets exactly those, in order,
- * from any enabled bundle. Records one `rules` usage event.
+ * from any enabled bundle; with no project, the config's top-level `rules` is that list. Records one `rules` usage event.
  */
 
 import path from "node:path";
@@ -135,16 +135,18 @@ function checkListed(ref: string): { asset: Asset; entry: IndexDocument } | { wh
   return { asset, entry };
 }
 
-/** The project's listed rules, in list order, each ref resolved as `akm show` resolves it; one naming no loadable rule warns and is skipped. */
-function listedRules(project: ResolvedProject & { rules: string[] }, defaultBundle: string | undefined): FoundRule[] {
+/** The listed rules, in list order, each ref resolved as `akm show` resolves it; one naming no loadable rule warns and is skipped. */
+function listedRules(
+  refs: string[],
+  project: ResolvedProject | undefined,
+  defaultBundle: string | undefined,
+): FoundRule[] {
+  const lister = project ? `project "${project.name}"` : "the top-level `rules`";
   const found = new Map<string, FoundRule>();
-  for (const ref of project.rules) {
+  for (const ref of refs) {
     const checked = checkListed(ref);
     if ("why" in checked) {
-      warnOnce(
-        `rules:listed:${project.name}:${ref}`,
-        `Skipping rule "${ref}" listed by project "${project.name}": ${checked.why}.`,
-      );
+      warnOnce(`rules:listed:${lister}:${ref}`, `Skipping rule "${ref}" listed by ${lister}: ${checked.why}.`);
       continue;
     }
     if (!found.has(checked.asset.ref))
@@ -162,7 +164,8 @@ function selectRules(input: { from?: string | string[]; filters?: string[]; proj
     source: explicit ? input.from : undefined,
     filters: parseScopeFilterFlags(input.filters ?? [], "--filter"),
   });
-  const listed = input.from === undefined && !input.filters?.length ? project?.rules : undefined;
+  const listed =
+    input.from === undefined && !input.filters?.length ? (project ? project.rules : config.rules) : undefined;
   if (!listed && projectSources) {
     warn(projectSources.warning);
     if (!projectSources.names.length) return { project, view, bundles: [], found: [] };
@@ -171,8 +174,8 @@ function selectRules(input: { from?: string | string[]; filters?: string[]; proj
   const defaultBundle = defaultBundleOf(config, sources);
   let bundles: string[];
   let found: FoundRule[];
-  if (project && listed) {
-    found = listedRules({ ...project, rules: listed }, defaultBundle);
+  if (listed) {
+    found = listedRules(listed, project, defaultBundle);
     bundles = [...new Set(found.map((r) => r.durableRef.split("//")[0] as string))];
   } else {
     const names = explicit ?? projectSources?.names ?? bundleNames(project?.from);
