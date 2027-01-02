@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- AKM Desktop's editor draws diagrams with Mermaid 13. They have a new look and draw faster, and the error for one that cannot be drawn says what was expected.
+
 ## [0.10.270102] - 2027-01-02
 
 ### Added
