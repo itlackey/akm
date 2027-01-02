@@ -59,12 +59,15 @@ export function formatListPlain(r: Record<string, unknown>): string {
   return lines.join("\n");
 }
 
-/** Render `akm models`'s `{ connection, aliases, available }`: each alias's model, then the models the endpoint lists. */
+/**
+ * Render `akm models`'s `{ connection, aliases, available }`: each alias's model, then the models the endpoint lists.
+ * With `--harness` it is `{ harness, aliases }`, and a null model is the harness's own default.
+ */
 export function formatModelsPlain(r: Record<string, unknown>): string {
   const aliases =
     r.aliases && typeof r.aliases === "object" ? Object.entries(r.aliases as Record<string, unknown>) : [];
   const available = Array.isArray(r.available) ? r.available.map(String) : [];
-  const title = `Connection ${String(r.connection ?? "?")}`;
+  const title = typeof r.harness === "string" ? `Harness ${r.harness}` : `Connection ${String(r.connection ?? "?")}`;
   if (aliases.length === 0 && available.length === 0) {
     return `${title} has no model aliases. Set one with \`akm models set <alias> <model>\`.`;
   }
@@ -73,7 +76,9 @@ export function formatModelsPlain(r: Record<string, unknown>): string {
     const width = Math.max("ALIAS".length, ...aliases.map(([alias]) => alias.length));
     lines.push(
       `${"ALIAS".padEnd(width)}  MODEL`,
-      ...aliases.map(([alias, model]) => `${alias.padEnd(width)}  ${String(model)}`),
+      ...aliases.map(
+        ([alias, model]) => `${alias.padEnd(width)}  ${model === null ? "(the harness's own default)" : String(model)}`,
+      ),
     );
   }
   if (available.length > 0)

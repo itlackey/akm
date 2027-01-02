@@ -133,7 +133,7 @@ describe("the shipped alias per kind of call", () => {
       config: configOf({ harnesses: { claude: {} } }),
     });
     expect(onClaude.request.target).toMatchObject({ kind: "harness", name: "claude" });
-    expect(onClaude.request.model).toMatchObject({ model: "claude-sonnet-4-6", alias: "balanced" });
+    expect(onClaude.request.model).toMatchObject({ model: "sonnet", alias: "balanced" });
   });
 
   test("anything nearer names a model over it: a flag, or a process's settings", async () => {

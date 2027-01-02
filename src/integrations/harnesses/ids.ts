@@ -25,10 +25,12 @@ export type HarnessId = (typeof VALID_HARNESS_IDS)[number];
 
 /** The aliases each harness's own models answer to, which a `harnesses.<name>.models` entry overrides. */
 export const SHIPPED_HARNESS_MODELS: Readonly<Partial<Record<HarnessId, Readonly<Record<string, string>>>>> = {
+  // Claude Code's own names for its current models: `claude --model` and its subagent tool both take them, and the
+  // tool takes no dated ID.
   claude: {
-    fast: "claude-haiku-4-5-20251001",
-    balanced: "claude-sonnet-4-6",
-    reasoning: "claude-opus-4-7",
+    fast: "haiku",
+    balanced: "sonnet",
+    reasoning: "opus",
   },
   // The catalog `codex debug models --bundled` prints (codex-cli 0.159.3): luna is its "fast and affordable" model,
   // 6.1-sol its "latest workhorse", astra its "frontier" one.

@@ -7,9 +7,10 @@
  * (`fast`, `balanced`, `reasoning`, and any the user adds) on a connection.
  *
  *   akm models [--connection NAME]                      the picks, then what the endpoint lists
+ *   akm models --harness NAME                           the model each alias means on a harness
  *   akm models set <alias> <model> [--connection NAME]  change one
  *
- * Connections only: a harness's alias map is `harnesses.<name>.models`, edited
+ * `set` is for connections: a harness's alias map is `harnesses.<name>.models`, edited
  * with `akm config set`.
  */
 import { defineGroupCommand, defineJsonCommand, GLOBAL_OUTPUT_ARGS, output } from "../cli/shared";
@@ -25,7 +26,7 @@ import { entryModel, entryWithModel } from "../core/config/model-aliases";
 import { ConfigError, UsageError } from "../core/errors";
 import { redactUrlCredentials } from "../core/redaction";
 import { warn } from "../core/warn";
-import { selectionNotConfigured } from "../integrations/agent/resolution";
+import { harnessAliases, selectionNotConfigured } from "../integrations/agent/resolution";
 import { listEndpointModels } from "../llm/model-list";
 
 const CONNECTION_ARG = {
@@ -75,12 +76,28 @@ export const modelsCommand = defineGroupCommand({
   meta: {
     name: "models",
     description:
-      "Show which model answers each alias on a connection, then the models its endpoint lists; `models set` changes one",
+      "Show which model answers each alias on a connection, then the models its endpoint lists, or on a harness with --harness; `models set` changes one",
   },
   // The group runs the list itself, so it declares the output flags a leaf command would get from `defineJsonCommand`.
-  args: { ...GLOBAL_OUTPUT_ARGS, ...CONNECTION_ARG, ...PROBE_ARG },
+  args: {
+    ...GLOBAL_OUTPUT_ARGS,
+    ...CONNECTION_ARG,
+    harness: {
+      type: "string",
+      description: "Show a harness instead, by name or platform: the model each alias means on it",
+    },
+    ...PROBE_ARG,
+  },
   // `akm models` is itself the list, so the bare group is not a usage error here.
   async defaultRun({ args }) {
+    if (args.harness !== undefined) {
+      if (args.connection !== undefined) {
+        throw new UsageError("Name a connection or a harness, not both.", "INVALID_FLAG_VALUE");
+      }
+      const { name, platform, aliases } = harnessAliases(loadConfig(), args.harness);
+      output("models", { harness: name, platform, aliases });
+      return;
+    }
     const { name, connection } = targetConnection(loadConfig(), args.connection);
     const aliases = Object.fromEntries(
       Object.entries(connection.models ?? {}).map(([alias, entry]) => [alias, entryModel(entry)]),

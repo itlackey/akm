@@ -350,6 +350,34 @@ function harnessAliasModel(name: string, alias: string, entry: NonNullable<Harne
   return entry.model;
 }
 
+/** The model `alias` means on a harness: its own entry, else the one akm ships for its platform or its program reports. */
+function harnessAliasLookup(name: string, platform: string, harness: HarnessConfig, alias: string): string | undefined {
+  const own = harness.models ?? {};
+  const entry = Object.hasOwn(own, alias) ? own[alias] : undefined;
+  if (entry !== undefined) return harnessAliasModel(name, alias, entry);
+  // Read only now: a harness may ask its own program for them (OpenCode).
+  const shipped = getHarness(platform)?.models ?? {};
+  return Object.hasOwn(shipped, alias) ? shipped[alias] : undefined;
+}
+
+/**
+ * The model each alias means on the harness `selector` names, `null` where the harness is left to pick its own.
+ * A platform with no entry configured answers with the models akm ships for it.
+ */
+export function harnessAliases(
+  config: AkmConfig,
+  selector: string,
+): { name: string; platform: string; aliases: Record<string, string | null> } {
+  const bare = harnessesOnPlatform(config, selector).length === 0 && getHarness(selector) !== undefined;
+  const found = harnessNamed(config, selector) ?? (bare ? { name: selector, harness: {} } : undefined);
+  if (!found) throw selectionNotConfigured(config, "harness", selector);
+  const platform = found.harness.platform ?? found.name;
+  const names = new Set([...knownAliases(config), ...Object.keys(getHarness(platform)?.models ?? {})]);
+  const aliases: Record<string, string | null> = {};
+  for (const alias of names) aliases[alias] = harnessAliasLookup(found.name, platform, found.harness, alias) ?? null;
+  return { name: found.name, platform, aliases };
+}
+
 /**
  * The harness model a request names, or `undefined` when the harness is left to pick
  * its own: a layer that sets `model: null` asks for exactly that.
@@ -365,11 +393,8 @@ function harnessModel(
   const own = harness.models ?? {};
   const [first] = Object.entries(own);
   if (requested === undefined) return first ? harnessAliasModel(name, first[0], first[1]) : undefined;
-  const entry = Object.hasOwn(own, requested) ? own[requested] : undefined;
-  if (entry !== undefined) return harnessAliasModel(name, requested, entry);
-  // Read only now: a harness may ask its own program for them (OpenCode).
-  const shipped = getHarness(platform)?.models ?? {};
-  if (Object.hasOwn(shipped, requested)) return shipped[requested];
+  const held = harnessAliasLookup(name, platform, harness, requested);
+  if (held !== undefined) return held;
   if (!aliases.has(requested)) return requested;
   // Only the person's own map is worth a word: a harness that reports its models says itself what is missing.
   if (Object.keys(own).length > 0) {

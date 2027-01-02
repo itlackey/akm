@@ -102,14 +102,7 @@ describe("harnesses: config harness → argv", () => {
       persona: reviewer(),
       layers: [currentLayer({ model: "fast" })],
     });
-    expect(argv).toEqual([
-      "claude",
-      "--append-system-prompt",
-      "You review carefully.\n",
-      "--model",
-      "claude-haiku-4-5-20251001",
-      "-p",
-    ]);
+    expect(argv).toEqual(["claude", "--append-system-prompt", "You review carefully.\n", "--model", "haiku", "-p"]);
     expect(stdin).toBe("Review the diff.");
   });
 

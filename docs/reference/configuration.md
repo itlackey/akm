@@ -422,7 +422,7 @@ say which of their models answers each:
       "models": { "fast": "qwen3-8b", "balanced": "qwen3-32b", "reasoning": "qwen3-32b" }
     }
   },
-  "harnesses": { "claude": { "models": { "fast": "claude-haiku-4-5-20251001" } } }
+  "harnesses": { "claude": { "models": { "balanced": "opus" } } }
 }
 ```
 
@@ -436,8 +436,10 @@ name:
   `akm models set`.
 - A harness passes no model for an alias it has none for, and the program uses
   its own default; when the harness maps other aliases, akm says so once. Claude
-  Code ships a map (`fast` Haiku 4.5, `balanced` Sonnet 4.6, `reasoning` Opus
-  4.7), which a `models` entry overrides. No other harness ships one. A
+  Code ships a map (`fast` is `haiku`, `balanced` is `sonnet`, `reasoning` is
+  `opus`: Claude Code's own names for its current models, which `claude --model`
+  and its subagent tool both take; the tool takes no dated ID), which a `models`
+  entry overrides. No other harness ships one. A
   harness is passed the model name only: an alias written as an object
   (`{ "model": "...", "effort": "high" }`) gives its `model`, and akm says once
   that its other fields are ignored.
@@ -449,7 +451,8 @@ agent work asks for `balanced`.
 
 `akm models` lists a connection's aliases, then the models its endpoint lists,
 and `akm models set <alias> <model>` changes one; see the [CLI
-reference](cli.md#models). A harness's `models` is edited with `akm config set`.
+reference](cli.md#models). `akm models --harness <name|platform>` prints the model
+each alias means on a harness; a harness's `models` is edited with `akm config set`.
 
 ## Where each process runs
 

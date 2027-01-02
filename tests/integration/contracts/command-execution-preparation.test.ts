@@ -274,13 +274,13 @@ describe("common command invocation preparation", () => {
       expect(Object.hasOwn(omitted, field)).toBe(false);
     }
     // Nothing names a model, so agent work asks for its shipped alias.
-    expect(omitted).toMatchObject({ model: { model: "claude-sonnet-4-6", alias: "balanced" } });
+    expect(omitted).toMatchObject({ model: { model: "sonnet", alias: "balanced" } });
     const cleared = await wire({ model: null, inference: null, outputSchema: null });
     expect(cleared).toMatchObject({ inference: null, outputSchema: null });
     expect(Object.hasOwn(cleared, "model")).toBe(false);
     expect(await wire({ inference: {} })).toMatchObject({ inference: {} });
     expect(await wire({ model: "reasoning", inference: { effort: "high" } })).toMatchObject({
-      model: { model: "claude-opus-4-7", alias: "reasoning" },
+      model: { model: "opus", alias: "reasoning" },
       inference: { reasoningEffort: "high" },
     });
     const explicit = {

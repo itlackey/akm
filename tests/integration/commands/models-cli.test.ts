@@ -198,6 +198,83 @@ describe("akm models", () => {
   });
 });
 
+describe("akm models --harness", () => {
+  const harnesses = (entries: Record<string, unknown>, connections: Record<string, unknown> = {}) =>
+    writeSandboxConfig({ semanticSearchMode: "off", harnesses: entries, connections });
+
+  test("a platform with no entry shows the models akm ships for it", async () => {
+    const { code, stdout } = await runCliCapture(["models", "--harness", "claude"]);
+
+    expect(code).toBe(0);
+    const result = JSON.parse(stdout);
+    expect(result).toMatchObject({ ok: true, shape: "models", harness: "claude", platform: "claude" });
+    // Names Claude Code takes both as `--model` and as a subagent's model.
+    expect(result.aliases).toEqual({ fast: "haiku", balanced: "sonnet", reasoning: "opus" });
+    expect(result).not.toHaveProperty("connection");
+  });
+
+  test("the entry's own map answers first, and it is found by name or by platform", async () => {
+    harnesses({ work: { platform: "claude", models: { balanced: "opus" } } });
+
+    const byName = JSON.parse((await runCliCapture(["models", "--harness", "work"])).stdout);
+    const byPlatform = JSON.parse((await runCliCapture(["models", "--harness", "claude"])).stdout);
+
+    expect(byName).toMatchObject({
+      harness: "work",
+      platform: "claude",
+      aliases: { fast: "haiku", balanced: "opus", reasoning: "opus" },
+    });
+    expect(byPlatform).toMatchObject({ harness: "work", aliases: byName.aliases });
+  });
+
+  test("an alias the harness has no model for is null, not left out", async () => {
+    harnesses({ claude: {} }, { default: { endpoint: "http://localhost:1/v1", models: { mine: "glm-5" } } });
+
+    const { stdout } = await runCliCapture(["models", "--harness", "claude"]);
+
+    expect(JSON.parse(stdout).aliases).toEqual({ fast: "haiku", balanced: "sonnet", reasoning: "opus", mine: null });
+  });
+
+  test("--format text says which aliases are left to the harness", async () => {
+    harnesses({ claude: {} }, { default: { endpoint: "http://localhost:1/v1", models: { mine: "glm-5" } } });
+
+    const { stdout } = await runCliCapture(["models", "--harness", "claude", "--format", "text"]);
+
+    expect(stdout.trimEnd().split("\n")).toEqual([
+      "Harness claude",
+      "ALIAS      MODEL",
+      "fast       haiku",
+      "balanced   sonnet",
+      "reasoning  opus",
+      "mine       (the harness's own default)",
+    ]);
+  });
+
+  test("a harness that is neither configured nor a platform fails as any named target does", async () => {
+    harnesses({ claude: {} });
+
+    const { code, stderr } = await runCliCapture(["models", "--harness", "claud"]);
+
+    expect(code).toBe(78);
+    expect(JSON.parse(stderr.trim()).error).toContain('Harness "claud" is not configured.');
+  });
+
+  test("several entries on one platform and none called default: it asks which", async () => {
+    harnesses({ a: { platform: "claude" }, b: { platform: "claude" } });
+
+    const { code, stderr } = await runCliCapture(["models", "--harness", "claude"]);
+
+    expect(code).toBe(78);
+    expect(JSON.parse(stderr.trim()).error).toContain("name one of them");
+  });
+
+  test("--harness with --connection is a usage error", async () => {
+    const { code } = await runCliCapture(["models", "--harness", "claude", "--connection", "default"]);
+
+    expect(code).toBe(2);
+  });
+});
+
 describe("akm models set", () => {
   test("changes the model an alias names, leaving the rest of the config as it was", async () => {
     configure({ default: LOCAL, other: { endpoint: "https://o.example.test/v1" } });

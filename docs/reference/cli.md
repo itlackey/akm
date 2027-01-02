@@ -3176,13 +3176,15 @@ See [configuration.md](configuration.md) for details.
 
 Show which model answers each alias (`fast`, `balanced`, `reasoning`, and any
 you add) on a connection, then the models its endpoint lists, and change one.
-Connections only: a harness's alias map is `harnesses.<name>.models`, edited
-with `akm config set`. Run `akm models --help` for the options.
+`--harness` shows a harness instead. `set` is for connections: a harness's alias
+map is `harnesses.<name>.models`, edited with `akm config set`. Run
+`akm models --help` for the options.
 
 ```sh
 akm models                            # The default connection's picks and the endpoint's models
 akm models --connection cloud         # Another connection
 akm models --no-probe                 # The picks only; the endpoint is not contacted
+akm models --harness claude           # The model each alias means on a harness, by name or platform
 akm models set reasoning glm-5        # Make glm-5 answer "reasoning"
 ```
 
@@ -3192,6 +3194,14 @@ keeps them and changes the model. A model the endpoint does not list is written
 with a warning. With no connection configured both commands say so and point at
 `akm setup`. A `--connection` that is not configured fails as any named target
 does: exit 78, the configured connections listed and the closest name suggested.
+
+`akm models --harness <name|platform>` prints `{ harness, platform, aliases }`:
+for every alias the config or the platform knows, the model it means on that
+harness, from its own `models` and then the map akm ships for its platform
+(or, for OpenCode, the models your OpenCode reports). An alias the harness has no
+model for is `null`: the program uses its own default. A platform with no entry
+configured answers with the shipped map alone. No endpoint is contacted.
+`--harness` with `--connection` is a usage error (exit 2).
 
 ### help
 

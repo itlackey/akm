@@ -66,10 +66,8 @@ describe("akm setup --yes --harness: the fast model", () => {
 
   test("claude keeps Haiku and Sonnet", async () => {
     const result = await setup("--harness", "claude");
-    expect(result.runs.modelCalls).toBe(
-      'harness "claude" (claude-haiku-4-5-20251001), limited to reading and searching',
-    );
-    expect(result.runs.agentWork).toBe('harness "claude" (claude-sonnet-4-6)');
+    expect(result.runs.modelCalls).toBe('harness "claude" (haiku), limited to reading and searching');
+    expect(result.runs.agentWork).toBe('harness "claude" (sonnet)');
   });
 });
 

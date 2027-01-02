@@ -14,7 +14,7 @@ import { ConfigError } from "../src/core/errors";
 import { effectiveRequestFields } from "../src/core/llm-inference";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../src/core/warn";
 import type { UnresolvedExecutionDefaults } from "../src/execution/source";
-import { parseTimeout, resolveTarget } from "../src/integrations/agent/resolution";
+import { harnessAliases, parseTimeout, resolveTarget } from "../src/integrations/agent/resolution";
 import type { ConnectionRunner, HarnessRunner } from "../src/integrations/agent/runner";
 import { overrideSeam } from "./_helpers/seams";
 
@@ -488,9 +488,31 @@ describe("a harness", () => {
   test("its models map an alias; the shipped map for claude covers the rest", () => {
     const config = configOf({ harnesses: { claude: { models: { fast: "claude-haiku-custom" } } } });
     expect(harnessFor(config, [{ model: "fast" }]).model).toBe("claude-haiku-custom");
-    expect(harnessFor(config, [{ model: "reasoning" }]).model).toBe("claude-opus-4-7");
+    expect(harnessFor(config, [{ model: "reasoning" }]).model).toBe("opus");
     expect(harnessFor(config, [{ model: "claude-exact-1" }]).model).toBe("claude-exact-1");
     expect(warnings).toEqual([]);
+  });
+
+  test("its aliases are listed with the model each means, null where the harness picks its own", () => {
+    const config = configOf({
+      harnesses: { work: { platform: "claude", models: { fast: "claude-haiku-custom", mine: "opus" } } },
+    });
+    // Found by name or, as the one entry on its platform, by platform: its own map first, the shipped one for the rest.
+    const expected = {
+      name: "work",
+      platform: "claude",
+      aliases: { fast: "claude-haiku-custom", balanced: "sonnet", reasoning: "opus", mine: "opus" },
+    };
+    expect(harnessAliases(config, "work")).toEqual(expected);
+    expect(harnessAliases(config, "claude")).toEqual(expected);
+    // A platform with no entry answers with what akm ships for it; one that ships nothing has no model for any alias.
+    expect(harnessAliases(configOf({}), "claude").aliases).toEqual({
+      fast: "haiku",
+      balanced: "sonnet",
+      reasoning: "opus",
+    });
+    expect(harnessAliases(configOf({}), "gemini").aliases).toEqual({ fast: null, balanced: null, reasoning: null });
+    expect(failureOf(() => harnessAliases(config, "nothing-here")).message).toContain("nothing-here");
   });
 
   test("an alias written as an object passes its model name; a harness takes the name only, and says so once", () => {

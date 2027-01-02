@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- `akm models --harness <name|platform>` prints the model each alias means on a harness, so a plugin can start a bundle agent on the model the agent names.
+- The models akm ships for Claude Code are now Claude Code's own names (`fast` is `haiku`, `balanced` is `sonnet`, `reasoning` is `opus`) in place of dated model IDs. `claude --model` takes them, and so does Claude Code's subagent tool, which takes no dated ID. A `harnesses.<name>.models` entry of your own is not changed, so one that `akm migrate apply` wrote earlier still holds the dated ID.
 - `akm upgrade` updates the OpenCode 1 plugin whether or not OpenCode is running, and the `deferred` outcome is gone. OpenCode fetches the newest build into an empty folder inside its package cache, that folder takes the place of the cached one, and the old one goes to the trash. A running OpenCode keeps what it has already loaded; restart it to load the new build. akm used to read the process list (`pgrep`, `/proc`, `tasklist`) to decide whether an OpenCode 1 was running, and waited when it found one. Any process whose command line named `opencode` counted, a shell script or an OpenCode of another home included, so the plugin could stay "waiting" whatever the person closed. `akm health` no longer says "Quit the agent, then run `akm upgrade`", and AKM Desktop no longer shows "Waiting. Close the agent, then update again".
 
 ### Fixed
