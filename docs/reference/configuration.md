@@ -1078,8 +1078,8 @@ See [Projects in the CLI reference](cli.md#projects) for how a call chooses one.
 ```
 
 It reads like a project's `rules`: exactly those, in that order, from any enabled bundle, and a ref
-that does not load warns and is skipped. A project never takes this list, whether or not it has one
-of its own. Without it, a session outside every project loads the default bundle's rules that name
+that does not load warns and is skipped. An empty list (`[]`) loads none. A project never takes this
+list, whether or not it has one of its own. Without it, a session outside every project loads the default bundle's rules that name
 no project.
 
 ## Registries

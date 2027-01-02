@@ -331,6 +331,12 @@ describe("which bundles are read", () => {
       expect(refs(await rules("--project", "none"))).toEqual(["team//rules/team-shared", "rules/shared"]);
     });
 
+    test("an empty list loads none", async () => {
+      listing([]);
+      expect(refs(await rules("--project", "none"))).toEqual([]);
+      expect(refs(await rules("--project", "acme"))).toEqual(["rules/acme/development", "rules/shared"]);
+    });
+
     test("a project never takes it, with a list of its own or without", async () => {
       listing(["team//rules/team-shared"]);
       expect(refs(await rules("--project", "acme"))).toEqual(["rules/acme/development", "rules/shared"]);
