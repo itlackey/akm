@@ -15,8 +15,8 @@
   import { highlight } from "@voithos-labs/aragonite-highlight";
   import { highlightJs } from "@voithos-labs/aragonite-highlight/renderer";
   import { mermaid } from "@voithos-labs/aragonite-mermaid";
-  import { mermaidRenderer } from "@voithos-labs/aragonite-mermaid/renderer";
   import { slashCommands } from "@voithos-labs/aragonite-slash-commands";
+  import { drawDiagram } from "./diagrams";
   import Icon from "./Icon.svelte";
   import MoreMenu from "./ui/MoreMenu.svelte";
   let {
@@ -39,7 +39,7 @@
   // `toc` writes "[[toc]]", a wikilink to akm.
   const plugins = [
     highlight({ renderer: highlightJs() }),
-    mermaid({ renderer: mermaidRenderer }),
+    mermaid({ renderer: drawDiagram }),
     admonitions,
     details,
     footnotes,

@@ -5,7 +5,7 @@ Thanks for your interest in contributing! This guide will help you get started.
 ## Prerequisites
 
 - [Bun](https://bun.sh/), the version `packageManager` in `package.json` names. CI installs that version from there; a different local Bun can write a `bun.lock` CI cannot read.
-- [Node.js](https://nodejs.org/) >= 22.15 and npm for npm package acceptance and global-install workflows
+- [Node.js](https://nodejs.org/) >= 22.15 and npm, for `bun run lint` and everything that runs it, npm package acceptance and global-install workflows. `node` must be Node itself: on Bun's stand-in for it, the lint's import check never ends.
 
 ## Setting Up the Dev Environment
 
@@ -226,7 +226,7 @@ files at runtime from the release-notes directory.
 - `bun add`, `bun remove` and `bun update` (Bun 1.4) re-encode the `\u2014`
   escapes in `package.json` as literal characters. Put them back, so the diff
   holds only the dependency change.
-- Biome 2.4.14 (the pinned version) intermittently parses a file with the wrong
+- Biome intermittently parses a file with the wrong
   grammar (`.ts` as JSON, JSON as JS) and reports errors against correct text:
   re-run it; don't edit the file it names. A misparse under `--write` has
   rewritten valid JSON into invalid JSON once, so read `git diff` after

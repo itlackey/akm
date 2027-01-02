@@ -37,6 +37,9 @@
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
     "@electron/packager": "20.3.1",
+    "@mermaid-js/layout-elk": "13.0.0",
+    "@mermaid-js/plugin-hand-drawn": "13.0.0",
+    "@mermaid-js/plugin-math": "13.0.0",
     "@playwright/test": "1.66.1",
     "@sveltejs/adapter-node": "6.0.9",
     "@sveltejs/kit": "3.7.1",

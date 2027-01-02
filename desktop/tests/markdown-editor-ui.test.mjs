@@ -308,6 +308,26 @@ test("a diagram is drawn, and what is typed in its source box is saved from the 
   }
 });
 
+test("maths, the hand-drawn look and the ELK layout are drawn in a diagram", async (t) => {
+  const block = (settings, body) => `\`\`\`mermaid\n${settings}flowchart TD\n  ${body}\n\`\`\`\n`;
+  const shape = "A --> B\n  A --> C\n  B --> D\n  C --> D\n  A --> D";
+  const { body } = await edit(
+    t,
+    ["", "---\nconfig:\n  look: handDrawn\n---\n", "---\nconfig:\n  layout: elk\n---\n"]
+      .map((settings) => block(settings, shape))
+      .concat(block("", 'A["$$x^2$$"]'))
+      .join("\n"),
+  );
+  const diagrams = body.getByRole("img", { name: "Mermaid diagram" });
+  await expect(diagrams).toHaveCount(4);
+  const paths = (n) =>
+    diagrams.nth(n).evaluate((all) => [...all.querySelectorAll("path")].map((p) => p.getAttribute("d")));
+  await expect(diagrams.nth(3)).not.toContainText("$$");
+  const plain = await paths(0);
+  assert.notDeepEqual(await paths(1), plain);
+  assert.notDeepEqual(await paths(2), plain);
+});
+
 test("the caret stays in view as the arrow keys take it through a list", async (t) => {
   const { page, body, type, paste } = await edit(t);
   await type("x");

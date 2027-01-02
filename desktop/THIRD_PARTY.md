@@ -12,7 +12,9 @@ The document editor is bundled into the web app from these npm packages, unmodif
   Lucide (ISC), are in its
   [THIRD-PARTY-NOTICES.md](https://github.com/voithos-labs/aragonite/blob/main/THIRD-PARTY-NOTICES.md).
 - [highlight.js](https://github.com/highlightjs/highlight.js) (BSD-3-Clause)
-- [Mermaid](https://github.com/mermaid-js/mermaid) (MIT)
+- [Mermaid](https://github.com/mermaid-js/mermaid) and its math, hand-drawn and ELK layout plugins (MIT), with
+  [MathJax](https://github.com/mathjax/MathJax) (Apache-2.0), [Rough.js](https://github.com/rough-stuff/rough) (MIT) and
+  [elkjs](https://github.com/kieler/elkjs) (EPL-2.0)
 
 ## Fonts
 

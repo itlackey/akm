@@ -54,6 +54,8 @@ test.skipIf(process.env.AKM_WORKSPACE_PACKAGE_TESTS !== "1")(
         "nodenext",
         "--moduleResolution",
         "nodenext",
+        "--types",
+        "node",
         types,
       ]);
       const node = process.env.AKM_TEST_NODE_BIN ?? Bun.which("node");
