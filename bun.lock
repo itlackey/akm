@@ -6,7 +6,7 @@
       "name": "akm-cli",
       "dependencies": {
         "@clack/prompts": "1.9.1",
-        "@huggingface/tokenizers": "0.1.3",
+        "@huggingface/tokenizers": "0.3.0",
         "@mixmark-io/domino": "2.3.0",
         "citty": "0.2.2",
         "dotenv": "18.0.10",
@@ -60,7 +60,7 @@
 
     "@clack/prompts": ["@clack/prompts@1.9.1", "", { "dependencies": { "@clack/core": "1.6.1", "fast-string-width": "^3.0.2", "fast-wrap-ansi": "^0.2.0", "sisteransi": "^2.0.0" } }, "sha512-5eV7ldegYWfCsRp0N0Bb0UnK2N8hTZsxb9KfidjIGPHb1Q6boPAV2IIHtytHPltB3DFlmCJ/LtYT6iesjSiaGg=="],
 
-    "@huggingface/tokenizers": ["@huggingface/tokenizers@0.1.3", "", {}, "sha512-8rF/RRT10u+kn7YuUbUg0OF30K8rjTc78aHpxT+qJ1uWSqxT1MHi8+9ltwYfkFYJzT/oS+qw3JVfHtNMGAdqyA=="],
+    "@huggingface/tokenizers": ["@huggingface/tokenizers@0.3.0", "", {}, "sha512-QcDF5ptcpX7hy2UBY2cMfNXnixwlvnIfEb8KQQU+UrrpPJZ9DCCuD5aBYfhrAQB0Q/IL7R3aOOXKoCWEUUJkUA=="],
 
     "@mixmark-io/domino": ["@mixmark-io/domino@2.3.0", "", {}, "sha512-O6F8Yv5+hw4yegCsSNg52Jc7r3JSL1S5ZnO6uY5AHtEMz0ujWQOwpT43l0TAzW/HoK3HokTsZD32fPqnDl0l7w=="],
 
