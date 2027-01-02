@@ -34,6 +34,7 @@ import { writeAssets } from "../../../src/core/assets/write";
 import { localDateStamp } from "../../../src/core/common";
 import { loadConfig, resetConfigCache } from "../../../src/core/config/config";
 import { NotFoundError, UsageError } from "../../../src/core/errors";
+import { gitEnvironment } from "../../../src/core/git-run";
 import { getDbPath } from "../../../src/core/paths";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../../src/core/warn";
 import { beginWriteProvenance } from "../../../src/core/write-provenance";
@@ -204,6 +205,9 @@ describe("finding an asset in one bundle — closed-form candidates (#857)", () 
         }
       };
 
+      // The first git command of a process also asks git for its variable names, once. That is not a cost of a
+      // lookup, so it is paid here: the count below is the same whether or not another test ran git first.
+      gitEnvironment();
       const best = (root: string) => {
         const runs = [readOnce(root), readOnce(root), readOnce(root)];
         return { ms: Math.min(...runs.map((run) => run.ms)), runs };

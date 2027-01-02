@@ -2077,7 +2077,7 @@ asks each agent what it has and runs the agent's own commands to change it.
 | --- | --- | --- | --- |
 | Claude Code | `akm@akm-plugins`, installed from a registered `akm-plugins` marketplace (`claude plugin marketplace list --json`, `claude plugin list --json`). Claude is asked only when its `known_marketplaces.json` exists, in `plugins` under `CLAUDE_CONFIG_DIR` (default `~/.claude`) or in `CLAUDE_CODE_PLUGIN_CACHE_DIR` when that is set | `claude plugin marketplace update akm-plugins`, then `claude plugin update akm@akm-plugins --scope <scope>` for each installation, run in its project | The ref the marketplace follows: none or `main` is stable, `next` is prereleases, any other ref is one build |
 | Codex | `akm@akm-plugins`, when `config.toml` registers the `akm-plugins` marketplace (`codex plugin list --marketplace akm-plugins --json`) | `codex plugin marketplace upgrade akm-plugins`, which also refreshes the installed plugin | The `ref` of that marketplace entry, read the same way |
-| OpenCode 1 | `akm-opencode`, named under `"plugin"` in the global OpenCode config (`opencode.json`, `opencode.jsonc`, or the file `OPENCODE_CONFIG` names), when `opencode` is OpenCode 1 | The cached build is moved to the trash (never deleted) and `opencode debug config` is run from a temporary folder, so OpenCode fetches the plugin again. It waits while an OpenCode 1 is running | Its spec: the bare name or `@latest` is stable, `@next` is prereleases, any other spec is one build |
+| OpenCode 1 | `akm-opencode`, named under `"plugin"` in the global OpenCode config (`opencode.json`, `opencode.jsonc`, or the file `OPENCODE_CONFIG` names), when `opencode` is OpenCode 1 | `opencode debug config` is run from a temporary folder with an empty cache home (`XDG_CACHE_HOME`, a folder inside OpenCode's package cache), so OpenCode fetches the newest build there. That folder then takes the place of the cached one, which is moved to the trash (never deleted). OpenCode may be running: it keeps what it has already loaded, and loads the new build when it restarts | Its spec: the bare name or `@latest` is stable, `@next` is prereleases, any other spec is one build |
 | OpenCode 2 | `akm-opencode-v2`, named under `"plugins"` in the global OpenCode config, when `opencode2` on `PATH` (else `opencode`) is OpenCode 2 | `opencode plugin update <spec>`; the new build goes beside the old one, so OpenCode may be running | Its spec, read the same way |
 
 Claude Code and Codex are the ones that know what their marketplace holds, so
@@ -2120,12 +2120,11 @@ the `claude plugin` commands that do it.
 | `updated` | The agent now reports a different build, or with `--channel` the same build on the channel asked for. |
 | `current` | Its channel has nothing newer, or it is held to one build. For Claude Code and Codex that is what their updater found; nothing is run for OpenCode or for a plugin held to one build. |
 | `pending` | `--check` only: an update would change the build, or `--channel` would change the channel. |
-| `deferred` | An OpenCode 1 is running, so its cache was left. Quit OpenCode and run the same command again. On Linux a running OpenCode 2 (akm's own runtime included) or an OpenCode in a container does not count; on macOS and Windows any running OpenCode does. |
 | `skipped` | akm leaves it alone, and `message` says what to do: the agent's program (`claude`, `codex`, `opencode`) is not on `PATH`, an OpenCode 2 plugin is under the old `"plugin"` key (move it to `"plugins"`), or, under `--check` or `--channel`, a Claude Code or Codex `akm-plugins` marketplace does not come from Git. Such a marketplace has no release channels and npm does not say what it holds, so only `akm upgrade` with neither flag updates its plugin, by running the agent's updater. |
-| `failed` | The agent could not be read, one of its commands failed, a release akm needed from npm could not be read, akm could not tell whether OpenCode 1 is running (also when `pgrep` fails), the agent still follows the old channel after a switch, the plugin is no longer installed, or OpenCode still reports the same build after an update. An OpenCode plugin that OpenCode did not fetch is `failed` once: OpenCode fetches it the next time it starts, so the next run has no entry for it until then. |
+| `failed` | The agent could not be read, one of its commands failed, a release akm needed from npm could not be read, the agent still follows the old channel after a switch, the plugin is no longer installed, or OpenCode still reports the same build after an update. An OpenCode 1 plugin that OpenCode did not fetch keeps the cached build, and the next run tries again; one with no cached build is fetched by OpenCode the next time it starts, so the next run has no entry for it until then. |
 | `unknown` | `--check` only: the newest release could not be read. |
 
-`message` is set on `deferred`, `skipped`, `failed` and `unknown`, and says why.
+`message` is set on `skipped`, `failed` and `unknown`, and says why.
 A `failed` plugin makes `akm upgrade` exit `1` (not `--check`), and does not stop
 the other plugins; no other outcome changes the exit status, with or without
 `--channel`. `akm upgrade --channel` also exits `1`, after doing everything
@@ -2222,10 +2221,8 @@ on the channel it follows, reported `current`; akm itself stays the same way.
 `--allow-downgrade` moves them. A failed CLI install stops before the plugins; a
 plugin that cannot be switched does not stop akm's own switch, which has already
 run. The exit status is the same as without `--channel`: `1` when the install or
-the migration failed or a plugin is `failed`. A plugin that waits for OpenCode 1
-to close (`deferred`) stays on the channel it follows until the same command is
-run again. The switch is not a transaction across agents: each plugin has its
-own outcome.
+the migration failed or a plugin is `failed`. The switch is not a transaction
+across agents: each plugin has its own outcome.
 
 #### Containers
 
@@ -2472,7 +2469,8 @@ Assets in the bundle's top-level `rules/` folder are `rule` assets: short bullet
 agent rules (see [Project Rules](../guides/author-bundles.md#project-rules)); a `rules`
 folder deeper down (`docs/rules/`) is not. A rule applies when its frontmatter `project`
 equals the value the project in force writes as `project` (its `write.metadata.project`,
-default its name) or it has none (shared); with no project, only shared rules apply. If the
+default its name) or it has none (shared); with no project, only shared rules apply (`akm rules`
+takes the config's top-level [`rules`](configuration.md#rules-outside-every-project) list instead, when there is one). If the
 selection's own `project` filter is in force, that filter decides and the comparison is
 skipped. In search and curate, rules are ordinary hits: nothing is added to a page for them,
 and they follow `--from`, `--filter`, `--since`/`--until`, disabled bundles and `--belief`
@@ -2501,10 +2499,10 @@ akm rules --filter team=platform --format text
 | Flag | Default | Description |
 | --- | --- | --- |
 | `--project <name\|none>` | the project whose path contains the working directory | The project to use instead (`none`: no project); an unknown name is a usage error |
-| `--from <bundle>` | the project's `from` | Bundle name (repeatable), replacing the project's `from` (and, with `--filter`, the project's `rules` list: today's selection applies). `local`, `registry` and `all` do not apply to rules: they are ignored with one warning and the default below is read. A disabled or unknown bundle is a usage error |
-| `--filter <key>=<value>` | the project's `filters` | Repeatable frontmatter filter with the matching of `akm search --filter`, replacing the project's `filters` (and the project's `rules` list: today's selection applies) |
+| `--from <bundle>` | the project's `from` | Bundle name (repeatable), replacing the project's `from` (and, with `--filter`, the `rules` list: today's selection applies). `local`, `registry` and `all` do not apply to rules: they are ignored with one warning and the default below is read. A disabled or unknown bundle is a usage error |
+| `--filter <key>=<value>` | the project's `filters` | Repeatable frontmatter filter with the matching of `akm search --filter`, replacing the project's `filters` (and the `rules` list: today's selection applies) |
 
-**A project's rules list.** A project with `rules` (a list of refs) gets exactly those rules, in list order, and `project:` frontmatter is not consulted. Each ref resolves as `akm show` resolves it (the default bundle first, then the configured order) and may come from any enabled bundle; the project's `from` and `filters` do not touch the list. An explicit `--from` or `--filter` selects as below instead, and `--project none` means no project, so no list. A listed ref that no enabled bundle holds, that is not a rule, or that is proposed warns once on stderr and is skipped; the other rules still load and the exit code is 0. A rule listed twice loads once, at its first position. `bundles` is the distinct bundles of the returned rules in first-appearance order, and may be empty.
+**A project's rules list.** A project with `rules` (a list of refs) gets exactly those rules, in list order, and `project:` frontmatter is not consulted. Each ref resolves as `akm show` resolves it (the default bundle first, then the configured order) and may come from any enabled bundle; the project's `from` and `filters` do not touch the list. An explicit `--from` or `--filter` selects as below instead, and `--project none` means no project, so not the project's list. With no project, the config's top-level [`rules`](configuration.md#rules-outside-every-project) list is used the same way. A listed ref that no enabled bundle holds, that is not a rule, or that is proposed warns once on stderr and is skipped; the other rules still load and the exit code is 0. A rule listed twice loads once, at its first position. `bundles` is the distinct bundles of the returned rules in first-appearance order, and may be empty.
 
 **Which bundles supply rules.** A rule is an instruction the agent obeys, so only bundles you
 named supply them. With `--from`, those bundles; else the project's `from`; else, with a

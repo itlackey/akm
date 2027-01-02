@@ -44,8 +44,6 @@ export interface WorldState {
   codex?: { installed?: string };
   opencode?: {
     version: string;
-    /** `true`: the test runner counts as a running OpenCode. A number: the process with that id is what `pgrep` finds. `"unreadable"`: `pgrep` fails. */
-    running?: boolean | number | "unreadable";
     notConfiguredAnswers?: number;
     /** OpenCode 1 loads its config and fetches no plugin, as it does with no network. */
     fetchesNothing?: boolean;
@@ -135,8 +133,6 @@ export function makeAgentWorld(releases: Record<Channel, string>): AgentWorld {
     fs.writeFileSync(file, source);
     fs.chmodSync(file, 0o755);
   };
-  // `pgrep` is how akm asks whether OpenCode is running.
-  launcher("pgrep");
   return {
     root,
     claudeDir,
@@ -359,17 +355,6 @@ export function runStub(name: string): void {
   const stateFile = process.env.STUB_WORLD as string;
   const world = readJson<WorldState>(stateFile);
   const args = process.argv.slice(2).join(" ");
-  if (name === "pgrep") {
-    // The test runner's own process: it shares this host's cache, so it counts as a running OpenCode.
-    const running = world.opencode?.running;
-    if (!running) process.exit(1);
-    if (running === "unreadable") {
-      console.error("pgrep: cannot read the process table");
-      process.exit(3);
-    }
-    console.log(running === true ? process.ppid : running);
-    return;
-  }
   fs.appendFileSync(process.env.STUB_LOG as string, `${name} ${args} [in ${process.cwd()}]\n`);
   const line = `${name} ${args}`;
   if (world.fail?.some((command) => (command.endsWith("$") ? line === command.slice(0, -1) : line.startsWith(command))))

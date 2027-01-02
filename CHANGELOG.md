@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.270101] - 2027-01-02
+
+### Added
+
+- A top-level `rules` list in the config picks the rules `akm rules` loads for a session outside every project, as a project's `rules` list does inside it: exactly those, in order, from any enabled bundle. Such a session could only load every rule of the default bundle that names no project. Without the list it still does.
+
+### Changed
+
+- `akm upgrade` updates the OpenCode 1 plugin whether or not OpenCode is running, and the `deferred` outcome is gone. OpenCode fetches the newest build into an empty folder inside its package cache, that folder takes the place of the cached one, and the old one goes to the trash. A running OpenCode keeps what it has already loaded; restart it to load the new build. akm used to read the process list (`pgrep`, `/proc`, `tasklist`) to decide whether an OpenCode 1 was running, and waited when it found one. Any process whose command line named `opencode` counted, a shell script or an OpenCode of another home included, so the plugin could stay "waiting" whatever the person closed. `akm health` no longer says "Quit the agent, then run `akm upgrade`", and AKM Desktop no longer shows "Waiting. Close the agent, then update again".
+
+### Fixed
+
+- An OpenCode 1 plugin update whose fetch fails leaves the cached build where it is. The cached build was moved to the trash before OpenCode was asked to fetch the new one, so a fetch that failed left OpenCode without the plugin.
+
 ## [0.10.261216] - 2027-01-01
 
 ### Fixed
