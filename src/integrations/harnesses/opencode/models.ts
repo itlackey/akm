@@ -34,7 +34,11 @@ function readOpenCodeModels(): { models: Record<string, string>; missing?: strin
   // From a temp dir, so no project's opencode.json is read: one answer for every project akm runs OpenCode in.
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "akm-opencode-config-"));
   try {
-    const result = runCommand(resolveOpencodeBin(), ["debug", "config"], READ_TIMEOUT_MS, { cwd: workDir });
+    // Hosted OpenCode runs in the foreground. An implicit debug command can start a second service
+    // against the same session database, so a configured endpoint must never fall back to discovery.
+    const server = process.env.AKM_OPENCODE_SERVER_URL?.trim();
+    const args = server ? ["debug", "config", "--server", server] : ["debug", "config"];
+    const result = runCommand(resolveOpencodeBin(), args, READ_TIMEOUT_MS, { cwd: workDir });
     // OpenCode colours its errors and prints the config it could not parse under the first line.
     if (!result.ok) return { models: {}, missing: stripVTControlCharacters(result.error).split("\n")[0]?.trim() ?? "" };
     let config: { small_model?: unknown; model?: unknown } | null;
