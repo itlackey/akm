@@ -55,7 +55,9 @@
   const here = $derived(`/settings/config?section=${id}`);
   const hrefOf = (key: string) => appHref(`${here}&key=${encodeURIComponent(key)}`);
   const open = $derived(query.get("key") ?? "");
-  let words = $state(""),
+  let /** What the list is filtered by, and what is looked for to add. */
+    words = $state(""),
+    find = $state(""),
     removing = $state(false),
     /** The setting that was sent without a value. */
     empty = $state("");
@@ -68,8 +70,8 @@
     harness: config.harnesses.map((harness) => harness.name),
     rule: [],
   });
-  const wanted = (...texts: Array<string | undefined>) =>
-    texts.join(" ").toLowerCase().includes(words.trim().toLowerCase());
+  const has = (looked: string, ...texts: Array<string | undefined>) =>
+    texts.join(" ").toLowerCase().includes(looked.trim().toLowerCase());
   const blank = (key: string): Row => ({
     setting: known.get(key) ?? { key, kind: "text" },
     text: "",
@@ -82,15 +84,15 @@
       .map(blank),
   );
   const listed = $derived(
-    [...added, ...held].filter(({ setting, text }) => wanted(setting.key, setting.description, text)),
+    [...added, ...held].filter(({ setting, text }) => has(words, setting.key, setting.description, text)),
   );
   const offered = $derived(
     (settings.current ?? []).filter(
-      ({ key, description }) => !held.some((row) => row.setting.key === key) && wanted(key, description),
+      ({ key, description }) => !held.some((row) => row.setting.key === key) && has(find, key, description),
     ),
   );
   /** A whole key was typed that the list does not have: one under a name, or a plugin's. */
-  const typed = $derived(/^\w[\w-]*(\.[\w-]+)+$/.test(words.trim()) && !known.has(words.trim()) ? words.trim() : "");
+  const typed = $derived(/^\w[\w-]*(\.[\w-]+)+$/.test(find.trim()) && !known.has(find.trim()) ? find.trim() : "");
 
   const saved = $derived(held.find((row) => row.setting.key === open));
   const row = $derived(saved ?? blank(open));
@@ -103,8 +105,10 @@
   async function submit() {
     empty = value.trim() || row.setting.kind === "list" ? "" : open;
     const sent = !empty && (await save({ set: { [open]: draftChange(row.setting, value) } }));
-    if (sent) await reread();
-    else if (empty || refused) document.getElementById(`setting-${open.replace(/[^a-zA-Z0-9-]/g, "-")}`)?.focus();
+    if (sent) {
+      find = "";
+      await reread();
+    } else if (empty || refused) document.getElementById(`setting-${open.replace(/[^a-zA-Z0-9-]/g, "-")}`)?.focus();
   }
   const reread = () => Promise.all([settings.refresh(), rules.refresh()]);
 </script>
@@ -169,9 +173,9 @@
     <h2 {id} tabindex="-1">Add a setting</h2>
     <a href={appHref(here)}>Cancel</a>
   </div>
-  <input type="search" aria-label="Find a setting to add" placeholder="Find a setting to add" bind:value={words} />
+  <input type="search" aria-label="Find a setting to add" placeholder="Find a setting to add" bind:value={find} />
   {#if !settings.current}<Unread answer={settings} title="The settings could not load" label="Loading the settings…" />
-  {:else if !typed && !offered.length}<p class="muted none">No setting matches “{words.trim()}”.</p>
+  {:else if !typed && !offered.length}<p class="muted none">No setting matches “{find.trim()}”.</p>
   {:else}<ul class="row-list offer" {@attach rowLinks}>
       {#if typed}<li><a href={hrefOf(typed)}>{typed}</a></li>{/if}
       {#each offered as setting (setting.key)}<li>
