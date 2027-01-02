@@ -49,7 +49,9 @@ const allowedHost = z
 export const ExperimentalConfigSchema = z
   .object({
     /** Default for doctor reachability probes when a connection omits probeTimeoutMs. */
-    connectionProbeTimeoutMs: probeTimeoutMsField,
+    connectionProbeTimeoutMs: probeTimeoutMsField.describe(
+      "How long akm waits when it checks a connection, in milliseconds. Default: 3000.",
+    ),
     /**
      * Allow `akm improve` to mutate assets without review.
      *
@@ -63,19 +65,28 @@ export const ExperimentalConfigSchema = z
      * already-committed content to a remote the user configured for that
      * purpose, and it has its own `sync.push: false` / `--no-push` controls.
      */
-    improveAutonomy: z.boolean().optional(),
+    improveAutonomy: z
+      .boolean()
+      .optional()
+      .describe("Let akm improve make some changes without your review. Default: false."),
     /**
      * Allow `akm exec`: any command, run with env assets and secrets injected.
      *
      * OFF by default. `akm run --env/--secret`, which injects into an akm asset's run, is not gated.
      */
-    exec: z.boolean().optional(),
+    exec: z
+      .boolean()
+      .optional()
+      .describe("Turn on akm exec, which runs any command with your env assets and secrets. Default: false."),
     /**
      * Let `akm improve`'s reflect propose `tags` for a memory, as part of its usual
      * proposal (the replacement for `akm remember --enrich`), and plan untagged memories first in proactive
      * maintenance. OFF by default; the proposal still goes through the quality judge and the queue.
      */
-    memoryEnrichment: z.boolean().optional(),
+    memoryEnrichment: z
+      .boolean()
+      .optional()
+      .describe("Let akm improve suggest tags for memories that have none. Default: false."),
     /**
      * The research learning controls, under the paths `improve.*` has for them. `strategies` is
      * `improve.strategies` (custom strategies, process `enabled`, `allowedTypes`, quality-gate toggles, reflect
@@ -96,15 +107,27 @@ export const ExperimentalConfigSchema = z
      */
     web: z
       .object({
-        host: z.string().min(1).optional(),
-        port: z.number().int().min(0).max(65535).optional(),
-        origin: httpOrigin.optional(),
+        host: z.string().min(1).optional().describe("The address akm-web listens on. Default: 127.0.0.1."),
+        port: z
+          .number()
+          .int()
+          .min(0)
+          .max(65535)
+          .optional()
+          .describe("The port akm-web listens on. Default: a free one."),
+        origin: httpOrigin
+          .optional()
+          .describe("The address a browser opens to reach akm-web, such as https://akm.example."),
         secret: z
           .string()
           .refine(isApiKeyReference, { message: "secret must be a $VAR, ${VAR} or ${secrets/<name>} reference" })
-          .optional(),
-        allowedHosts: z.array(allowedHost).optional(),
-        frameParents: z.array(frameParent).optional(),
+          .optional()
+          .describe("Where akm-web finds its secret: $NAME or ${secrets/<name>}, never the secret itself."),
+        allowedHosts: z
+          .array(allowedHost)
+          .optional()
+          .describe("Other host names akm-web answers to, each with an optional port."),
+        frameParents: z.array(frameParent).optional().describe("Origins that may show akm-web in a frame."),
       })
       .passthrough()
       .optional(),

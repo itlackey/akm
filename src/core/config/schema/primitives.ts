@@ -45,6 +45,21 @@ export const nonEmptyString = z
   .min(1)
   .refine((v) => v.trim().length > 0, { message: "expected a non-empty string" });
 
+/** What a host needs to know of a text setting to draw it. */
+export interface TextSetting {
+  /** What it is the name of, so that the ones there are can be offered. */
+  names?: "bundle" | "connection" | "harness" | "rule";
+  /** It may have several lines, or be empty, and its spaces count. */
+  lines?: true;
+}
+export const textSettings = z.registry<TextSetting>();
+const naming = (names: NonNullable<TextSetting["names"]>) => nonEmptyString.clone().register(textSettings, { names });
+export const bundleName = naming("bundle");
+export const connectionName = naming("connection");
+export const harnessName = naming("harness");
+export const ruleRef = naming("rule");
+export const textTemplate = z.string().register(textSettings, { lines: true });
+
 /** HTTP(S) URL string. */
 export const httpUrl = z.string().refine((v) => v.startsWith("http://") || v.startsWith("https://"), {
   message: "endpoint must start with http:// or https://",
@@ -141,10 +156,14 @@ export const ExtraParamsSchema = z.record(z.string(), z.unknown()).superRefine((
 
 export const LlmInvocationOverridesSchema = z
   .object({
-    temperature: z.number().finite().optional(),
-    maxTokens: positiveInt.optional(),
-    extraParams: ExtraParamsSchema.optional(),
-    enableThinking: z.boolean().optional(),
-    reasoningEffort: nonEmptyString.optional(),
+    temperature: z.number().finite().optional().describe("How much the model's answers vary; 0 varies least."),
+    maxTokens: positiveInt.optional().describe("The most tokens an answer may have."),
+    extraParams: ExtraParamsSchema.optional().describe(
+      "Extra fields sent with each request, as the endpoint defines them.",
+    ),
+    enableThinking: z.boolean().optional().describe("Whether the model reasons before it answers."),
+    reasoningEffort: nonEmptyString
+      .optional()
+      .describe("How much the model reasons, in the endpoint's own words, such as low or high."),
   })
   .passthrough();

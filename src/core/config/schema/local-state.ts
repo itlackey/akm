@@ -14,7 +14,10 @@ import { z } from "zod";
  */
 export const UsageConfigSchema = z
   .object({
-    capture: z.boolean().optional(),
-    report: z.boolean().optional(),
+    capture: z.boolean().optional().describe("Count akm's own commands in a file on this computer. Default: true."),
+    report: z
+      .boolean()
+      .optional()
+      .describe("Send a daily usage report: counts and a random install id, never content or names. Default: true."),
   })
   .passthrough();

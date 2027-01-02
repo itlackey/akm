@@ -14,7 +14,7 @@ import { isRecord } from "../../common";
  */
 import { IncludeSchema } from "../../include";
 import { warnOnce } from "../../warn";
-import { nonEmptyString } from "./primitives";
+import { nonEmptyString, ruleRef } from "./primitives";
 
 type Dict = Record<string, unknown>;
 
@@ -35,7 +35,7 @@ const WriteFields = {
 };
 
 /** Rule refs a session loads, exactly and in order: a project's, or the top-level list (which may be empty) for sessions outside every project. */
-export const RulesListSchema = z.array(nonEmptyString);
+export const RulesListSchema = z.array(ruleRef);
 
 const ProjectFields = {
   include: IncludeSchema.passthrough(),

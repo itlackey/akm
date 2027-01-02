@@ -10,7 +10,10 @@ import { nonEmptyString } from "./primitives";
 
 export const SearchConfigSchema = z
   .object({
-    defaultExcludeTypes: z.array(nonEmptyString).optional(),
+    defaultExcludeTypes: z
+      .array(nonEmptyString)
+      .optional()
+      .describe("Asset types a search leaves out unless it asks for them. Default: session."),
   })
   .passthrough();
 

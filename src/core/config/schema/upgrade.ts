@@ -11,6 +11,11 @@ import { z } from "zod";
  */
 export const UpgradeConfigSchema = z
   .object({
-    channel: z.enum(["latest", "next"]).optional(),
+    channel: z
+      .enum(["latest", "next"])
+      .optional()
+      .describe(
+        "The releases akm upgrade installs: latest for stable ones, next for prereleases too. Default: the kind installed now.",
+      ),
   })
   .passthrough();

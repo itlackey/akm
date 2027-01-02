@@ -24,16 +24,16 @@ export const HarnessSchema = z
             : undefined,
       })
       .optional(),
-    bin: nonEmptyString.optional(),
-    args: z.array(z.string()).optional(),
-    workspace: nonEmptyString.optional(),
+    bin: nonEmptyString.optional().describe("The program to run, by name or path."),
+    args: z.array(z.string()).optional().describe("Arguments added to each run."),
+    workspace: nonEmptyString.optional().describe("The folder runs start in."),
     /** The harness's native agent to run when a request names none (platforms with native agents only). */
-    agent: nonEmptyString.optional(),
+    agent: nonEmptyString.optional().describe("The harness's own agent to run when a request names none."),
     timeoutMs: timeoutMsField,
     /** Alias to model for this harness, over the map akm ships for its platform. A harness is given the name only. */
     models: ModelAliasesSchema.optional(),
     /** `false`: akm's own model calls are never sent here by default; a call that names this harness still runs on it. */
-    modelWork: z.boolean().optional(),
+    modelWork: z.boolean().optional().describe("Whether akm's own model calls may run here by default. Default: true."),
   })
   .passthrough();
 

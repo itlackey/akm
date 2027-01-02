@@ -21,6 +21,7 @@ import { type Asset, listAssets, lookupAsset } from "../../core/assets/read";
 import { indexAsset } from "../../core/assets/type";
 import { compareCodePoints } from "../../core/common";
 import { loadConfig } from "../../core/config/config";
+import { NO_PROJECT } from "../../core/config/schema/projects";
 import { NotFoundError } from "../../core/errors";
 import { type ProjectView, type ResolvedProject, resolveProject } from "../../core/projects";
 import { warn, warnOnce } from "../../core/warn";
@@ -233,7 +234,8 @@ export function akmRules(input: {
  * What a project's rules setting can choose from and where it stands, for a host's picker; records no usage event.
  * `available`: every loadable rule of the enabled bundles, as `akm rules` prints its ref. With a `project`:
  * `listed`, each ref of its `rules` as written, with the rule it resolves to or why it loads nothing, and `applies`,
- * the rules `akm rules` loads for it now.
+ * the rules `akm rules` loads for it now. The project `none` is every folder outside a project, whose list is the
+ * config's own `rules`.
  */
 export function ruleChoices(input: { project?: string }) {
   const config = loadConfig();
@@ -248,8 +250,8 @@ export function ruleChoices(input: { project?: string }) {
   });
   const name = input.project?.trim();
   if (!name) return { available, listed: [], applies: [] };
-  const project = resolveProject(config, { project: name });
-  const listed = (project?.rules ?? []).map((ref) => {
+  const refs = name === NO_PROJECT ? config.rules : resolveProject(config, { project: name })?.rules;
+  const listed = (refs ?? []).map((ref) => {
     const checked = checkListed(ref);
     if ("why" in checked) return { ref, problem: checked.why };
     const { ref: resolved, ...rest } = described(checked.asset, checked.entry);

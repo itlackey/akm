@@ -29,7 +29,10 @@ import {
  * `null` runs unbounded.
  */
 const boundedTimeoutMs = positiveInt.max(EXECUTION_MAX_TIMEOUT_MS);
-export const timeoutMsField = z.union([boundedTimeoutMs, z.null()]).optional();
+export const timeoutMsField = z
+  .union([boundedTimeoutMs, z.null()])
+  .optional()
+  .describe("How long a run may take, in milliseconds; null for no limit.");
 export const probeTimeoutMsField = boundedTimeoutMs.optional();
 
 /**

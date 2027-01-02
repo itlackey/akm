@@ -238,7 +238,7 @@ test("every form ends alike and says at the field what is missing", { timeout: 1
     ["Add project", "/projects?add", ["Enter a name."]],
     ["Add bundle", "/settings/bundles?add", ["Enter a location."]],
     ["Create secret", "/library/new-sensitive?kind=secret&bundle=personal", ["Enter a name."]],
-    ["Save setting", "/settings/config?section=advanced-settings", ["Enter a key.", "Enter a value."]],
+    ["Add setting", "/settings/config?section=advanced-settings&key=archiveRetentionDays", ["Enter a value."]],
     [
       "Make correction",
       asset,

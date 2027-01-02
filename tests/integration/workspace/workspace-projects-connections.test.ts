@@ -418,6 +418,20 @@ describe("assets.ruleChoices", () => {
     ]);
   });
 
+  test("the project `none` reports the config's own list, and what loads without one", async () => {
+    seedRules();
+    const before = await out(assets.ruleChoices({ project: "none" }));
+    expect(before.listed).toEqual([]);
+    expect(before.applies.map((item: Json) => item.ref)).toEqual(["rules/shared"]);
+    config.change({ set: { rules: '["team//rules/review","rules/gone"]' } });
+    const { listed, applies } = await out(assets.ruleChoices({ project: "none" }));
+    expect(listed).toEqual([
+      { ref: "team//rules/review", resolved: "team//rules/review", description: "Team review" },
+      { ref: "rules/gone", problem: "no enabled bundle holds it" },
+    ]);
+    expect(applies.map((item: Json) => item.ref)).toEqual(["team//rules/review"]);
+  });
+
   test("an unknown project is refused", async () => {
     seedRules();
     await expectUsage(() => assets.ruleChoices({ project: "nope" }), "INVALID_FLAG_VALUE");

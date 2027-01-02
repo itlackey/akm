@@ -54,28 +54,30 @@ function parsePath(dotted: string): Path {
   return segments;
 }
 
-/** Strip Zod wrappers down to the inner schema. */
-function unwrap(schema: z.ZodTypeAny): z.ZodTypeAny {
-  let current = schema;
-  while (true) {
-    if (
-      current instanceof z.ZodOptional ||
-      current instanceof z.ZodDefault ||
-      current instanceof z.ZodNullable ||
-      // `.catch(...)` wraps an inner schema with a fallback value.
-      current instanceof z.ZodCatch ||
-      current instanceof z.ZodReadonly
-    ) {
-      current = current.def.innerType as z.ZodTypeAny;
-    } else if (current instanceof z.ZodPipe) {
-      // `.transform()` pipes the schema into a transform and `z.preprocess()` pipes a transform into it:
-      // descend into the side that is a schema. (`.refine()` and `.superRefine()` wrap nothing.)
-      const { in: input, out } = current.def;
-      current = (input instanceof z.ZodTransform ? out : input) as z.ZodTypeAny;
-    } else {
-      return current;
-    }
+/** The schema a Zod wrapper holds; `undefined` when `schema` is not one. */
+export function wrapped(schema: z.ZodTypeAny): z.ZodTypeAny | undefined {
+  if (
+    schema instanceof z.ZodOptional ||
+    schema instanceof z.ZodDefault ||
+    schema instanceof z.ZodNullable ||
+    // `.catch(...)` wraps an inner schema with a fallback value.
+    schema instanceof z.ZodCatch ||
+    schema instanceof z.ZodReadonly
+  )
+    return schema.def.innerType as z.ZodTypeAny;
+  if (schema instanceof z.ZodPipe) {
+    // `.transform()` pipes the schema into a transform and `z.preprocess()` pipes a transform into it:
+    // descend into the side that is a schema. (`.refine()` and `.superRefine()` wrap nothing.)
+    const { in: input, out } = schema.def;
+    return (input instanceof z.ZodTransform ? out : input) as z.ZodTypeAny;
   }
+  return undefined;
+}
+
+/** Strip Zod wrappers down to the inner schema. */
+export function unwrap(schema: z.ZodTypeAny): z.ZodTypeAny {
+  const inner = wrapped(schema);
+  return inner ? unwrap(inner) : schema;
 }
 
 /**

@@ -123,7 +123,7 @@ describe("config schema drift pins", () => {
       expect(entryProps).toContain(key);
     }
     expect(entryProps).not.toContain("components");
-    expect(props.defaultBundle).toEqual({ type: "string", minLength: 1 });
+    expect(props.defaultBundle).toMatchObject({ type: "string", minLength: 1 });
     expect(props.writable).toBeUndefined();
     // `bindings` (Tier B) is never part of the accepted config surface.
     expect(props.bindings).toBeUndefined();
