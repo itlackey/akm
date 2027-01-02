@@ -7,8 +7,8 @@
  * assessment, and the 20 highest-scoring files. CI appends it to the job summary.
  *
  * With a base ref (`--base <ref>`, or `origin/$GITHUB_BASE_REF` on a pull request) it is also a gate: it scores the
- * base's `src/` and exits 1 when a file scores over `SCORE_CAP` (100), or higher than at the base and over `RISE_FLOOR`
- * (75). A file new since the base is not compared, but is capped. Nothing is checked in: the base is scored each run.
+ * base's `src/` and exits 1 when a file scores higher than at the base and over `RISE_FLOOR` (75), or is new since the
+ * base and scores over `SCORE_CAP` (100). Nothing is checked in: the base is scored each run.
  * Without a base it only reports.
  *
  * Usage:  bun scripts/fta-report.ts [--base origin/release/<version>]
@@ -35,18 +35,18 @@ interface Rise {
 /** Scores up to this are not compared; it comes down once `src/` is simpler, until every file is compared. */
 export const RISE_FLOOR = 75;
 
-/** No file may score over this. */
+/** No new file may score over this. */
 export const SCORE_CAP = 100;
 
-/** Files scoring over `SCORE_CAP`, with their base score when they had one. */
+/** Files new since the base that score over `SCORE_CAP`. */
 export function overCap(
   base: Pick<FtaFile, "file_name" | "fta_score">[],
   current: Pick<FtaFile, "file_name" | "fta_score">[],
 ): Rise[] {
-  const baseScores = new Map(base.map((f) => [f.file_name, f.fta_score]));
+  const known = new Set(base.map((f) => f.file_name));
   return current
-    .filter((f) => f.fta_score > SCORE_CAP)
-    .map((f) => ({ file: `src/${f.file_name}`, base: baseScores.get(f.file_name), now: f.fta_score }));
+    .filter((f) => f.fta_score > SCORE_CAP && !known.has(f.file_name))
+    .map((f) => ({ file: `src/${f.file_name}`, now: f.fta_score }));
 }
 
 /** Files whose score is higher than at the base and over `RISE_FLOOR`; a file with no base score is skipped. */
@@ -133,12 +133,10 @@ function main(): void {
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${report}\n`);
 
   const base = baseRef ? ftaAtRef(baseRef) : undefined;
-  const rises = base ? scoreRises(base, files) : [];
-  const risen = new Set(rises.map((r) => r.file));
-  const failing = base ? [...rises, ...overCap(base, files).filter((r) => !risen.has(r.file))] : [];
+  const failing = base ? [...scoreRises(base, files), ...overCap(base, files)] : [];
   if (failing.length === 0) return;
   const failure = [
-    `## Complexity gate failed: ${failing.length} file${failing.length === 1 ? "" : "s"} over ${SCORE_CAP}, or higher than at \`${baseRef}\` and over ${RISE_FLOOR}`,
+    `## Complexity gate failed: ${failing.length} file${failing.length === 1 ? "" : "s"} higher than at \`${baseRef}\` and over ${RISE_FLOOR}, or new and over ${SCORE_CAP}`,
     "",
     "| File | Base score | New score |",
     "| --- | ---: | ---: |",

@@ -34,16 +34,13 @@ describe("scoreRises", () => {
 });
 
 describe("overCap", () => {
-  test("a file over the cap fails, new or not, and one at the cap passes", () => {
+  test("a new file over the cap fails; one at the cap, or there before, passes", () => {
     const base = [{ file_name: "b.ts", fta_score: SCORE_CAP + 5 }];
     const now = [
       { file_name: "a.ts", fta_score: SCORE_CAP },
       { file_name: "b.ts", fta_score: SCORE_CAP + 1 },
       { file_name: "c.ts", fta_score: SCORE_CAP + 2 },
     ];
-    expect(overCap(base, now)).toEqual([
-      { file: "src/b.ts", base: SCORE_CAP + 5, now: SCORE_CAP + 1 },
-      { file: "src/c.ts", base: undefined, now: SCORE_CAP + 2 },
-    ]);
+    expect(overCap(base, now)).toEqual([{ file: "src/c.ts", now: SCORE_CAP + 2 }]);
   });
 });

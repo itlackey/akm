@@ -28,7 +28,7 @@
         "bun-types": "1.5.0",
         "cmd-shim": "9.0.2",
         "dependency-cruiser": "18.9.1",
-        "fta-cli": "3.2.0",
+        "fta-cli": "3.3.0",
         "typescript": "5.9.3",
       },
       "optionalDependencies": {
@@ -134,7 +134,7 @@
 
     "fast-xml-parser": ["fast-xml-parser@5.12.2", "", { "dependencies": { "@nodable/entities": "^3.1.0", "fast-xml-builder": "^1.3.4", "is-unsafe": "^2.0.4", "path-expression-matcher": "^1.6.2", "strnum": "^2.5.1", "xml-naming": "^0.3.1" }, "bin": { "fxparser": "src/cli/cli.js" } }, "sha512-41m7UgssYJpDLS/25I6IS+4ESRp3Qc4MJUKhTKM/nRw9mBvSvu+/VkwAFW7rSrpMNF9ZrEZC3zcZMf7wsgd65Q=="],
 
-    "fta-cli": ["fta-cli@3.2.0", "", { "bin": { "fta": "index.js" } }, "sha512-pk0UKW0bwGvUZsRubEdCJbfosbXNjgj5hyn0R7M60Y3UXuaNGi4rM9jUpUrjMykaQJIIi8NV0FH73cH052ek1Q=="],
+    "fta-cli": ["fta-cli@3.3.0", "", { "bin": { "fta": "index.js" } }, "sha512-EBSa8gfN0cj/1ue6qYNERgxBAggQ98h8SpdxgWCSb0TQbV9l0VzN9oZTyP2lGkD7e09WgK04GW4ZqA1w3Jw/2g=="],
 
     "function-bind": ["function-bind@1.1.2", "", {}, "sha512-7XHNxH7qX9xG5mIwxkhumTox/MIRNcOgDrxWsMt2pAr23WHp6MrRlN7FBSFpCpr+oVO0F744iUgR82nJMfG2SA=="],
 
