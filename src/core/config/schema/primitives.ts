@@ -45,14 +45,20 @@ export const nonEmptyString = z
   .min(1)
   .refine((v) => v.trim().length > 0, { message: "expected a non-empty string" });
 
-/** What a text setting names, so that a host can offer the ones there are. */
-export const settingNames = z.registry<{ names: "bundle" | "connection" | "harness" | "rule" }>();
-const naming = (names: "bundle" | "connection" | "harness" | "rule") =>
-  nonEmptyString.clone().register(settingNames, { names });
+/** What a host needs to know of a text setting to draw it. */
+export interface TextSetting {
+  /** What it is the name of, so that the ones there are can be offered. */
+  names?: "bundle" | "connection" | "harness" | "rule";
+  /** It may have several lines, or be empty, and its spaces count. */
+  lines?: true;
+}
+export const textSettings = z.registry<TextSetting>();
+const naming = (names: NonNullable<TextSetting["names"]>) => nonEmptyString.clone().register(textSettings, { names });
 export const bundleName = naming("bundle");
 export const connectionName = naming("connection");
 export const harnessName = naming("harness");
 export const ruleRef = naming("rule");
+export const textTemplate = z.string().register(textSettings, { lines: true });
 
 /** HTTP(S) URL string. */
 export const httpUrl = z.string().refine((v) => v.startsWith("http://") || v.startsWith("https://"), {

@@ -7,15 +7,13 @@
 import { z } from "zod";
 import { AkmConfigBaseSchema } from "./config-schema";
 import { resolveSchemaAt, unwrap, wrapped } from "./config-walker";
-import { settingNames } from "./schema/primitives";
+import { type TextSetting, textSettings } from "./schema/primitives";
 
-export interface ConfigSetting {
+export interface ConfigSetting extends TextSetting {
   key: string;
   /** What the setting takes: `choice` one of `choices`, `list` texts, `json` a value of any other shape. */
   kind: "boolean" | "number" | "choice" | "text" | "list" | "json";
   choices?: string[];
-  /** What a text, or each text of a list, is the name of. */
-  names?: "bundle" | "connection" | "harness" | "rule";
   description?: string;
 }
 
@@ -42,12 +40,12 @@ function setting(key: string, schema: z.ZodTypeAny): ConfigSetting | undefined {
     const element = unwrap(type.element as z.ZodTypeAny);
     const texts = element instanceof z.ZodUnion ? (element.options as z.ZodTypeAny[]) : [element];
     return texts.some((option) => unwrap(option) instanceof z.ZodString)
-      ? of("list", settingNames.get(element))
+      ? of("list", textSettings.get(element))
       : of("json");
   }
   if (type instanceof z.ZodObject || type instanceof z.ZodRecord) return of("json");
   // What else there is takes text: a string, a number that may be `null`, a value akm does not define.
-  return of("text", settingNames.get(type));
+  return of("text", textSettings.get(type));
 }
 
 /** The setting at a key a config holds; `undefined` for one akm has no such setting for, or that is not the person's to set. */

@@ -209,11 +209,11 @@
           "type": "string"
         },
         "endpoint": {
-          "description": "The address of the embedding endpoint. Without one, the model runs on this computer.",
+          "description": "The address of the embedding endpoint. Without one, the default connection serves embedding.model, or a model runs on this computer.",
           "type": "string"
         },
         "model": {
-          "description": "The model the embedding endpoint runs.",
+          "description": "The model that embedding.endpoint serves, or without one the default connection.",
           "type": "string"
         },
         "apiKey": {
@@ -727,17 +727,17 @@
               "type": "object",
               "properties": {
                 "connection": {
-                  "description": "The connection these calls use, over improve.connection.",
+                  "description": "The connection this part of improve uses, over improve.connection.",
                   "type": "string",
                   "minLength": 1
                 },
                 "harness": {
-                  "description": "The harness these calls run on, over improve.harness.",
+                  "description": "The harness this part of improve runs on, over improve.harness.",
                   "type": "string",
                   "minLength": 1
                 },
                 "model": {
-                  "description": "The model these calls use: an alias or a model's name.",
+                  "description": "The model this part of improve uses: an alias or a model's name.",
                   "type": "string",
                   "minLength": 1
                 },
@@ -775,7 +775,7 @@
                   "additionalProperties": {}
                 },
                 "timeoutMs": {
-                  "description": "How long one of these calls may take, in milliseconds; null for no limit.",
+                  "description": "How long one model call of this part of improve may take, in milliseconds; null for no limit.",
                   "anyOf": [
                     {
                       "type": "integer",
@@ -794,17 +794,17 @@
               "type": "object",
               "properties": {
                 "connection": {
-                  "description": "The connection these calls use, over improve.connection.",
+                  "description": "The connection this part of improve uses, over improve.connection.",
                   "type": "string",
                   "minLength": 1
                 },
                 "harness": {
-                  "description": "The harness these calls run on, over improve.harness.",
+                  "description": "The harness this part of improve runs on, over improve.harness.",
                   "type": "string",
                   "minLength": 1
                 },
                 "model": {
-                  "description": "The model these calls use: an alias or a model's name.",
+                  "description": "The model this part of improve uses: an alias or a model's name.",
                   "type": "string",
                   "minLength": 1
                 },
@@ -842,7 +842,7 @@
                   "additionalProperties": {}
                 },
                 "timeoutMs": {
-                  "description": "How long one of these calls may take, in milliseconds; null for no limit.",
+                  "description": "How long one model call of this part of improve may take, in milliseconds; null for no limit.",
                   "anyOf": [
                     {
                       "type": "integer",
@@ -861,17 +861,17 @@
               "type": "object",
               "properties": {
                 "connection": {
-                  "description": "The connection these calls use, over improve.connection.",
+                  "description": "The connection this part of improve uses, over improve.connection.",
                   "type": "string",
                   "minLength": 1
                 },
                 "harness": {
-                  "description": "The harness these calls run on, over improve.harness.",
+                  "description": "The harness this part of improve runs on, over improve.harness.",
                   "type": "string",
                   "minLength": 1
                 },
                 "model": {
-                  "description": "The model these calls use: an alias or a model's name.",
+                  "description": "The model this part of improve uses: an alias or a model's name.",
                   "type": "string",
                   "minLength": 1
                 },
@@ -909,7 +909,7 @@
                   "additionalProperties": {}
                 },
                 "timeoutMs": {
-                  "description": "How long one of these calls may take, in milliseconds; null for no limit.",
+                  "description": "How long one model call of this part of improve may take, in milliseconds; null for no limit.",
                   "anyOf": [
                     {
                       "type": "integer",
@@ -928,17 +928,17 @@
               "type": "object",
               "properties": {
                 "connection": {
-                  "description": "The connection these calls use, over improve.connection.",
+                  "description": "The connection this part of improve uses, over improve.connection.",
                   "type": "string",
                   "minLength": 1
                 },
                 "harness": {
-                  "description": "The harness these calls run on, over improve.harness.",
+                  "description": "The harness this part of improve runs on, over improve.harness.",
                   "type": "string",
                   "minLength": 1
                 },
                 "model": {
-                  "description": "The model these calls use: an alias or a model's name.",
+                  "description": "The model this part of improve uses: an alias or a model's name.",
                   "type": "string",
                   "minLength": 1
                 },
@@ -976,7 +976,7 @@
                   "additionalProperties": {}
                 },
                 "timeoutMs": {
-                  "description": "How long one of these calls may take, in milliseconds; null for no limit.",
+                  "description": "How long one model call of this part of improve may take, in milliseconds; null for no limit.",
                   "anyOf": [
                     {
                       "type": "integer",
@@ -995,17 +995,17 @@
               "type": "object",
               "properties": {
                 "connection": {
-                  "description": "The connection these calls use, over improve.connection.",
+                  "description": "The connection this part of improve uses, over improve.connection.",
                   "type": "string",
                   "minLength": 1
                 },
                 "harness": {
-                  "description": "The harness these calls run on, over improve.harness.",
+                  "description": "The harness this part of improve runs on, over improve.harness.",
                   "type": "string",
                   "minLength": 1
                 },
                 "model": {
-                  "description": "The model these calls use: an alias or a model's name.",
+                  "description": "The model this part of improve uses: an alias or a model's name.",
                   "type": "string",
                   "minLength": 1
                 },
@@ -1043,7 +1043,7 @@
                   "additionalProperties": {}
                 },
                 "timeoutMs": {
-                  "description": "How long one of these calls may take, in milliseconds; null for no limit.",
+                  "description": "How long one model call of this part of improve may take, in milliseconds; null for no limit.",
                   "anyOf": [
                     {
                       "type": "integer",
@@ -1062,17 +1062,17 @@
               "type": "object",
               "properties": {
                 "connection": {
-                  "description": "The connection these calls use, over improve.connection.",
+                  "description": "The connection this part of improve uses, over improve.connection.",
                   "type": "string",
                   "minLength": 1
                 },
                 "harness": {
-                  "description": "The harness these calls run on, over improve.harness.",
+                  "description": "The harness this part of improve runs on, over improve.harness.",
                   "type": "string",
                   "minLength": 1
                 },
                 "model": {
-                  "description": "The model these calls use: an alias or a model's name.",
+                  "description": "The model this part of improve uses: an alias or a model's name.",
                   "type": "string",
                   "minLength": 1
                 },
@@ -1110,7 +1110,7 @@
                   "additionalProperties": {}
                 },
                 "timeoutMs": {
-                  "description": "How long one of these calls may take, in milliseconds; null for no limit.",
+                  "description": "How long one model call of this part of improve may take, in milliseconds; null for no limit.",
                   "anyOf": [
                     {
                       "type": "integer",
@@ -1129,17 +1129,17 @@
               "type": "object",
               "properties": {
                 "connection": {
-                  "description": "The connection these calls use, over improve.connection.",
+                  "description": "The connection this part of improve uses, over improve.connection.",
                   "type": "string",
                   "minLength": 1
                 },
                 "harness": {
-                  "description": "The harness these calls run on, over improve.harness.",
+                  "description": "The harness this part of improve runs on, over improve.harness.",
                   "type": "string",
                   "minLength": 1
                 },
                 "model": {
-                  "description": "The model these calls use: an alias or a model's name.",
+                  "description": "The model this part of improve uses: an alias or a model's name.",
                   "type": "string",
                   "minLength": 1
                 },
@@ -1177,7 +1177,7 @@
                   "additionalProperties": {}
                 },
                 "timeoutMs": {
-                  "description": "How long one of these calls may take, in milliseconds; null for no limit.",
+                  "description": "How long one model call of this part of improve may take, in milliseconds; null for no limit.",
                   "anyOf": [
                     {
                       "type": "integer",
@@ -1196,20 +1196,21 @@
           "additionalProperties": {}
         },
         "qualityGate": {
+          "deprecated": true,
           "type": "object",
           "properties": {
             "connection": {
-              "description": "The connection these calls use, over improve.connection.",
+              "description": "The connection this part of improve uses, over improve.connection.",
               "type": "string",
               "minLength": 1
             },
             "harness": {
-              "description": "The harness these calls run on, over improve.harness.",
+              "description": "The harness this part of improve runs on, over improve.harness.",
               "type": "string",
               "minLength": 1
             },
             "model": {
-              "description": "The model these calls use: an alias or a model's name.",
+              "description": "The model this part of improve uses: an alias or a model's name.",
               "type": "string",
               "minLength": 1
             },
@@ -1247,7 +1248,7 @@
               "additionalProperties": {}
             },
             "timeoutMs": {
-              "description": "How long one of these calls may take, in milliseconds; null for no limit.",
+              "description": "How long one model call of this part of improve may take, in milliseconds; null for no limit.",
               "anyOf": [
                 {
                   "type": "integer",
@@ -1974,17 +1975,17 @@
               "type": "object",
               "properties": {
                 "connection": {
-                  "description": "The connection these calls use, over improve.connection.",
+                  "description": "The connection this part of improve uses, over improve.connection.",
                   "type": "string",
                   "minLength": 1
                 },
                 "harness": {
-                  "description": "The harness these calls run on, over improve.harness.",
+                  "description": "The harness this part of improve runs on, over improve.harness.",
                   "type": "string",
                   "minLength": 1
                 },
                 "model": {
-                  "description": "The model these calls use: an alias or a model's name.",
+                  "description": "The model this part of improve uses: an alias or a model's name.",
                   "type": "string",
                   "minLength": 1
                 },
@@ -2022,7 +2023,7 @@
                   "additionalProperties": {}
                 },
                 "timeoutMs": {
-                  "description": "How long one of these calls may take, in milliseconds; null for no limit.",
+                  "description": "How long one model call of this part of improve may take, in milliseconds; null for no limit.",
                   "anyOf": [
                     {
                       "type": "integer",
@@ -2296,11 +2297,11 @@
               "type": "string"
             },
             "endpoint": {
-              "description": "The address of the embedding endpoint. Without one, the model runs on this computer.",
+              "description": "The address of the embedding endpoint. Without one, the default connection serves embedding.model, or a model runs on this computer.",
               "type": "string"
             },
             "model": {
-              "description": "The model the embedding endpoint runs.",
+              "description": "The model that embedding.endpoint serves, or without one the default connection.",
               "type": "string"
             },
             "apiKey": {
@@ -2814,17 +2815,17 @@
                   "type": "object",
                   "properties": {
                     "connection": {
-                      "description": "The connection these calls use, over improve.connection.",
+                      "description": "The connection this part of improve uses, over improve.connection.",
                       "type": "string",
                       "minLength": 1
                     },
                     "harness": {
-                      "description": "The harness these calls run on, over improve.harness.",
+                      "description": "The harness this part of improve runs on, over improve.harness.",
                       "type": "string",
                       "minLength": 1
                     },
                     "model": {
-                      "description": "The model these calls use: an alias or a model's name.",
+                      "description": "The model this part of improve uses: an alias or a model's name.",
                       "type": "string",
                       "minLength": 1
                     },
@@ -2862,7 +2863,7 @@
                       "additionalProperties": {}
                     },
                     "timeoutMs": {
-                      "description": "How long one of these calls may take, in milliseconds; null for no limit.",
+                      "description": "How long one model call of this part of improve may take, in milliseconds; null for no limit.",
                       "anyOf": [
                         {
                           "type": "integer",
@@ -2881,17 +2882,17 @@
                   "type": "object",
                   "properties": {
                     "connection": {
-                      "description": "The connection these calls use, over improve.connection.",
+                      "description": "The connection this part of improve uses, over improve.connection.",
                       "type": "string",
                       "minLength": 1
                     },
                     "harness": {
-                      "description": "The harness these calls run on, over improve.harness.",
+                      "description": "The harness this part of improve runs on, over improve.harness.",
                       "type": "string",
                       "minLength": 1
                     },
                     "model": {
-                      "description": "The model these calls use: an alias or a model's name.",
+                      "description": "The model this part of improve uses: an alias or a model's name.",
                       "type": "string",
                       "minLength": 1
                     },
@@ -2929,7 +2930,7 @@
                       "additionalProperties": {}
                     },
                     "timeoutMs": {
-                      "description": "How long one of these calls may take, in milliseconds; null for no limit.",
+                      "description": "How long one model call of this part of improve may take, in milliseconds; null for no limit.",
                       "anyOf": [
                         {
                           "type": "integer",
@@ -2948,17 +2949,17 @@
                   "type": "object",
                   "properties": {
                     "connection": {
-                      "description": "The connection these calls use, over improve.connection.",
+                      "description": "The connection this part of improve uses, over improve.connection.",
                       "type": "string",
                       "minLength": 1
                     },
                     "harness": {
-                      "description": "The harness these calls run on, over improve.harness.",
+                      "description": "The harness this part of improve runs on, over improve.harness.",
                       "type": "string",
                       "minLength": 1
                     },
                     "model": {
-                      "description": "The model these calls use: an alias or a model's name.",
+                      "description": "The model this part of improve uses: an alias or a model's name.",
                       "type": "string",
                       "minLength": 1
                     },
@@ -2996,7 +2997,7 @@
                       "additionalProperties": {}
                     },
                     "timeoutMs": {
-                      "description": "How long one of these calls may take, in milliseconds; null for no limit.",
+                      "description": "How long one model call of this part of improve may take, in milliseconds; null for no limit.",
                       "anyOf": [
                         {
                           "type": "integer",
@@ -3015,17 +3016,17 @@
                   "type": "object",
                   "properties": {
                     "connection": {
-                      "description": "The connection these calls use, over improve.connection.",
+                      "description": "The connection this part of improve uses, over improve.connection.",
                       "type": "string",
                       "minLength": 1
                     },
                     "harness": {
-                      "description": "The harness these calls run on, over improve.harness.",
+                      "description": "The harness this part of improve runs on, over improve.harness.",
                       "type": "string",
                       "minLength": 1
                     },
                     "model": {
-                      "description": "The model these calls use: an alias or a model's name.",
+                      "description": "The model this part of improve uses: an alias or a model's name.",
                       "type": "string",
                       "minLength": 1
                     },
@@ -3063,7 +3064,7 @@
                       "additionalProperties": {}
                     },
                     "timeoutMs": {
-                      "description": "How long one of these calls may take, in milliseconds; null for no limit.",
+                      "description": "How long one model call of this part of improve may take, in milliseconds; null for no limit.",
                       "anyOf": [
                         {
                           "type": "integer",
@@ -3082,17 +3083,17 @@
                   "type": "object",
                   "properties": {
                     "connection": {
-                      "description": "The connection these calls use, over improve.connection.",
+                      "description": "The connection this part of improve uses, over improve.connection.",
                       "type": "string",
                       "minLength": 1
                     },
                     "harness": {
-                      "description": "The harness these calls run on, over improve.harness.",
+                      "description": "The harness this part of improve runs on, over improve.harness.",
                       "type": "string",
                       "minLength": 1
                     },
                     "model": {
-                      "description": "The model these calls use: an alias or a model's name.",
+                      "description": "The model this part of improve uses: an alias or a model's name.",
                       "type": "string",
                       "minLength": 1
                     },
@@ -3130,7 +3131,7 @@
                       "additionalProperties": {}
                     },
                     "timeoutMs": {
-                      "description": "How long one of these calls may take, in milliseconds; null for no limit.",
+                      "description": "How long one model call of this part of improve may take, in milliseconds; null for no limit.",
                       "anyOf": [
                         {
                           "type": "integer",
@@ -3149,17 +3150,17 @@
                   "type": "object",
                   "properties": {
                     "connection": {
-                      "description": "The connection these calls use, over improve.connection.",
+                      "description": "The connection this part of improve uses, over improve.connection.",
                       "type": "string",
                       "minLength": 1
                     },
                     "harness": {
-                      "description": "The harness these calls run on, over improve.harness.",
+                      "description": "The harness this part of improve runs on, over improve.harness.",
                       "type": "string",
                       "minLength": 1
                     },
                     "model": {
-                      "description": "The model these calls use: an alias or a model's name.",
+                      "description": "The model this part of improve uses: an alias or a model's name.",
                       "type": "string",
                       "minLength": 1
                     },
@@ -3197,7 +3198,7 @@
                       "additionalProperties": {}
                     },
                     "timeoutMs": {
-                      "description": "How long one of these calls may take, in milliseconds; null for no limit.",
+                      "description": "How long one model call of this part of improve may take, in milliseconds; null for no limit.",
                       "anyOf": [
                         {
                           "type": "integer",
@@ -3216,17 +3217,17 @@
                   "type": "object",
                   "properties": {
                     "connection": {
-                      "description": "The connection these calls use, over improve.connection.",
+                      "description": "The connection this part of improve uses, over improve.connection.",
                       "type": "string",
                       "minLength": 1
                     },
                     "harness": {
-                      "description": "The harness these calls run on, over improve.harness.",
+                      "description": "The harness this part of improve runs on, over improve.harness.",
                       "type": "string",
                       "minLength": 1
                     },
                     "model": {
-                      "description": "The model these calls use: an alias or a model's name.",
+                      "description": "The model this part of improve uses: an alias or a model's name.",
                       "type": "string",
                       "minLength": 1
                     },
@@ -3264,7 +3265,7 @@
                       "additionalProperties": {}
                     },
                     "timeoutMs": {
-                      "description": "How long one of these calls may take, in milliseconds; null for no limit.",
+                      "description": "How long one model call of this part of improve may take, in milliseconds; null for no limit.",
                       "anyOf": [
                         {
                           "type": "integer",
@@ -3283,20 +3284,21 @@
               "additionalProperties": {}
             },
             "qualityGate": {
+              "deprecated": true,
               "type": "object",
               "properties": {
                 "connection": {
-                  "description": "The connection these calls use, over improve.connection.",
+                  "description": "The connection this part of improve uses, over improve.connection.",
                   "type": "string",
                   "minLength": 1
                 },
                 "harness": {
-                  "description": "The harness these calls run on, over improve.harness.",
+                  "description": "The harness this part of improve runs on, over improve.harness.",
                   "type": "string",
                   "minLength": 1
                 },
                 "model": {
-                  "description": "The model these calls use: an alias or a model's name.",
+                  "description": "The model this part of improve uses: an alias or a model's name.",
                   "type": "string",
                   "minLength": 1
                 },
@@ -3334,7 +3336,7 @@
                   "additionalProperties": {}
                 },
                 "timeoutMs": {
-                  "description": "How long one of these calls may take, in milliseconds; null for no limit.",
+                  "description": "How long one model call of this part of improve may take, in milliseconds; null for no limit.",
                   "anyOf": [
                     {
                       "type": "integer",
@@ -4061,17 +4063,17 @@
                   "type": "object",
                   "properties": {
                     "connection": {
-                      "description": "The connection these calls use, over improve.connection.",
+                      "description": "The connection this part of improve uses, over improve.connection.",
                       "type": "string",
                       "minLength": 1
                     },
                     "harness": {
-                      "description": "The harness these calls run on, over improve.harness.",
+                      "description": "The harness this part of improve runs on, over improve.harness.",
                       "type": "string",
                       "minLength": 1
                     },
                     "model": {
-                      "description": "The model these calls use: an alias or a model's name.",
+                      "description": "The model this part of improve uses: an alias or a model's name.",
                       "type": "string",
                       "minLength": 1
                     },
@@ -4109,7 +4111,7 @@
                       "additionalProperties": {}
                     },
                     "timeoutMs": {
-                      "description": "How long one of these calls may take, in milliseconds; null for no limit.",
+                      "description": "How long one model call of this part of improve may take, in milliseconds; null for no limit.",
                       "anyOf": [
                         {
                           "type": "integer",
@@ -4258,11 +4260,11 @@
           "type": "string"
         },
         "endpoint": {
-          "description": "The address of the embedding endpoint. Without one, the model runs on this computer.",
+          "description": "The address of the embedding endpoint. Without one, the default connection serves embedding.model, or a model runs on this computer.",
           "type": "string"
         },
         "model": {
-          "description": "The model the embedding endpoint runs.",
+          "description": "The model that embedding.endpoint serves, or without one the default connection.",
           "type": "string"
         },
         "apiKey": {

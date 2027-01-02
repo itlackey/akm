@@ -31,10 +31,17 @@ describe("configSettings", () => {
     expect(settings.get("improve.processes.reflect.connection")).toMatchObject({ names: "connection" });
     expect(settings.get("improve.harness")).toMatchObject({ names: "harness" });
     expect(settings.get("rules")).toMatchObject({ kind: "list", names: "rule" });
+    expect(settings.get("embedding.queryTemplate")).toMatchObject({ kind: "text", lines: true });
   });
 
   test("leaves out the deprecated ones, the version, and what is under a name a person chose", () => {
-    for (const key of ["extends", "workflow.maxConcurrency", "improve.stateGc.collect", "configVersion"])
+    for (const key of [
+      "extends",
+      "workflow.maxConcurrency",
+      "improve.stateGc.collect",
+      "improve.qualityGate.model",
+      "configVersion",
+    ])
       expect(settings.has(key)).toBe(false);
     expect([...settings.keys()].filter((key) => /^(bundles|connections|harnesses|projects)/.test(key))).toEqual([]);
   });

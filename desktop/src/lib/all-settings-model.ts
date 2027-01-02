@@ -30,8 +30,8 @@ export function listItems(text: string): string[] {
   return text.split(",").flatMap((item) => item.trim() || []);
 }
 
-/** The value as its control shows it, which reads back as the same value. */
-function textOf(value: unknown, kind: Setting["kind"]) {
+/** The value as its control shows it; a list reads back as the same list. */
+export function textOf(value: unknown, kind: Setting["kind"]) {
   const json = JSON.stringify(value);
   const list = kind === "list" ? fieldText(value, "list") : "";
   if (list && JSON.stringify(listItems(list)) === json) return list;
@@ -63,7 +63,7 @@ export function heldSettings(config: SettingsConfig, known: ReadonlyMap<string, 
 
 /** The control for a setting: a list to choose from where there is one, and a place to type in everywhere else. */
 export function fieldFor(
-  { setting, state }: Row,
+  { setting, state, text }: Row,
   value: string,
   names: Record<NonNullable<Setting["names"]>, string[]>,
 ): SettingsField {
@@ -77,6 +77,7 @@ export function fieldFor(
   };
   const choices =
     kind === "boolean" ? ["true", "false"] : (setting.choices ?? (setting.names ? names[setting.names] : undefined));
+  if (setting.lines || (kind === "text" && text.includes("\n"))) return { ...field, kind: "lines" };
   if (!choices || kind === "list") return { ...field, kind: kind === "boolean" || kind === "choice" ? "text" : kind };
   const gone = value !== "" && !choices.includes(value);
   return {
@@ -92,4 +93,4 @@ export function fieldFor(
 
 /** What is typed, as `akm config set` takes it. */
 export const draftChange = ({ kind }: Setting, text: string): string =>
-  kind === "list" ? JSON.stringify(listItems(text)) : text.trim();
+  kind === "list" ? JSON.stringify(listItems(text)) : kind === "text" ? text : text.trim();

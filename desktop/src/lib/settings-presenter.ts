@@ -9,7 +9,7 @@ import { agentLabel } from "./format.ts";
 export type SettingsBundleResponse = GetResult<"/bundles">;
 export type SettingsBundle = SettingsBundleResponse["bundles"][number];
 export type SettingsConfig = GetResult<"/config">;
-export type FieldKind = "text" | "number" | "url" | "boolean" | "list" | "json" | "select";
+export type FieldKind = "text" | "number" | "url" | "boolean" | "list" | "json" | "lines" | "select";
 export interface SettingsField {
   key: string;
   label: string;

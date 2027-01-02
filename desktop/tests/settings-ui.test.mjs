@@ -464,6 +464,11 @@ test("All settings: add one from the list, change it, remove it, and choose the 
       config.upgrade = { channel: "next" };
       config.improve = { ...config.improve, connection: "gone" };
       config.plugins = { apiToken: "synthetic" };
+      config.harnesses = {
+        ...config.harnesses,
+        fake: { ...config.harnesses?.fake, args: ["http://user:pass@proxy.example"] },
+      };
+      config.embedding = { queryTemplate: "Instruct: find it\nQuery: {text}" };
       await writeFile(file, JSON.stringify(config));
     },
   });
@@ -484,6 +489,19 @@ test("All settings: add one from the list, change it, remove it, and choose the 
   await expect(line("plugins.apiToken")).toContainText("Hidden");
   await page.getByRole("link", { name: "plugins.apiToken" }).click();
   await expect(value).toHaveValue("");
+  await back();
+
+  // Enter without a change saves nothing: the list akm hides is as it was.
+  await page.getByRole("link", { name: "harnesses.fake.args" }).click();
+  await value.press("Enter");
+  await expect(said(page, /saved|No setting/)).toHaveCount(0);
+  await back();
+
+  // A text keeps its lines and its spaces.
+  await page.getByRole("link", { name: "embedding.queryTemplate" }).click();
+  await value.fill("Instruct: look\nQuery: ");
+  await save.click();
+  await expect.poll(async () => (await configOf(server)).embedding?.queryTemplate).toBe("Instruct: look\nQuery: ");
   await back();
 
   // Found by what it does; it needs a value, and a value akm refuses is said at it.
@@ -528,12 +546,14 @@ test("All settings: add one from the list, change it, remove it, and choose the 
   // The rules are chosen from those there are, in an order.
   await choose("rules");
   const rules = page.getByRole("group", { name: "Rules to load" });
-  await expect(rules).toContainText("None is chosen, so no rules load.");
+  await expect(rules).toContainText("Added with none chosen, no rules load.");
   await rules.getByRole("checkbox", { name: /^rules\/second/ }).check();
   await rules.getByRole("checkbox", { name: /^rules\/first/ }).check();
   await add.click();
   await expect.poll(async () => (await configOf(server)).rules).toEqual(["rules/second", "rules/first"]);
   await expect(rules).toContainText("Loads now: rules/second, rules/first");
-  assert.equal((await configOf(server)).plugins.apiToken, "synthetic", "a hidden value is left as it was");
+  const config = await configOf(server);
+  assert.equal(config.plugins.apiToken, "synthetic", "a hidden value is left as it was");
+  assert.deepEqual(config.harnesses.fake.args, ["http://user:pass@proxy.example"]);
   assert.deepEqual(errors, []);
 });

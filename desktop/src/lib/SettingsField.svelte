@@ -51,7 +51,7 @@
             value={option}
             disabled={field.disabledOptions?.includes(option)}>{label}</option
           >{/each}</select
-      >{:else if field.kind === "json"}<textarea
+      >{:else if field.kind === "json" || field.kind === "lines"}<textarea
         {id}
         class="mono"
         rows="4"

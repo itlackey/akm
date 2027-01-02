@@ -133,6 +133,15 @@ describe("config.get entries", () => {
     expect(entries.get("plugins.apiToken")?.hidden).toBe(true);
     expect([...entries.values()].filter((entry) => entry.hidden)).toHaveLength(2);
   });
+
+  test("keep a reference to a secret, which says where the value is", () => {
+    configure({ secret: "${secrets/web}" });
+    expect(config.get().entries).toContainEqual({
+      path: "experimental.web.secret",
+      value: "${secrets/web}",
+      source: "file",
+    });
+  });
 });
 
 describe("config.settings", () => {

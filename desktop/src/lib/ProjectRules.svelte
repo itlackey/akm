@@ -17,7 +17,6 @@
     project,
     name,
     busy,
-    legend = "Rules to load",
     hint = rules.length
       ? "Only these rules load, in this order."
       : "With none chosen, the project loads its own rules and the shared ones.",
@@ -31,7 +30,6 @@
     /** The name in the form, for the automatic-selection sentence. */
     name: string;
     busy: boolean;
-    legend?: string;
     hint?: string;
   } = $props();
 
@@ -78,7 +76,7 @@
 </script>
 
 <fieldset class="field wide rules" bind:this={fieldset}>
-  <legend class="field-label">{legend}</legend>
+  <legend class="field-label">Rules to load</legend>
   <p class="field-hint">{hint}</p>
   {#if choices && offered.error}<ErrorBlock
       title="The rules could not load"

@@ -6,7 +6,7 @@
 
 <script lang="ts">
   // What the config sets, a line each; one of them open, with the control akm says it takes; and a list of the rest.
-  import { draftChange, fieldFor, heldSettings, listItems, type Row, type Setting } from "./all-settings-model";
+  import { draftChange, fieldFor, heldSettings, listItems, type Row, type Setting, textOf } from "./all-settings-model";
   import type { Answer } from "./answers.svelte";
   import { appHref } from "./client";
   import Icon from "./Icon.svelte";
@@ -14,7 +14,7 @@
   import type { RuleChoices } from "./projects-model";
   import ProjectRules from "./ProjectRules.svelte";
   import SettingsFieldControl from "./SettingsField.svelte";
-  import { fieldText, type SettingsBundleResponse, type SettingsConfig } from "./settings-presenter";
+  import { type SettingsBundleResponse, type SettingsConfig } from "./settings-presenter";
   import ConfirmDialog from "./ui/ConfirmDialog.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import FormFooter from "./ui/FormFooter.svelte";
@@ -88,7 +88,8 @@
   );
   const offered = $derived(
     (settings.current ?? []).filter(
-      ({ key, description }) => !held.some((row) => row.setting.key === key) && has(find, key, description),
+      ({ key, description }) =>
+        !held.some((row) => `${row.setting.key}.`.startsWith(`${key}.`)) && has(find, key, description),
     ),
   );
   /** A whole key was typed that the list does not have: one under a name, or a plugin's. */
@@ -102,8 +103,10 @@
   const without = (key: string) => Object.fromEntries(Object.entries(drafts).filter(([other]) => other !== key));
   /** What is typed is a change only while it differs from what is saved. */
   const type = (text: string) => (drafts = saved?.text === text ? without(open) : { ...drafts, [open]: text });
+  const discard = () => (drafts = without(open));
   async function submit() {
-    empty = value.trim() || row.setting.kind === "list" ? "" : open;
+    if (saved && !(open in drafts)) return;
+    empty = value.trim() || row.setting.kind === "list" || row.setting.lines ? "" : open;
     const sent = !empty && (await save({ set: { [open]: draftChange(row.setting, value) } }));
     if (sent) {
       find = "";
@@ -133,9 +136,11 @@
       }}
     >
       {#if row.setting.names === "rule"}<ProjectRules
-          legend="Rules to load"
-          hint={[row.setting.description, value ? "" : "None is chosen, so no rules load."].join(" ")}
-          bind:rules={() => listItems(value), (next) => type(fieldText(next, "list"))}
+          hint={[
+            row.setting.description,
+            value ? "" : saved ? "None is chosen, so no rules load." : "Added with none chosen, no rules load.",
+          ].join(" ")}
+          bind:rules={() => listItems(value), (next) => type(textOf(next, "list"))}
           offered={rules}
           project="none"
           name=""
@@ -153,7 +158,8 @@
         changes={open in drafts ? 1 : 0}
         {busy}
         cancelHref={saved ? undefined : appHref(here)}
-        discard={() => (drafts = without(open))}
+        cancelled={discard}
+        {discard}
       />
     </form>
   {/if}

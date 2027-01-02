@@ -50,14 +50,16 @@ const ImproveStateGcSchema = z
  */
 export const ImproveWhereSchema = z
   .object({
-    connection: connectionName.optional().describe("The connection these calls use, over improve.connection."),
-    harness: harnessName.optional().describe("The harness these calls run on, over improve.harness."),
-    model: nonEmptyString.optional().describe("The model these calls use: an alias or a model's name."),
+    connection: connectionName
+      .optional()
+      .describe("The connection this part of improve uses, over improve.connection."),
+    harness: harnessName.optional().describe("The harness this part of improve runs on, over improve.harness."),
+    model: nonEmptyString.optional().describe("The model this part of improve uses: an alias or a model's name."),
     llm: LlmInvocationOverridesSchema.optional(),
     timeoutMs: z
       .union([positiveInt, z.null()])
       .optional()
-      .describe("How long one of these calls may take, in milliseconds; null for no limit."),
+      .describe("How long one model call of this part of improve may take, in milliseconds; null for no limit."),
   })
   .passthrough();
 
@@ -90,7 +92,7 @@ export const ImproveConfigSchema = z
     /** Where each improve process runs, over `connection` / `harness` above. */
     processes: ImproveProcessesSchema.optional(),
     /** Where the judge of the reflect and distill quality gates runs, over `connection` / `harness` above (not over the process's own settings, which are the writer's). */
-    qualityGate: ImproveWhereSchema.optional(),
+    qualityGate: ImproveWhereSchema.optional().meta({ deprecated: true }),
     strategies: z.record(engineName, ImproveProfileConfigSchema).optional(),
     eventRetentionDays: nonNegativeNumber
       .optional()

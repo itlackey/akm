@@ -7,7 +7,7 @@
  * `config-schema.ts` monolith — no behavior change.
  */
 import { z } from "zod";
-import { envReferenceApiKey, positiveInt } from "./primitives";
+import { envReferenceApiKey, positiveInt, textTemplate } from "./primitives";
 
 const EmbeddingOllamaOptionsSchema = z
   .object({
@@ -30,8 +30,13 @@ export const EmbeddingConnectionConfigSchema = z
     endpoint: z
       .string()
       .optional()
-      .describe("The address of the embedding endpoint. Without one, the model runs on this computer."),
-    model: z.string().optional().describe("The model the embedding endpoint runs."),
+      .describe(
+        "The address of the embedding endpoint. Without one, the default connection serves embedding.model, or a model runs on this computer.",
+      ),
+    model: z
+      .string()
+      .optional()
+      .describe("The model that embedding.endpoint serves, or without one the default connection."),
     apiKey: envReferenceApiKey.optional().describe("The environment variable that holds the endpoint's key, as $NAME."),
     dimension: positiveInt.optional().describe("The length of the model's vectors."),
     localModel: z
@@ -91,14 +96,13 @@ export const EmbeddingConnectionConfigSchema = z
      * on the model name (`src/llm/embedders/profile.ts`); `""` sends the query
      * as is.
      */
-    queryTemplate: z.string().optional().describe("The text sent around a search query, with {text} for the query."),
+    queryTemplate: textTemplate.optional().describe("The text sent around a search query, with {text} for the query."),
     /**
      * Text sent to the model around each document at index time, as
      * `queryTemplate`. Part of the embedding fingerprint: changing it
      * re-embeds the index.
      */
-    documentTemplate: z
-      .string()
+    documentTemplate: textTemplate
       .optional()
       .describe(
         "The text sent around each document, with {text} for the document. Changing it embeds every asset again.",

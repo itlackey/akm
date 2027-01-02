@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { movedActivity, runsHref } from "../src/lib/activity-address.ts";
-import { draftChange, heldSettings } from "../src/lib/all-settings-model.ts";
+import { draftChange, heldSettings, textOf } from "../src/lib/all-settings-model.ts";
 import { changesVerdict, searchVerdict } from "../src/lib/insights-model.ts";
 import { ownPage, pageHead, pageTitle, wayBack } from "../src/lib/page-title.ts";
 import { configurationChanges, configurationGroups } from "../src/lib/settings-presenter.ts";
@@ -292,5 +292,7 @@ test("all settings: what is set reads back as it was, and what akm cannot change
   assert.equal(sent("list", "one, two"), '["one","two"]');
   assert.equal(sent("list", '["-c","x,y"]'), '["-c","x,y"]');
   assert.equal(sent("list", ""), "[]", "a list may be empty");
+  assert.equal(sent("list", textOf(["rules/a, b"], "list")), '["rules/a, b"]', "a name may have a comma");
   assert.equal(sent("number", " 5 "), "5");
+  assert.equal(sent("text", "passage: "), "passage: ", "the spaces of a text count");
 });
