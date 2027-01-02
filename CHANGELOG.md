@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.270101] - 2027-01-02
+
 ### Added
 
 - A top-level `rules` list in the config picks the rules `akm rules` loads for a session outside every project, as a project's `rules` list does inside it: exactly those, in order, from any enabled bundle. Such a session could only load every rule of the default bundle that names no project. Without the list it still does.
