@@ -369,6 +369,9 @@ the connection's current pick, else the first model the endpoint lists that is
 not an embedding model. Embeddings turn on only for a new default connection
 whose endpoint lists an embedding model.
 
+For a supervised OpenCode v2 server, set `AKM_OPENCODE_SERVER_URL` to its trusted endpoint. Model lookup uses
+OpenCode’s native `--server` and authentication settings. A failed connection does not start a background service.
+
 The wizard also lets you review registries and add bundle sources. A scripted run
 prints its result with a `runs` object saying what runs where: `modelCalls`,
 `agentWork` and `embeddings`. When the saved config uses the built-in embedder,

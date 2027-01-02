@@ -22,11 +22,13 @@ beforeEach(() => {
   storage = withIsolatedAkmStorage({ AKM_BUNDLE_DIR: undefined });
   home = path.join(storage.root, "home");
   searchPath = process.env.PATH;
+  managedServer = undefined;
   fs.mkdirSync(home);
 });
 afterEach(() => storage.cleanup());
 
 let searchPath: string | undefined;
+let managedServer: string | undefined;
 
 /** A fake `opencode` alone on PATH (with the system's own tools): `script` is its shell body. */
 function fakeOpencode(script: string) {
@@ -43,6 +45,7 @@ async function setup(...args: string[]) {
       HOME: home,
       AKM_NO_TELEMETRY: "1",
       PATH: searchPath,
+      AKM_OPENCODE_SERVER_URL: managedServer,
     },
     stdout: "pipe",
     stderr: "pipe",
@@ -83,6 +86,25 @@ describe("akm setup --yes --harness opencode: the models OpenCode reports, read 
     expect(result.runs.agentWork).toBe('harness "opencode" (big/one)');
     expect(result.stderr).not.toContain("has no model for");
     expect(saved().harnesses).toEqual({ opencode: {} });
+  });
+
+  test("uses the supervised endpoint and never falls back to the background service", async () => {
+    managedServer = "http://127.0.0.1:4096";
+    fakeOpencode(
+      '[ "$*" = "debug config --server http://127.0.0.1:4096" ] || { echo "unexpected discovery" >&2; exit 1; }\n' +
+        'echo \'{"model":"big/one","small_model":"small/one"}\'',
+    );
+    const result = await setup("--harness", "opencode");
+    expect(result.runs.modelCalls).toStartWith('harness "opencode" (small/one)');
+    expect(result.runs.agentWork).toBe('harness "opencode" (big/one)');
+
+    fakeOpencode(
+      '[ "$*" = "debug config --server http://127.0.0.1:4096" ] || echo unexpected >> "$HOME/discovery"\n' +
+        'echo "managed server unavailable" >&2; exit 1',
+    );
+    const disconnected = await setup("--harness", "opencode");
+    expect(disconnected.stderr).toContain("managed server unavailable");
+    expect(fs.existsSync(path.join(home, "discovery"))).toBe(false);
   });
 
   test("a later change in OpenCode applies to the next command", async () => {
