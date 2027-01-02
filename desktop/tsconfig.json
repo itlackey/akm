@@ -2,6 +2,7 @@
   "extends": "$app/tsconfig",
   "include": ["src", "electron", "server", "scripts", "vite.config.ts"],
   "exclude": ["build", "out", ".core", "src/service-worker"],
+  "contentMappers": [{ "package": "@sveltejs/ts-content-mapper", "include": ["src/**/*"] }],
   "compilerOptions": {
     "allowJs": true,
     "checkJs": true,

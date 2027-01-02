@@ -13,7 +13,8 @@
 import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import ts from "typescript";
+import * as ts from "typescript/ast";
+import { API } from "typescript/async";
 import { openIndexDatabase } from "../../../src/storage/repositories/index-connection";
 import { openStateDatabase } from "../../../src/storage/state-db";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";
@@ -52,20 +53,21 @@ function columnsOf(label: string, db: ReturnType<typeof openStateDatabase>): str
 }
 
 /** `Type.field` and `Type.field.nested` for every property of the named interfaces, inline object types included. */
-function recordFields(): string[] {
+async function recordFields(): Promise<string[]> {
   const fields: string[] = [];
   const walk = (prefix: string, members: ts.NodeArray<ts.TypeElement>) => {
     for (const member of members) {
-      if (!ts.isPropertySignature(member) || !member.name) continue;
+      if (!ts.isPropertySignatureDeclaration(member) || !member.name) continue;
       const name = `${prefix}.${member.name.getText()}`;
       fields.push(name);
       const type = member.type;
       if (type && ts.isTypeLiteralNode(type)) walk(name, type.members);
     }
   };
+  await using api = new API();
   for (const [file, names] of Object.entries(RECORD_TYPES)) {
     const text = fs.readFileSync(path.join(REPO_ROOT, file), "utf8");
-    const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+    const { sourceFile: source } = await api.createSourceFile(path.join(REPO_ROOT, file), text);
     for (const statement of source.statements) {
       if (ts.isInterfaceDeclaration(statement) && names.includes(statement.name.text)) {
         walk(statement.name.text, statement.members);
@@ -76,7 +78,7 @@ function recordFields(): string[] {
 }
 
 describe("persisted fields", () => {
-  test("no state.db or index.db column and no stored record field names a path, directory or root outside the allowlist", () => {
+  test("no state.db or index.db column and no stored record field names a path, directory or root outside the allowlist", async () => {
     let storage: IsolatedAkmStorage | undefined;
     let found: string[];
     try {
@@ -84,7 +86,7 @@ describe("persisted fields", () => {
       const state = openStateDatabase();
       const index = openIndexDatabase(path.join(storage.cacheDir, "index.db"));
       try {
-        found = [...columnsOf("state", state), ...columnsOf("index", index), ...recordFields()];
+        found = [...columnsOf("state", state), ...columnsOf("index", index), ...(await recordFields())];
       } finally {
         state.close();
         index.close();

@@ -29,7 +29,8 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import ts from "typescript";
+import * as ts from "typescript/ast";
+import { API } from "typescript/async";
 import { UsageError } from "../../src/core/errors";
 import { validateJsonSchemaSubset } from "../../src/core/json-schema";
 import {
@@ -731,9 +732,10 @@ describe("delegation guarantee — validateWorkflowParams keeps its exact curren
 // Reads the source file as text/AST, not as an ES module.
 
 /** Top-level `import ... from "..."` and `export ... from "..."` module specifiers in a TypeScript source file. */
-function importedModuleSpecifiers(filePath: string): string[] {
+async function importedModuleSpecifiers(filePath: string): Promise<string[]> {
   const sourceText = fs.readFileSync(filePath, "utf8");
-  const source = ts.createSourceFile(filePath, sourceText, ts.ScriptTarget.Latest, true);
+  await using api = new API();
+  const { sourceFile: source } = await api.createSourceFile(filePath, sourceText);
   const specifiers: string[] = [];
   source.forEachChild((node) => {
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
@@ -764,12 +766,12 @@ function isAllowedInputContractSpecifier(specifier: string): boolean {
 }
 
 describe("purity — src/execution/input-contract.ts imports only its allowlist", () => {
-  test("imports something (guards against a vacuous pass on an empty stub)", () => {
-    expect(importedModuleSpecifiers(INPUT_CONTRACT_PATH).length).toBeGreaterThan(0);
+  test("imports something (guards against a vacuous pass on an empty stub)", async () => {
+    expect((await importedModuleSpecifiers(INPUT_CONTRACT_PATH)).length).toBeGreaterThan(0);
   });
 
-  test("every import specifier is node:crypto, src/core/errors, src/core/json-schema, or under src/execution/**", () => {
-    const specifiers = importedModuleSpecifiers(INPUT_CONTRACT_PATH);
+  test("every import specifier is node:crypto, src/core/errors, src/core/json-schema, or under src/execution/**", async () => {
+    const specifiers = await importedModuleSpecifiers(INPUT_CONTRACT_PATH);
     for (const specifier of specifiers) {
       expect({ specifier, allowed: isAllowedInputContractSpecifier(specifier) }).toEqual({
         specifier,
@@ -778,23 +780,23 @@ describe("purity — src/execution/input-contract.ts imports only its allowlist"
     }
   });
 
-  test("imports no node:fs (no IO — the pure-module header property)", () => {
-    const specifiers = importedModuleSpecifiers(INPUT_CONTRACT_PATH);
+  test("imports no node:fs (no IO — the pure-module header property)", async () => {
+    const specifiers = await importedModuleSpecifiers(INPUT_CONTRACT_PATH);
     expect(specifiers.some((specifier) => specifier === "fs" || specifier === "node:fs")).toBe(false);
   });
 
-  test("imports no storage/db module", () => {
-    const specifiers = importedModuleSpecifiers(INPUT_CONTRACT_PATH);
+  test("imports no storage/db module", async () => {
+    const specifiers = await importedModuleSpecifiers(INPUT_CONTRACT_PATH);
     expect(specifiers.some((specifier) => /\bstorage\b|state-db/.test(specifier))).toBe(false);
   });
 
-  test("imports no config module", () => {
-    const specifiers = importedModuleSpecifiers(INPUT_CONTRACT_PATH);
+  test("imports no config module", async () => {
+    const specifiers = await importedModuleSpecifiers(INPUT_CONTRACT_PATH);
     expect(specifiers.some((specifier) => /\bconfig\b/.test(specifier))).toBe(false);
   });
 
-  test("imports nothing from src/workflows/** (execution must not import workflows)", () => {
-    const specifiers = importedModuleSpecifiers(INPUT_CONTRACT_PATH);
+  test("imports nothing from src/workflows/** (execution must not import workflows)", async () => {
+    const specifiers = await importedModuleSpecifiers(INPUT_CONTRACT_PATH);
     expect(specifiers.some((specifier) => /workflows/.test(specifier))).toBe(false);
   });
 
@@ -823,9 +825,10 @@ const INPUT_CONTRACT_MODULE = path.resolve(EXECUTION_ROOT, "input-contract");
 const PARAMS_TS_MOVED_HELPERS = ["coerceFlagValue", "schemaTypes", "materializeFlagValues", "parseJsonFlag"] as const;
 
 /** Every name a TypeScript source file declares at its TOP LEVEL via `function`, `const`/`let`/`var`, or `class`. */
-function topLevelDeclaredNames(filePath: string): Set<string> {
+async function topLevelDeclaredNames(filePath: string): Promise<Set<string>> {
   const sourceText = fs.readFileSync(filePath, "utf8");
-  const source = ts.createSourceFile(filePath, sourceText, ts.ScriptTarget.Latest, true);
+  await using api = new API();
+  const { sourceFile: source } = await api.createSourceFile(filePath, sourceText);
   const names = new Set<string>();
   source.forEachChild((node) => {
     if (ts.isFunctionDeclaration(node) && node.name) {
@@ -842,8 +845,8 @@ function topLevelDeclaredNames(filePath: string): Set<string> {
 }
 
 describe("structure — src/workflows/ir/params.ts becomes a thin consumer of input-contract.ts", () => {
-  test("imports from ../../execution/input-contract", () => {
-    const specifiers = importedModuleSpecifiers(PARAMS_TS_PATH);
+  test("imports from ../../execution/input-contract", async () => {
+    const specifiers = await importedModuleSpecifiers(PARAMS_TS_PATH);
     const resolvesToInputContract = specifiers.some(
       (specifier) =>
         specifier.startsWith(".") && path.resolve(path.dirname(PARAMS_TS_PATH), specifier) === INPUT_CONTRACT_MODULE,
@@ -851,8 +854,8 @@ describe("structure — src/workflows/ir/params.ts becomes a thin consumer of in
     expect({ specifiers, resolvesToInputContract }).toEqual({ specifiers, resolvesToInputContract: true });
   });
 
-  test("no longer declares coerceFlagValue / schemaTypes / materializeFlagValues / parseJsonFlag itself", () => {
-    const declared = topLevelDeclaredNames(PARAMS_TS_PATH);
+  test("no longer declares coerceFlagValue / schemaTypes / materializeFlagValues / parseJsonFlag itself", async () => {
+    const declared = await topLevelDeclaredNames(PARAMS_TS_PATH);
     for (const helper of PARAMS_TS_MOVED_HELPERS) {
       expect({ helper, stillDeclaredLocally: declared.has(helper) }).toEqual({ helper, stillDeclaredLocally: false });
     }

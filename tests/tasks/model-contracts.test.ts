@@ -27,7 +27,8 @@
 import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import ts from "typescript";
+import * as ts from "typescript/ast";
+import { API } from "typescript/async";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
 const MODEL_INVOCATION_FILE = path.join(ROOT, "src/tasks/model/invocation.ts");
@@ -38,12 +39,13 @@ const MODEL_INVOCATION_FILE = path.join(ROOT, "src/tasks/model/invocation.ts");
 
 function isExportedDeclaration(node: ts.Node): boolean {
   if (!ts.canHaveModifiers(node)) return false;
-  return ts.getModifiers(node)?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) ?? false;
+  return node.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) ?? false;
 }
 
 /** True when `filePath` has a top-level `export interface <name>` or `export type <name>`. */
-function exportsTypeNamed(filePath: string, name: string): boolean {
-  const source = ts.createSourceFile(filePath, fs.readFileSync(filePath, "utf8"), ts.ScriptTarget.Latest, true);
+async function exportsTypeNamed(filePath: string, name: string): Promise<boolean> {
+  await using api = new API();
+  const { sourceFile: source } = await api.createSourceFile(filePath, fs.readFileSync(filePath, "utf8"));
   let found = false;
   source.forEachChild((node) => {
     if (!isExportedDeclaration(node)) return;
@@ -54,13 +56,13 @@ function exportsTypeNamed(filePath: string, name: string): boolean {
 }
 
 describe("model/invocation.ts — pure type exports (P1b spec §1.1, design decision 1)", () => {
-  test("invocation.ts exports TaskInvocation and the D5 ExecutionProvenanceContext type", () => {
-    expect(exportsTypeNamed(MODEL_INVOCATION_FILE, "TaskInvocation")).toBe(true);
+  test("invocation.ts exports TaskInvocation and the D5 ExecutionProvenanceContext type", async () => {
+    expect(await exportsTypeNamed(MODEL_INVOCATION_FILE, "TaskInvocation")).toBe(true);
     // D5 (p1b-model-extraction.md §1.2/§5.2, verbatim): ExecutionProvenanceContext
     // = Readonly<{eventSource: "user"|"task"; scheduled: boolean}>. The runtime
     // factory lives in run/provenance.ts (Lane C, §5.1) — this file only needs
     // the bare type to exist here.
-    expect(exportsTypeNamed(MODEL_INVOCATION_FILE, "ExecutionProvenanceContext")).toBe(true);
+    expect(await exportsTypeNamed(MODEL_INVOCATION_FILE, "ExecutionProvenanceContext")).toBe(true);
   });
 
   // Not pinned here: TaskInvocation's exact field shape (taskRef/caller/overrides)
@@ -109,8 +111,9 @@ interface ModuleScan {
 }
 
 /** Static import/re-export specifiers (top-level only — imports cannot nest) plus a whole-tree scan for dynamic `import(...)`/`require(...)` (which CAN nest inside a function). */
-function scanModule(filePath: string): ModuleScan {
-  const source = ts.createSourceFile(filePath, fs.readFileSync(filePath, "utf8"), ts.ScriptTarget.Latest, true);
+async function scanModule(filePath: string): Promise<ModuleScan> {
+  await using api = new API();
+  const { sourceFile: source } = await api.createSourceFile(filePath, fs.readFileSync(filePath, "utf8"));
   const staticSpecifiers: string[] = [];
   let hasDynamicImportOrRequire = false;
   function visit(node: ts.Node): void {
@@ -125,7 +128,7 @@ function scanModule(filePath: string): ModuleScan {
       if (node.expression.kind === ts.SyntaxKind.ImportKeyword) hasDynamicImportOrRequire = true;
       if (ts.isIdentifier(node.expression) && node.expression.text === "require") hasDynamicImportOrRequire = true;
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   }
   visit(source);
   return { staticSpecifiers, hasDynamicImportOrRequire };
@@ -137,8 +140,8 @@ function forbiddenSpecifier(specifier: string): boolean {
 }
 
 describe("purity ratchet — src/tasks/model/invocation.ts (P1b spec §3.2)", () => {
-  test("imports no fs/db/network/storage/integration module and contains no dynamic import or require", () => {
-    const scan = scanModule(MODEL_INVOCATION_FILE);
+  test("imports no fs/db/network/storage/integration module and contains no dynamic import or require", async () => {
+    const scan = await scanModule(MODEL_INVOCATION_FILE);
     const offending = scan.staticSpecifiers.filter(forbiddenSpecifier);
     expect(offending).toEqual([]);
     expect(scan.hasDynamicImportOrRequire).toBe(false);

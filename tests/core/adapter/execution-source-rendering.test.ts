@@ -298,6 +298,6 @@ Review safely.
     expect(Object.hasOwn(inference ?? {}, "__proto__")).toBe(true);
     expect(Object.getOwnPropertyDescriptor(inference, "__proto__")?.value).toEqual({ polluted: true });
     // biome-ignore lint/complexity/useLiteralKeys: these are own data keys named like prototype members, read as keys
-    expect(inference?.["constructor"]).toEqual({ prototype: { polluted: true } });
+    expect<unknown>(inference?.["constructor"]).toEqual({ prototype: { polluted: true } });
   });
 });

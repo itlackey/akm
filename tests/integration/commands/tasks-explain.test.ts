@@ -633,7 +633,7 @@ describe("akm task explain <ref> --<flag> — supplied-value provenance (B-54)",
     // All three vocabulary values the spec names (B-N4: "default | flag |
     // schedule-binding") are pairwise distinct, observed together across
     // the unflagged + flagged calls above.
-    const observed = new Set([
+    const observed = new Set<string>([
       ...unflaggedScopeProvenances.filter((p) => p === "default" || p === "schedule-binding"),
       ...suppliedValueProvenances(flagged, "scope").filter((p) => p === "flag"),
     ]);
