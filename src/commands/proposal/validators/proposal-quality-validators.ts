@@ -178,8 +178,7 @@ export const REFLECT_ABSOLUTE_CEILING_BYTES = 2500;
 export const REFLECT_ABSOLUTE_MAX_BYTES = 25000;
 
 export type ReflectSizeOutcome =
-  | { ok: true }
-  | { ok: false; code: "EXCESSIVE_SHRINKAGE" | "EXCESSIVE_EXPANSION"; ratio: number };
+  { ok: true } | { ok: false; code: "EXCESSIVE_SHRINKAGE" | "EXCESSIVE_EXPANSION"; ratio: number };
 
 /** The reflect size gate (see the module note); no source or a tiny one passes. */
 export function checkReflectSize(sourceBody: string | undefined, proposedBody: string): ReflectSizeOutcome {

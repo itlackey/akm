@@ -838,7 +838,7 @@ export function recordGateDecision(
 ): Proposal | undefined {
   return withProposalTx(ctx, (db) => {
     const existing = getStateProposal(db, id, stateBundleId(stashDir));
-    if (!existing || existing.status !== "pending") return undefined;
+    if (existing?.status !== "pending") return undefined;
     const decidedAt = decision.decidedAt ?? nowIso(ctx);
     const updated: Proposal = { ...existing, gateDecision: { ...decision, decidedAt } };
     upsertProposal(db, updated, stateBundleId(stashDir));

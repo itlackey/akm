@@ -96,30 +96,29 @@ describe("akm info against a config akm cannot load (a10-info)", () => {
     cleanup = undefined;
   }
 
-  test.each([
-    "json",
-    "text",
-    "yaml",
-  ] as const)("akm info --format %s reports configError at exit 0 instead of refusing", async (format) => {
-    setUpBrokenConfig();
-    try {
-      const { code, stdout, stderr } = await runCliCapture(["info", "--format", format]);
-      expect(code, stderr).toBe(0);
-      expect(stdout).toContain("configError");
-      if (format === "json") {
-        const parsed = JSON.parse(stdout);
-        expect(parsed.ok).toBe(true);
-        expect(typeof parsed.configError).toBe("string");
-        expect(parsed.configError.length).toBeGreaterThan(0);
-        // Still a full report — fields that do not depend on config are
-        // populated normally.
-        expect(Array.isArray(parsed.assetTypes)).toBe(true);
-        expect(parsed.assetTypes.length).toBeGreaterThan(0);
+  test.each(["json", "text", "yaml"] as const)(
+    "akm info --format %s reports configError at exit 0 instead of refusing",
+    async (format) => {
+      setUpBrokenConfig();
+      try {
+        const { code, stdout, stderr } = await runCliCapture(["info", "--format", format]);
+        expect(code, stderr).toBe(0);
+        expect(stdout).toContain("configError");
+        if (format === "json") {
+          const parsed = JSON.parse(stdout);
+          expect(parsed.ok).toBe(true);
+          expect(typeof parsed.configError).toBe("string");
+          expect(parsed.configError.length).toBeGreaterThan(0);
+          // Still a full report — fields that do not depend on config are
+          // populated normally.
+          expect(Array.isArray(parsed.assetTypes)).toBe(true);
+          expect(parsed.assetTypes.length).toBeGreaterThan(0);
+        }
+      } finally {
+        tearDown();
       }
-    } finally {
-      tearDown();
-    }
-  });
+    },
+  );
 
   test("akm info --quiet still exits 0 and prints the full JSON report", async () => {
     setUpBrokenConfig();

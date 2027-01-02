@@ -480,23 +480,23 @@ describe("tasks run attempt observability", () => {
     expect(readTaskHistory({ id: "best-effort-log" })[0]?.status).toBe("completed");
   });
 
-  test.each([
-    false,
-    true,
-  ])("JSON CLI preflight errors stay intact when durable paths are unavailable (scheduled=%p)", async (scheduled) => {
-    const blockedDataDir = path.join(storage.root, "blocked-data-dir");
-    fs.writeFileSync(blockedDataDir, "not a directory");
-    const result = await withEnv({ AKM_DATA_DIR: blockedDataDir }, () =>
-      runCliCapture(["task", "run", "missing-json-error", ...(scheduled ? ["--scheduled"] : [])]),
-    );
+  test.each([false, true])(
+    "JSON CLI preflight errors stay intact when durable paths are unavailable (scheduled=%p)",
+    async (scheduled) => {
+      const blockedDataDir = path.join(storage.root, "blocked-data-dir");
+      fs.writeFileSync(blockedDataDir, "not a directory");
+      const result = await withEnv({ AKM_DATA_DIR: blockedDataDir }, () =>
+        runCliCapture(["task", "run", "missing-json-error", ...(scheduled ? ["--scheduled"] : [])]),
+      );
 
-    expect(result.code).toBe(1);
-    if (scheduled) expect(result.stderr).toContain("task history: failed to record history");
-    expect(JSON.parse(result.stderr.slice(result.stderr.indexOf("{\n")))).toMatchObject({
-      ok: false,
-      code: "ASSET_NOT_FOUND",
-    });
-  });
+      expect(result.code).toBe(1);
+      if (scheduled) expect(result.stderr).toContain("task history: failed to record history");
+      expect(JSON.parse(result.stderr.slice(result.stderr.indexOf("{\n")))).toMatchObject({
+        ok: false,
+        code: "ASSET_NOT_FOUND",
+      });
+    },
+  );
 });
 
 describe("a failure before the task ran records how it was triggered", () => {

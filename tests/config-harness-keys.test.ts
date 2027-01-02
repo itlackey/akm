@@ -29,20 +29,16 @@ function captureWarnings(run: () => void): string[] {
   return warnings;
 }
 
-test.each([
-  "endpoint",
-  "apiKey",
-  "temperature",
-  "maxTokens",
-  "contextLength",
-  "reasoning_effort",
-])("%s is not read by a harness: the load warns once and ignores it", (key) => {
-  const text = JSON.stringify({ configVersion: "0.9.0", harnesses: { opencode: { [key]: "x" } } });
-  const warnings = captureWarnings(() => {
-    expect(() => parseAndValidateConfigText(text)).not.toThrow();
-  });
-  expect(warnings.filter((w) => w.includes(`harnesses.opencode.${key}`) && w.includes("ignored"))).toHaveLength(1);
-});
+test.each(["endpoint", "apiKey", "temperature", "maxTokens", "contextLength", "reasoning_effort"])(
+  "%s is not read by a harness: the load warns once and ignores it",
+  (key) => {
+    const text = JSON.stringify({ configVersion: "0.9.0", harnesses: { opencode: { [key]: "x" } } });
+    const warnings = captureWarnings(() => {
+      expect(() => parseAndValidateConfigText(text)).not.toThrow();
+    });
+    expect(warnings.filter((w) => w.includes(`harnesses.opencode.${key}`) && w.includes("ignored"))).toHaveLength(1);
+  },
+);
 
 // `agent` names the harness's default native agent, so it needs a platform that can run one.
 describe("a harness's default agent", () => {

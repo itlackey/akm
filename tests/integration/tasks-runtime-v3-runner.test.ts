@@ -395,53 +395,51 @@ describe("task runner mutation boundary", () => {
     expect(fs.existsSync(path.dirname(materializedFile as string))).toBe(false);
   });
 
-  test.each([
-    "success",
-    "nonzero",
-    "spawn",
-    "timeout",
-  ] as const)("removes the 0700 frozen-script temp tree after %s", async (outcome) => {
-    const scripts = path.join(storage.stashDir, "scripts");
-    fs.mkdirSync(scripts, { recursive: true });
-    fs.writeFileSync(path.join(scripts, "cleanup.ts"), 'console.log("cleanup")\n');
-    writeTask(
-      "cleanup",
-      `version: 4\nuses: scripts/cleanup.ts\nschedule: "@daily"\ntimeout: ${outcome === "timeout" ? 1 : "null"}\n`,
-    );
-    let directory: string | undefined;
-    let settle: ((code: number) => void) | undefined;
-    const spawnFn: SpawnFn = (cmd) => {
-      directory = path.dirname(cmd.at(-1) as string);
-      if (process.platform !== "win32") {
-        expect(fs.statSync(directory).mode & 0o777).toBe(0o700);
-        expect(fs.statSync(cmd.at(-1) as string).mode & 0o777).toBe(0o700);
-      }
-      if (outcome === "spawn") throw new Error("synthetic spawn failure");
-      if (outcome !== "timeout") return completedSpawn(outcome === "success" ? 0 : 9);
-      const proc = {
-        exitCode: null as number | null,
-        exited: new Promise<number>((resolve) => {
-          settle = resolve;
-        }),
-        stdout: closedStream(),
-        stderr: closedStream(),
-        stdin: null,
-        kill() {
-          this.exitCode = 143;
-          settle?.(143);
-        },
+  test.each(["success", "nonzero", "spawn", "timeout"] as const)(
+    "removes the 0700 frozen-script temp tree after %s",
+    async (outcome) => {
+      const scripts = path.join(storage.stashDir, "scripts");
+      fs.mkdirSync(scripts, { recursive: true });
+      fs.writeFileSync(path.join(scripts, "cleanup.ts"), 'console.log("cleanup")\n');
+      writeTask(
+        "cleanup",
+        `version: 4\nuses: scripts/cleanup.ts\nschedule: "@daily"\ntimeout: ${outcome === "timeout" ? 1 : "null"}\n`,
+      );
+      let directory: string | undefined;
+      let settle: ((code: number) => void) | undefined;
+      const spawnFn: SpawnFn = (cmd) => {
+        directory = path.dirname(cmd.at(-1) as string);
+        if (process.platform !== "win32") {
+          expect(fs.statSync(directory).mode & 0o777).toBe(0o700);
+          expect(fs.statSync(cmd.at(-1) as string).mode & 0o777).toBe(0o700);
+        }
+        if (outcome === "spawn") throw new Error("synthetic spawn failure");
+        if (outcome !== "timeout") return completedSpawn(outcome === "success" ? 0 : 9);
+        const proc = {
+          exitCode: null as number | null,
+          exited: new Promise<number>((resolve) => {
+            settle = resolve;
+          }),
+          stdout: closedStream(),
+          stderr: closedStream(),
+          stdin: null,
+          kill() {
+            this.exitCode = 143;
+            settle?.(143);
+          },
+        };
+        return proc;
       };
-      return proc;
-    };
 
-    const result = await runTask("cleanup", {
-      bundleDir: storage.stashDir,
-      bundleName: "fixture",
-      spawnFn,
-    });
+      const result = await runTask("cleanup", {
+        bundleDir: storage.stashDir,
+        bundleName: "fixture",
+        spawnFn,
+      });
 
-    expect(result.status).toBe(outcome === "success" ? "completed" : "failed");
-    expect(directory).toBeTruthy();
-    expect(fs.existsSync(directory as string)).toBe(false);
-  });
+      expect(result.status).toBe(outcome === "success" ? "completed" : "failed");
+      expect(directory).toBeTruthy();
+      expect(fs.existsSync(directory as string)).toBe(false);
+    },
+  );
 });

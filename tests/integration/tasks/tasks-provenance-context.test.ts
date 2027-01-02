@@ -240,36 +240,35 @@ describe("command/prompt arm threads an explicit provenance.eventSource end to e
   // R-07's fix applies to every prompt/command task run, not only scheduled
   // ones." — with the DEFAULT context (no explicit `provenance` passed), the
   // command arm's eventSource is "task" REGARDLESS of `options.scheduled`.
-  test.each([
-    true,
-    false,
-    undefined,
-  ])('the default provenance context resolves eventSource "task" for a prompt/command run regardless of options.scheduled (scheduled=%p)', async (scheduled) => {
-    const id = `prompt-scheduled-${String(scheduled)}`;
-    writeStoredCommandTask(id);
-    await akmIndex({ stashDir: storage.stashDir, full: true });
-    clearUsageEvents();
+  test.each([true, false, undefined])(
+    'the default provenance context resolves eventSource "task" for a prompt/command run regardless of options.scheduled (scheduled=%p)',
+    async (scheduled) => {
+      const id = `prompt-scheduled-${String(scheduled)}`;
+      writeStoredCommandTask(id);
+      await akmIndex({ stashDir: storage.stashDir, full: true });
+      clearUsageEvents();
 
-    let observedChildEnv: Record<string, string> | undefined;
-    const fakeRunAgent: FakeRunAgent = async (...args) => {
-      const options = args[1] as { env?: Record<string, string> } | undefined;
-      observedChildEnv = options?.env;
-      return { ok: true, exitCode: 0, stdout: "ok", stderr: "", durationMs: 1 };
-    };
+      let observedChildEnv: Record<string, string> | undefined;
+      const fakeRunAgent: FakeRunAgent = async (...args) => {
+        const options = args[1] as { env?: Record<string, string> } | undefined;
+        observedChildEnv = options?.env;
+        return { ok: true, exitCode: 0, stdout: "ok", stderr: "", durationMs: 1 };
+      };
 
-    const result = await runTask(id, {
-      bundleDir: storage.stashDir,
-      bundleName: "fixture",
-      ...(scheduled !== undefined ? { scheduled } : {}),
-      runAgentImpl: fakeRunAgent,
-    } as never);
+      const result = await runTask(id, {
+        bundleDir: storage.stashDir,
+        bundleName: "fixture",
+        ...(scheduled !== undefined ? { scheduled } : {}),
+        runAgentImpl: fakeRunAgent,
+      } as never);
 
-    expect(result.status).toBe("completed");
-    expect(observedChildEnv).toMatchObject({ AKM_EVENT_SOURCE: "task" });
-    expect(queryUsageEventRows()).toEqual([
-      { event_type: "show", entry_ref: `fixture//commands/${id}`, source: "task" },
-    ]);
-  });
+      expect(result.status).toBe("completed");
+      expect(observedChildEnv).toMatchObject({ AKM_EVENT_SOURCE: "task" });
+      expect(queryUsageEventRows()).toEqual([
+        { event_type: "show", entry_ref: `fixture//commands/${id}`, source: "task" },
+      ]);
+    },
+  );
 });
 
 describe('CLI boundary (D5 "Construction", spec §5.2): `akm task run` builds { eventSource: "task", scheduled }', () => {
@@ -293,38 +292,38 @@ describe('CLI boundary (D5 "Construction", spec §5.2): `akm task run` builds { 
   // the flag. `echo` as the agent (mirroring
   // tests/integration/usage-provenance-cli.test.ts) replies with its arguments,
   // so dispatch succeeds without a real agent.
-  test.each([
-    [],
-    ["--scheduled"],
-  ])('akm task run %s stamps a stored command dispatch\'s usage as "task"', async (...extraArgs) => {
-    const id = `cli-prompt-${extraArgs.length > 0 ? "scheduled" : "unscheduled"}`;
-    fs.writeFileSync(path.join(storage.stashDir, "commands", `${id}.md`), "Notify the team.\n", "utf8");
-    writeTask(id, ["version: 4", `uses: commands/${id}`, "engine: cli-audit", ""].join("\n"));
-    const base = {
-      configVersion: "0.9.0",
-      semanticSearchMode: "off",
-      bundles: { fixture: { path: storage.stashDir, writable: true } },
-      defaultBundle: "fixture",
-    } as AkmConfig;
-    writeSandboxConfig({
-      ...base,
-      harnesses: { "cli-audit": { platform: "aider", bin: "/bin/echo" } },
-      scheduler: {
-        enabled: [{ kind: "task", ref: `fixture//tasks/${id}`, sourceId: bundleSourceId(base, "fixture") }],
-      },
-    });
-    const indexed = await runCliCapture(["index", "--full"]);
-    expect(indexed.code, indexed.stderr).toBe(0);
-    clearUsageEvents();
+  test.each([[], ["--scheduled"]])(
+    'akm task run %s stamps a stored command dispatch\'s usage as "task"',
+    async (...extraArgs) => {
+      const id = `cli-prompt-${extraArgs.length > 0 ? "scheduled" : "unscheduled"}`;
+      fs.writeFileSync(path.join(storage.stashDir, "commands", `${id}.md`), "Notify the team.\n", "utf8");
+      writeTask(id, ["version: 4", `uses: commands/${id}`, "engine: cli-audit", ""].join("\n"));
+      const base = {
+        configVersion: "0.9.0",
+        semanticSearchMode: "off",
+        bundles: { fixture: { path: storage.stashDir, writable: true } },
+        defaultBundle: "fixture",
+      } as AkmConfig;
+      writeSandboxConfig({
+        ...base,
+        harnesses: { "cli-audit": { platform: "aider", bin: "/bin/echo" } },
+        scheduler: {
+          enabled: [{ kind: "task", ref: `fixture//tasks/${id}`, sourceId: bundleSourceId(base, "fixture") }],
+        },
+      });
+      const indexed = await runCliCapture(["index", "--full"]);
+      expect(indexed.code, indexed.stderr).toBe(0);
+      clearUsageEvents();
 
-    const { code, stdout, stderr } = await runCliCapture(["task", "run", id, ...extraArgs]);
+      const { code, stdout, stderr } = await runCliCapture(["task", "run", id, ...extraArgs]);
 
-    expect(code, stderr).toBe(0);
-    expect(JSON.parse(stdout).result.status).toBe("completed");
-    expect(queryUsageEventRows()).toEqual([
-      { event_type: "show", entry_ref: `fixture//commands/${id}`, source: "task" },
-    ]);
-  });
+      expect(code, stderr).toBe(0);
+      expect(JSON.parse(stdout).result.status).toBe("completed");
+      expect(queryUsageEventRows()).toEqual([
+        { event_type: "show", entry_ref: `fixture//commands/${id}`, source: "task" },
+      ]);
+    },
+  );
 });
 
 describe("F-3 (type-level only) — RunTaskOptions.bundleDir replaces stashDir", () => {

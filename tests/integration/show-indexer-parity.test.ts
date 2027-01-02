@@ -376,11 +376,10 @@ describe("Phase 4 parity: indexer.lookupBundleRef ↔ akmShowUnified", () => {
     expect(shown.action).not.toContain("workflow-fixture//workflows/release");
   });
 
-  test.each([
-    "ordinary",
-    "standalone",
-  ] as const)("%s exec workflow indexes and shows through its owning adapter", async (kind) => {
-    const yaml = `---
+  test.each(["ordinary", "standalone"] as const)(
+    "%s exec workflow indexes and shows through its owning adapter",
+    async (kind) => {
+      const yaml = `---
 type: workflow
 steps:
   - id: verify
@@ -394,10 +393,27 @@ steps:
 
 Run the tests.
 `;
-    if (kind === "ordinary") {
-      writeFile(path.join(stashDir, "workflows", "yaml-show.md"), yaml);
-      await akmIndex({ stashDir, full: true });
-      const shown = await akmShowUnified({ ref: "workflows/yaml-show", skipLogging: true });
+      if (kind === "ordinary") {
+        writeFile(path.join(stashDir, "workflows", "yaml-show.md"), yaml);
+        await akmIndex({ stashDir, full: true });
+        const shown = await akmShowUnified({ ref: "workflows/yaml-show", skipLogging: true });
+        expect(shown).toMatchObject({
+          type: "workflow",
+          name: "yaml-show",
+          steps: [
+            {
+              id: "verify",
+              orchestration: { exec: { command: ["bash", "-c", "bun test"], cwd: "packages/cli" } },
+            },
+          ],
+        });
+        return;
+      }
+
+      const root = _createTmpDir("akm-yaml-show-");
+      writeFile(path.join(root, "yaml-show.md"), yaml);
+      await indexAdapterBundle("workflow-yaml", root, "akm-workflow", true);
+      const shown = await akmShowUnified({ ref: "workflow-yaml//yaml-show", skipLogging: true });
       expect(shown).toMatchObject({
         type: "workflow",
         name: "yaml-show",
@@ -408,24 +424,8 @@ Run the tests.
           },
         ],
       });
-      return;
-    }
-
-    const root = _createTmpDir("akm-yaml-show-");
-    writeFile(path.join(root, "yaml-show.md"), yaml);
-    await indexAdapterBundle("workflow-yaml", root, "akm-workflow", true);
-    const shown = await akmShowUnified({ ref: "workflow-yaml//yaml-show", skipLogging: true });
-    expect(shown).toMatchObject({
-      type: "workflow",
-      name: "yaml-show",
-      steps: [
-        {
-          id: "verify",
-          orchestration: { exec: { command: ["bash", "-c", "bun test"], cwd: "packages/cli" } },
-        },
-      ],
-    });
-  });
+    },
+  );
 
   test("an invalid owned workflow is not indexed and show reports its validation errors from the file", async () => {
     const invalidPath = path.join(stashDir, "workflows", "invalid-template.md");

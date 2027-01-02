@@ -92,20 +92,20 @@ afterAll(() => {
 });
 
 describe("code-project adapter (#1411)", () => {
-  test.each([
-    true,
-    false,
-  ])("git=%p: indexes source and docs, skips generated, vendored and secret files", async (useGit) => {
-    await indexRepo(makeRepo(useGit));
+  test.each([true, false])(
+    "git=%p: indexes source and docs, skips generated, vendored and secret files",
+    async (useGit) => {
+      await indexRepo(makeRepo(useGit));
 
-    expect(await refs("authenticateWithPkceVerifier")).toEqual(["proj//src/auth/oauth.ts"]);
-    expect(await refs("zebrafish")).toEqual(["proj//README.md"]);
-    expect(await refs("quokka")).toEqual(["proj//.github/AGENTS.md"]);
-    for (const secretOrGenerated of ["wombatVendored", "platypusGenerated", "lockfile-marker", "narwhalsecret"]) {
-      expect(await refs(secretOrGenerated)).toEqual([]);
-    }
-    if (useGit) expect(await refs("okapiSecret")).toEqual([]);
-  });
+      expect(await refs("authenticateWithPkceVerifier")).toEqual(["proj//src/auth/oauth.ts"]);
+      expect(await refs("zebrafish")).toEqual(["proj//README.md"]);
+      expect(await refs("quokka")).toEqual(["proj//.github/AGENTS.md"]);
+      for (const secretOrGenerated of ["wombatVendored", "platypusGenerated", "lockfile-marker", "narwhalsecret"]) {
+        expect(await refs(secretOrGenerated)).toEqual([]);
+      }
+      if (useGit) expect(await refs("okapiSecret")).toEqual([]);
+    },
+  );
 
   test("show resolves a source file by its path ref", async () => {
     await indexRepo(makeRepo(true));

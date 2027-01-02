@@ -37,10 +37,7 @@ import type { TaskV5Start } from "../v5/flags";
 export type TaskRunStatus = "completed" | "blocked" | "failed" | "active" | "interrupted";
 
 export type TaskAttemptFailureReason =
-  | "invalid_task_id"
-  | "task_load_failed"
-  | "task_parse_failed"
-  | "task_dispatch_failed";
+  "invalid_task_id" | "task_load_failed" | "task_parse_failed" | "task_dispatch_failed";
 
 export interface TaskRunResult {
   id: string;

@@ -13,30 +13,22 @@ function invalidTaskId(id: string): UsageError {
 }
 
 describe("validateTaskId", () => {
-  test.each([
-    "daily",
-    "Daily_2",
-    "release.notes-v1",
-    "console",
-    "com10",
-    "lpt0",
-    "com1-report",
-    "auxiliary",
-  ])("accepts portable canonical id %s", (id) => {
-    expect(validateTaskId(id)).toBe(id);
-  });
+  test.each(["daily", "Daily_2", "release.notes-v1", "console", "com10", "lpt0", "com1-report", "auxiliary"])(
+    "accepts portable canonical id %s",
+    (id) => {
+      expect(validateTaskId(id)).toBe(id);
+    },
+  );
 
-  test.each([
-    "daily.yml",
-    "daily.YML",
-    "daily.yaml",
-    "daily.YaMl",
-  ])("rejects canonical id with task-file suffix %s", (id) => {
-    const err = invalidTaskId(id);
-    expect(err.code).toBe("INVALID_FLAG_VALUE");
-    expect(err.message).toContain("bare task id");
-    expect(err.message).toContain(".yml or .yaml");
-  });
+  test.each(["daily.yml", "daily.YML", "daily.yaml", "daily.YaMl"])(
+    "rejects canonical id with task-file suffix %s",
+    (id) => {
+      const err = invalidTaskId(id);
+      expect(err.code).toBe("INVALID_FLAG_VALUE");
+      expect(err.message).toContain("bare task id");
+      expect(err.message).toContain(".yml or .yaml");
+    },
+  );
 
   test.each([
     "CON",

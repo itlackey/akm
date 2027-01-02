@@ -150,12 +150,12 @@
       background: transparent;
       color: var(--muted);
       white-space: nowrap;
-      &:hover:not(:disabled) {
-        color: var(--text);
-      }
       &:is([aria-pressed="true"], [aria-selected="true"]) {
         background: var(--surface);
         box-shadow: 0 0 0 1px var(--border-strong);
+        color: var(--text);
+      }
+      &:hover:not(:disabled) {
         color: var(--text);
       }
       @media (forced-colors: active) {
@@ -421,14 +421,10 @@
   .row-list {
     margin: 0;
     padding: 0;
-    border-block-start: 1px solid var(--border);
     list-style: none;
     & > li {
       padding-block: var(--space-2);
-      border-block-end: 1px solid var(--border);
-      &:last-child {
-        border-block-end: 0;
-      }
+      border-block-start: 1px solid var(--border);
       @media (width < 48rem) {
         padding-block: var(--space-3);
       }

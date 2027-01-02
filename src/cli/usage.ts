@@ -153,7 +153,7 @@ export function describeUsage(
             value,
           });
           // An unknown short spelling may introduce an opaque attached value.
-          if (!def || def.type !== "boolean") break;
+          if (def?.type !== "boolean") break;
         }
         continue;
       }

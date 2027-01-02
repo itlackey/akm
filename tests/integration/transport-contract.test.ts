@@ -302,16 +302,17 @@ describe("C2: structured output", () => {
     [RUNTIME.name, RUNTIME, { native: false, instructions: 1 }],
   ];
 
-  test.each(
-    rows,
-  )("%s: the schema reaches the transport, natively or as the instruction", async (_name, transport, want) => {
-    const result = await dispatch(transport, "reply", { outputSchema: schema });
+  test.each(rows)(
+    "%s: the schema reaches the transport, natively or as the instruction",
+    async (_name, transport, want) => {
+      const result = await dispatch(transport, "reply", { outputSchema: schema });
 
-    expect(result.ok).toBe(true);
-    const delivered = transport.delivered(result);
-    expect(delivered.prompt.split(instruction).length - 1).toBe(want.instructions);
-    expect(delivered.nativeSchema).toEqual(want.native ? schema : undefined);
-  });
+      expect(result.ok).toBe(true);
+      const delivered = transport.delivered(result);
+      expect(delivered.prompt.split(instruction).length - 1).toBe(want.instructions);
+      expect(delivered.nativeSchema).toEqual(want.native ? schema : undefined);
+    },
+  );
 
   // A stage call retries once when the stage's own parser rejects the reply, whatever the schema says.
   test.each(STAGE_TRANSPORTS)("%s: only a reply the stage's parser rejects is retried", async (_name, transport) => {
@@ -349,31 +350,33 @@ describe("C4: failures and timeouts", () => {
     expect(result.reason).toBe("llm_rate_limit");
   });
 
-  test.each(
-    CLI_HARNESSES.map((harness): [string, Transport] => [harness.name, harness]),
-  )("%s: a variable the caller names beats the one the unit's own environment names", async (_name, transport) => {
-    const { result } = await dispatchBuilt(transport, "print-env", { environment: { PRECEDENCE_PROBE: "unit" } });
-    expect(result.stdout.trim()).toBe("unit");
-    const resolved = resolveExecution({
-      content: "Reply with the single word: pong",
-      config: configFor(transport, "print-env"),
-      layers: [currentLayer({ ...transport.selects, environment: { PRECEDENCE_PROBE: "unit" } })],
-      modelWork: false,
-    });
-    const built = buildExecution(resolved.request, resolved.runner);
-    const called = await runExecution(built, { env: { PRECEDENCE_PROBE: "caller" } });
-    expect(called.stdout.trim()).toBe("caller");
-  });
+  test.each(CLI_HARNESSES.map((harness): [string, Transport] => [harness.name, harness]))(
+    "%s: a variable the caller names beats the one the unit's own environment names",
+    async (_name, transport) => {
+      const { result } = await dispatchBuilt(transport, "print-env", { environment: { PRECEDENCE_PROBE: "unit" } });
+      expect(result.stdout.trim()).toBe("unit");
+      const resolved = resolveExecution({
+        content: "Reply with the single word: pong",
+        config: configFor(transport, "print-env"),
+        layers: [currentLayer({ ...transport.selects, environment: { PRECEDENCE_PROBE: "unit" } })],
+        modelWork: false,
+      });
+      const built = buildExecution(resolved.request, resolved.runner);
+      const called = await runExecution(built, { env: { PRECEDENCE_PROBE: "caller" } });
+      expect(called.stdout.trim()).toBe("caller");
+    },
+  );
 
-  test.each(
-    CLI_HARNESSES.map((harness): [string, Transport] => [harness.name, harness]),
-  )("%s: a timed-out child is killed", async (_name, transport) => {
-    const pidFile = path.join(bins.dir, "hang.pid");
-    fs.rmSync(pidFile, { force: true });
-    await dispatch(transport, "hang", { timeout: 300 });
+  test.each(CLI_HARNESSES.map((harness): [string, Transport] => [harness.name, harness]))(
+    "%s: a timed-out child is killed",
+    async (_name, transport) => {
+      const pidFile = path.join(bins.dir, "hang.pid");
+      fs.rmSync(pidFile, { force: true });
+      await dispatch(transport, "hang", { timeout: 300 });
 
-    expect(processAlive(Number(fs.readFileSync(pidFile, "utf8").trim()))).toBe(false);
-  });
+      expect(processAlive(Number(fs.readFileSync(pidFile, "utf8").trim()))).toBe(false);
+    },
+  );
 
   // A stage call branches on the dispatch's reason, never on the runner's kind.
   test.each(STAGE_TRANSPORTS)("%s: a stage call reports a timeout as timeout", async (_name, transport) => {
@@ -483,21 +486,22 @@ describe("C6: usage", () => {
     [RUNTIME.name, RUNTIME, "assistant-error"],
   ];
 
-  test.each(
-    failing,
-  )("%s: a failed dispatch leaves usage records that say it failed", async (_name, transport, scenario) => {
-    const records: LlmUsageRecord[] = [];
-    setLlmUsageSink((record) => records.push(record));
-    try {
-      const result = await dispatch(transport, scenario, { model: "stub-model" });
-      expect(result.ok).toBe(false);
-    } finally {
-      clearLlmUsageSink();
-    }
+  test.each(failing)(
+    "%s: a failed dispatch leaves usage records that say it failed",
+    async (_name, transport, scenario) => {
+      const records: LlmUsageRecord[] = [];
+      setLlmUsageSink((record) => records.push(record));
+      try {
+        const result = await dispatch(transport, scenario, { model: "stub-model" });
+        expect(result.ok).toBe(false);
+      } finally {
+        clearLlmUsageSink();
+      }
 
-    expect(records.length).toBeGreaterThan(0);
-    expect(records.map((record) => record.outcome)).toEqual(records.map(() => "error"));
-  });
+      expect(records.length).toBeGreaterThan(0);
+      expect(records.map((record) => record.outcome)).toEqual(records.map(() => "error"));
+    },
+  );
 
   const reported = { promptTokens: 3, completionTokens: 5, totalTokens: 8 };
   // The chat path records each HTTP attempt; an agent or runtime path records the dispatch, with no tokens: the OpenCode process reports none.

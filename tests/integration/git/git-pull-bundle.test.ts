@@ -108,21 +108,21 @@ describe("pullBundle", () => {
     expect(fs.readFileSync(path.join(repoDir, "blocked"), "utf8")).toBe("mine");
   });
 
-  test.each([
-    "checkout -qb other",
-    "reset -q --hard HEAD~1",
-  ])("sync refuses a checkout changed during fetch by %s", (command) => {
-    const repoDir = clone("checkout");
-    commit(repoDir, "private", "mine");
-    const remote = pushUpstream("theirs", "upstream");
-    // Git runs this command in the checkout before serving the bare remote.
-    git(["-C", repoDir, "config", "remote.origin.uploadpack", `git ${command} && git-upload-pack`]);
-    const result = publishBundle({ name: "b", repoDir, writable: true, path: true });
-    expect(result).toMatchObject({ reason: expect.stringContaining("changed during fetch") });
-    expect(fs.existsSync(path.join(repoDir, "theirs"))).toBe(false);
-    expect(git(["--git-dir", bare, "branch", "--format=%(refname:short)"])).toBe("main");
-    expect(git(["--git-dir", bare, "rev-parse", "main"])).toBe(remote);
-  });
+  test.each(["checkout -qb other", "reset -q --hard HEAD~1"])(
+    "sync refuses a checkout changed during fetch by %s",
+    (command) => {
+      const repoDir = clone("checkout");
+      commit(repoDir, "private", "mine");
+      const remote = pushUpstream("theirs", "upstream");
+      // Git runs this command in the checkout before serving the bare remote.
+      git(["-C", repoDir, "config", "remote.origin.uploadpack", `git ${command} && git-upload-pack`]);
+      const result = publishBundle({ name: "b", repoDir, writable: true, path: true });
+      expect(result).toMatchObject({ reason: expect.stringContaining("changed during fetch") });
+      expect(fs.existsSync(path.join(repoDir, "theirs"))).toBe(false);
+      expect(git(["--git-dir", bare, "branch", "--format=%(refname:short)"])).toBe("main");
+      expect(git(["--git-dir", bare, "rev-parse", "main"])).toBe(remote);
+    },
+  );
 
   test.each([true, false])("sync does not publish a later commit from a post-merge hook (diverged=%s)", (diverged) => {
     const repoDir = clone("checkout");
@@ -198,20 +198,20 @@ describe("pullBundle", () => {
     expect(git(["-C", repoDir, "status", "--porcelain"])).toBe("");
   });
 
-  test.each([
-    "true",
-    "false",
-  ])("a dirty tracked file refuses incoming changes even with merge.autoStash=%s", (setting) => {
-    const repoDir = clone("checkout");
-    git(["-C", repoDir, "config", "merge.autoStash", setting]);
-    const head = git(["-C", repoDir, "rev-parse", "HEAD"]);
-    pushUpstream("knowledge/hello.md", "upstream\n");
-    fs.writeFileSync(path.join(repoDir, "knowledge", "hello.md"), "mine\n");
+  test.each(["true", "false"])(
+    "a dirty tracked file refuses incoming changes even with merge.autoStash=%s",
+    (setting) => {
+      const repoDir = clone("checkout");
+      git(["-C", repoDir, "config", "merge.autoStash", setting]);
+      const head = git(["-C", repoDir, "rev-parse", "HEAD"]);
+      pushUpstream("knowledge/hello.md", "upstream\n");
+      fs.writeFileSync(path.join(repoDir, "knowledge", "hello.md"), "mine\n");
 
-    expect(() => pullBundle({ name: "b", repoDir, writable: true })).toThrow(/would be overwritten/);
-    expect(fs.readFileSync(path.join(repoDir, "knowledge", "hello.md"), "utf8")).toBe("mine\n");
-    expect(git(["-C", repoDir, "rev-parse", "HEAD"])).toBe(head);
-  });
+      expect(() => pullBundle({ name: "b", repoDir, writable: true })).toThrow(/would be overwritten/);
+      expect(fs.readFileSync(path.join(repoDir, "knowledge", "hello.md"), "utf8")).toBe("mine\n");
+      expect(git(["-C", repoDir, "rev-parse", "HEAD"])).toBe(head);
+    },
+  );
 
   test("a bisect in progress is the person's: refused and left alone", () => {
     const repoDir = clone("checkout");

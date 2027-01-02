@@ -194,7 +194,7 @@ describe("a pending proposal with a pre-concept-ID `<type>:<name>` ref (#1513)",
     const rejected = readEvents({ type: "rejected" }).events;
     expect(rejected).toHaveLength(1);
     expect(rejected[0]?.ref).toBe(LEGACY_REF);
-    expect((rejected[0]?.metadata as Record<string, unknown>).proposalId).toBe(LEGACY_ID);
+    expect((rejected[0]!.metadata as Record<string, unknown>).proposalId).toBe(LEGACY_ID);
 
     expect(rawRow(current.id)).toEqual(currentBefore);
   });

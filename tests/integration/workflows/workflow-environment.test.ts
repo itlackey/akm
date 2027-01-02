@@ -107,7 +107,7 @@ describe("stored plan environment bindings", () => {
       { kind: "env-ref", ref: "alpha//env/prod", precedence: 0 },
     ];
     const unit = decodeWorkflowPlan(shellPlan(environment)).steps[0]?.root;
-    if (!unit || unit.kind !== "unit") throw new Error("expected a unit");
+    if (unit?.kind !== "unit") throw new Error("expected a unit");
     expect(unit.environment as readonly unknown[]).toEqual(environment);
   });
 

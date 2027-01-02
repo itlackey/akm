@@ -153,7 +153,7 @@ describe("readRunPlan — a stored plan keeps its stored targets", () => {
     const read = readRunPlan({ id: "v6-run", plan_json: JSON.stringify(raw), plan_ir_version: 6 });
     if (!read.ok) throw new Error(read.problem);
     const unit = read.plan.steps[0]?.root;
-    if (!unit || unit.kind !== "unit") throw new Error("expected a unit");
+    if (unit?.kind !== "unit") throw new Error("expected a unit");
     const stored = raw.steps[0]!.root;
     expect(unit.frozenTarget).toEqual(stored.frozenTarget as never);
     expect(unit.environment).toEqual(stored.environment as never);
@@ -168,7 +168,7 @@ describe("readRunPlan — a stored plan keeps its stored targets", () => {
     const read = readRunPlan({ id: "v6-cmd", plan_json: JSON.stringify({ ...raw, irVersion: 6 }), plan_ir_version: 6 });
     if (!read.ok) throw new Error(read.problem);
     const unit = read.plan.steps[0]?.root;
-    if (!unit || unit.kind !== "unit" || unit.frozenTarget.kind !== "command") throw new Error("expected a command");
+    if (unit?.kind !== "unit" || unit.frozenTarget.kind !== "command") throw new Error("expected a command");
     expect(unit.frozenTarget.cwdIdentity).toEqual(target.cwdIdentity as never);
     expect((unit.frozenTarget.runner as unknown as Record<string, unknown>).fallbackApiKeySecretRef).toBe(
       "secret://openai",

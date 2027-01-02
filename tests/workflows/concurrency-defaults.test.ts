@@ -50,7 +50,7 @@ function mapWorkflow(concurrency?: number): string {
 
 function mapNode(plan: WorkflowPlan): WorkflowMapNode {
   const root = plan.steps.find((step) => step.stepId === "review")?.root;
-  if (!root || root.kind !== "map") throw new Error("expected current map node");
+  if (root?.kind !== "map") throw new Error("expected current map node");
   return root;
 }
 

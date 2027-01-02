@@ -239,7 +239,7 @@ describe("akm adapter — recognize folds the index-time metadata contributors (
 
     const knowledge = akmAdapter.recognize(bundle(), byRel.get("knowledge/all-types-knowledge.md") as FileContext);
     // toc has no first-class IndexDocument home → carried on documentJson.
-    expect((knowledge?.documentJson as { toc?: unknown[] }).toc?.length).toBeGreaterThan(0);
+    expect((knowledge!.documentJson as { toc?: unknown[] }).toc?.length).toBeGreaterThan(0);
 
     const task = akmAdapter.recognize(bundle(), byRel.get("tasks/all-types-task.yml") as FileContext);
     expect(task?.tags).toEqual(["task", "scheduled"]);
@@ -247,7 +247,7 @@ describe("akm adapter — recognize folds the index-time metadata contributors (
 
     const script = akmAdapter.recognize(bundle(), byRel.get("scripts/all-types-script.sh") as FileContext);
     expect(script?.confidence).toBe(0.7);
-    expect((script?.documentJson as { source?: string }).source).toBe("comments");
+    expect((script!.documentJson as { source?: string }).source).toBe("comments");
   });
 });
 

@@ -142,7 +142,7 @@ describe("durable workflow v4 immutable executable schema", () => {
     const decoded = decodeWorkflowPlan(commandPlan({ isolation: "worktree" }));
     const root = decoded.steps[0]?.root;
     expect(root?.kind).toBe("unit");
-    if (!root || root.kind !== "unit" || root.frozenTarget.kind !== "command") return;
+    if (root?.kind !== "unit" || root.frozenTarget.kind !== "command") return;
     expect(Object.hasOwn(root.frozenTarget, "executable")).toBe(false);
 
     // Even an identity that no longer matches the host binary decodes.

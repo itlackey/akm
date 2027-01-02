@@ -279,47 +279,45 @@ describe("akm task — JSON envelope snapshot (WS6)", () => {
     }
   });
 
-  test.each([
-    "commands/nightly",
-    "scripts/deep/nightly",
-    "workflows/release/nightly",
-    "knowledge/ops/nightly",
-  ])("a standalone native-looking concept %s round-trips through CLI and history", async (taskId) => {
-    const storage = withIsolatedAkmStorage();
-    const bundle = makeSandboxDir("akm-task-native-looking-bundle");
-    disposers.push(bundle);
-    try {
-      fs.mkdirSync(path.dirname(path.join(bundle.dir, `${taskId}.yml`)), { recursive: true });
-      fs.writeFileSync(
-        path.join(bundle.dir, `${taskId}.yml`),
-        ["version: 4", 'run: "exit 0"', 'schedule: "@daily"', ""].join("\n"),
-      );
-      saveConfig({
-        configVersion: "0.9.0",
-        semanticSearchMode: "off",
-        defaultBundle: "stash",
-        bundles: {
-          stash: { path: storage.stashDir, writable: true },
-          scheduled: {
-            path: bundle.dir,
-            adapter: "akm-task",
-            writable: false,
+  test.each(["commands/nightly", "scripts/deep/nightly", "workflows/release/nightly", "knowledge/ops/nightly"])(
+    "a standalone native-looking concept %s round-trips through CLI and history",
+    async (taskId) => {
+      const storage = withIsolatedAkmStorage();
+      const bundle = makeSandboxDir("akm-task-native-looking-bundle");
+      disposers.push(bundle);
+      try {
+        fs.mkdirSync(path.dirname(path.join(bundle.dir, `${taskId}.yml`)), { recursive: true });
+        fs.writeFileSync(
+          path.join(bundle.dir, `${taskId}.yml`),
+          ["version: 4", 'run: "exit 0"', 'schedule: "@daily"', ""].join("\n"),
+        );
+        saveConfig({
+          configVersion: "0.9.0",
+          semanticSearchMode: "off",
+          defaultBundle: "stash",
+          bundles: {
+            stash: { path: storage.stashDir, writable: true },
+            scheduled: {
+              path: bundle.dir,
+              adapter: "akm-task",
+              writable: false,
+            },
           },
-        },
-      });
-      setSchedulerRefEnabled(`scheduled//${taskId}`, true);
+        });
+        setSchedulerRefEnabled(`scheduled//${taskId}`, true);
 
-      const run = await runCliCapture(["task", "run", taskId, "--bundle", "scheduled", "--scheduled"]);
-      expect(run.code, run.stderr).toBe(0);
-      expect(JSON.parse(run.stdout).result).toMatchObject({ id: taskId, status: "completed" });
+        const run = await runCliCapture(["task", "run", taskId, "--bundle", "scheduled", "--scheduled"]);
+        expect(run.code, run.stderr).toBe(0);
+        expect(JSON.parse(run.stdout).result).toMatchObject({ id: taskId, status: "completed" });
 
-      const history = await runCliCapture(["task", "history", "--id", `scheduled//${taskId}`]);
-      expect(history.code, history.stderr).toBe(0);
-      expect(JSON.parse(history.stdout).rows[0]).toMatchObject({ id: taskId, status: "completed" });
-    } finally {
-      storage.cleanup();
-    }
-  });
+        const history = await runCliCapture(["task", "history", "--id", `scheduled//${taskId}`]);
+        expect(history.code, history.stderr).toBe(0);
+        expect(JSON.parse(history.stdout).rows[0]).toMatchObject({ id: taskId, status: "completed" });
+      } finally {
+        storage.cleanup();
+      }
+    },
+  );
 
   test("task add help advertises --prompt as inline text only", async () => {
     const repoRoot = path.resolve(import.meta.dir, "..", "..", "..");

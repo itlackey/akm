@@ -208,7 +208,7 @@ describe("buildTypeDirectoryAdvisory (#831)", () => {
     );
     expect(advisory?.message).toContain("memories/note.md");
     expect(advisory?.message).not.toContain("/stash/");
-    expect((advisory?.evidence?.disagreements as Array<{ path: string }>)[0]?.path).toBe("memories/note.md");
+    expect((advisory!.evidence!.disagreements as Array<{ path: string }>)[0]?.path).toBe("memories/note.md");
   });
 });
 

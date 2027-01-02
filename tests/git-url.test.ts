@@ -30,19 +30,12 @@ describe("parseGitRepoUrl on a github.com address", () => {
     });
   });
 
-  test.each([
-    "#a..b",
-    "#a%20b",
-    "#%E0%A4%A",
-    "/tree/a..b",
-    "#-x",
-    "#a@{1}",
-    "#a~1",
-    "#a:b",
-    "#a%5Cb",
-  ])("%s is refused", (suffix) => {
-    expect(() => parseGitRepoUrl(`https://github.com/o/r${suffix}`)).toThrow(/unusable ref/);
-  });
+  test.each(["#a..b", "#a%20b", "#%E0%A4%A", "/tree/a..b", "#-x", "#a@{1}", "#a~1", "#a:b", "#a%5Cb"])(
+    "%s is refused",
+    (suffix) => {
+      expect(() => parseGitRepoUrl(`https://github.com/o/r${suffix}`)).toThrow(/unusable ref/);
+    },
+  );
 });
 
 describe("an address with credentials", () => {

@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.4.9/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
   "formatter": {
     "indentStyle": "space",
     "indentWidth": 2,
@@ -8,7 +8,7 @@
   "linter": {
     "enabled": true,
     "rules": {
-      "recommended": true,
+      "preset": "recommended",
       "suspicious": {
         "noExplicitAny": "error",
         "noTemplateCurlyInString": "off"
@@ -28,7 +28,7 @@
       "!tests/fixtures/format-family-goldens/**/*.json",
       "!tests/fixtures/reference-compat/expected.json",
       "!tests/fixtures/reference-compat/differences.json",
-      "!.claude/**",
+      "!!**/.claude",
       "desktop/**",
       "!desktop/**/*.svelte",
       "!desktop/node_modules",
@@ -43,10 +43,8 @@
       "!desktop/docs/prototypes",
       "!desktop/spikes/*/node_modules",
       "!desktop/spikes/*/dist",
-      "!desktop/spikes/*/public"
-    ],
-    "experimentalScannerIgnores": [
-      ".claude"
+      "!desktop/spikes/*/public",
+      "!**/*.{md,yml,yaml}"
     ]
   },
   "overrides": [
@@ -62,7 +60,7 @@
           "complexity": {
             "noImportantStyles": "error"
           },
-          "nursery": {
+          "suspicious": {
             "noDuplicateSelectors": "error"
           }
         }

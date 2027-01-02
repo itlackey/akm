@@ -31,14 +31,7 @@ import { stashDirFor } from "../../core/asset/asset-placement";
 import { isBundleSlug, parseBundleRef } from "../../core/asset/asset-ref";
 
 export type DeclaredLinkKind =
-  | "xref"
-  | "superseded_by"
-  | "contradicted_by"
-  | "belief_peer"
-  | "derived_from"
-  | "cites"
-  | "links_to"
-  | "uses";
+  "xref" | "superseded_by" | "contradicted_by" | "belief_peer" | "derived_from" | "cites" | "links_to" | "uses";
 
 export interface DeclaredLink {
   kind: DeclaredLinkKind;

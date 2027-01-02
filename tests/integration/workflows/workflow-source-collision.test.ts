@@ -100,29 +100,30 @@ const soleSourceCases = [
 ] as const;
 
 describe("workflow source canonical-ref collisions", () => {
-  test.each(
-    kinds.flatMap((kind) => soleSourceCases.map(([extension, source]) => [kind, extension, source] as const)),
-  )("%s canonicalizes every explicit alias onto one %s workflow owner", async (kind, extension, source) => {
-    const fixture = configure(kind);
-    const sourcePath = path.join(fixture.ownedDir, `collision${extension}`);
-    fs.writeFileSync(sourcePath, source(`sole-${kind}-${extension.slice(1).toLowerCase()}`));
-    const canonicalConceptId = kind === "ordinary" ? "workflows/collision" : "collision";
+  test.each(kinds.flatMap((kind) => soleSourceCases.map(([extension, source]) => [kind, extension, source] as const)))(
+    "%s canonicalizes every explicit alias onto one %s workflow owner",
+    async (kind, extension, source) => {
+      const fixture = configure(kind);
+      const sourcePath = path.join(fixture.ownedDir, `collision${extension}`);
+      fs.writeFileSync(sourcePath, source(`sole-${kind}-${extension.slice(1).toLowerCase()}`));
+      const canonicalConceptId = kind === "ordinary" ? "workflows/collision" : "collision";
 
-    for (const ref of fixture.aliases) {
-      const owner = findAsset(qualifyRef(ref));
-      expect(owner, ref).toMatchObject({
-        conceptId: canonicalConceptId,
-        entry: { file: sourcePath },
-      });
-      // The type is the index's; with no index it is what the adapter says of the asset, and nothing is built.
-      expect(assetType(owner as NonNullable<typeof owner>), ref).toBe("workflow");
-      await expect(loadWorkflowAsset(ref), ref).resolves.toMatchObject({
-        ref: fixture.canonicalRef,
-        path: sourcePath,
-      });
-    }
-    expect(fs.existsSync(getDbPath())).toBe(false);
-  });
+      for (const ref of fixture.aliases) {
+        const owner = findAsset(qualifyRef(ref));
+        expect(owner, ref).toMatchObject({
+          conceptId: canonicalConceptId,
+          entry: { file: sourcePath },
+        });
+        // The type is the index's; with no index it is what the adapter says of the asset, and nothing is built.
+        expect(assetType(owner as NonNullable<typeof owner>), ref).toBe("workflow");
+        await expect(loadWorkflowAsset(ref), ref).resolves.toMatchObject({
+          ref: fixture.canonicalRef,
+          path: sourcePath,
+        });
+      }
+      expect(fs.existsSync(getDbPath())).toBe(false);
+    },
+  );
 
   test.each(kinds)("%s accepts a repeated-suffix filename, loading it under its real extension", async (kind) => {
     const fixture = configure(kind);

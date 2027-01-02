@@ -35,8 +35,7 @@ export interface StructuredFailure {
  * the loop hands back with the last dispatch's outcome.
  */
 export type Dispatched<F extends object = StructuredFailure, S extends object = object> =
-  | ({ ok: true; raw: string } & S)
-  | ({ ok: false } & F);
+  ({ ok: true; raw: string } & S) | ({ ok: false } & F);
 
 /** The parser's refusal of a reply, as the next dispatch receives it. */
 export interface Correction {

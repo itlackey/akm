@@ -346,42 +346,41 @@ describe("task lifecycle failure handling", () => {
     expect(installCalls).toHaveLength(0);
   });
 
-  test.each([
-    "agents/briefer",
-    "stash//agents/briefer",
-    "./prompts/review.md",
-  ])("add warns on asset/path-shaped --prompt %s but still writes it as literal text", async (prompt) => {
-    writeSandboxConfig({
-      bundles: { stash: { path: storage.stashDir, writable: true } },
-      defaultBundle: "stash",
-      semanticSearchMode: "off",
-      harnesses: { reviewer: { platform: "opencode", bin: "fake-agent" } },
-    });
+  test.each(["agents/briefer", "stash//agents/briefer", "./prompts/review.md"])(
+    "add warns on asset/path-shaped --prompt %s but still writes it as literal text",
+    async (prompt) => {
+      writeSandboxConfig({
+        bundles: { stash: { path: storage.stashDir, writable: true } },
+        defaultBundle: "stash",
+        semanticSearchMode: "off",
+        harnesses: { reviewer: { platform: "opencode", bin: "fake-agent" } },
+      });
 
-    const warnings: unknown[][] = [];
-    _setWarnSinkForTests((level, args) => {
-      if (level === "warn") warnings.push(args);
-    });
-    let result: Awaited<ReturnType<typeof akmTasksAdd>>;
-    try {
-      result = await akmTasksAdd({ id: "prompt-shape", schedule: "@daily", prompt }, { backend });
-    } finally {
-      _setWarnSinkForTests(undefined);
-      _resetWarnOnceForTests();
-    }
+      const warnings: unknown[][] = [];
+      _setWarnSinkForTests((level, args) => {
+        if (level === "warn") warnings.push(args);
+      });
+      let result: Awaited<ReturnType<typeof akmTasksAdd>>;
+      try {
+        result = await akmTasksAdd({ id: "prompt-shape", schedule: "@daily", prompt }, { backend });
+      } finally {
+        _setWarnSinkForTests(undefined);
+        _resetWarnOnceForTests();
+      }
 
-    expect(result.target).toMatchObject({
-      kind: "uses",
-      uses: { kind: "builtin-command", ref: "akm/command" },
-      command: { kind: "inline", content: prompt },
-    });
-    expect(fs.existsSync(path.join(storage.stashDir, "tasks", "prompt-shape.yml"))).toBe(true);
-    expect(
-      warnings.some(
-        (args) => args.some((a) => String(a).includes(prompt)) && args.some((a) => String(a).includes("--workflow")),
-      ),
-    ).toBe(true);
-  });
+      expect(result.target).toMatchObject({
+        kind: "uses",
+        uses: { kind: "builtin-command", ref: "akm/command" },
+        command: { kind: "inline", content: prompt },
+      });
+      expect(fs.existsSync(path.join(storage.stashDir, "tasks", "prompt-shape.yml"))).toBe(true);
+      expect(
+        warnings.some(
+          (args) => args.some((a) => String(a).includes(prompt)) && args.some((a) => String(a).includes("--workflow")),
+        ),
+      ).toBe(true);
+    },
+  );
 
   test("add keeps ordinary --prompt text as inline akm/command content", async () => {
     writeSandboxConfig({

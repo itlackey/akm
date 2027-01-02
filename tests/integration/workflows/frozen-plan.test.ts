@@ -91,7 +91,7 @@ describe("plan freezing at workflow start (migration 006)", () => {
     expect(plan.steps[0]!.root?.kind).toBe("unit");
     expect(plan.execution).toEqual({ maxConcurrency: expect.any(Number) });
     const root = plan.steps[0]!.root;
-    if (!root || root.kind !== "unit") throw new Error("expected one current runtime unit");
+    if (root?.kind !== "unit") throw new Error("expected one current runtime unit");
     expect(root.frozenTarget.kind).toBe("command");
     if (root.frozenTarget.kind === "command") {
       expect(root.frozenTarget.request.target).toEqual({ name: "test-llm", kind: "connection" });

@@ -227,24 +227,27 @@ describe("CLI envelope coverage for P1a's diagnostic codes (COMPOSITION_INVALID,
   test.each([
     ["v3", "version: 3\nrun: echo hi\nschedule: '@daily'\n"],
     ["v2", "version: 2\nschedule: '@daily'\ncommand: echo hi\n"],
-  ] as const)("akm task run of a %s task source emits {ok:false,code:TASK_SCHEMA_VERSION_UNSUPPORTED} on stderr, exit 2, naming the migrate command", async (_label, yaml) => {
-    const stash = makeStashDir();
-    disposers.push(stash);
-    fs.mkdirSync(path.join(stash.dir, "tasks"), { recursive: true });
-    fs.writeFileSync(path.join(stash.dir, "tasks", "legacy-source.yml"), yaml, "utf8");
+  ] as const)(
+    "akm task run of a %s task source emits {ok:false,code:TASK_SCHEMA_VERSION_UNSUPPORTED} on stderr, exit 2, naming the migrate command",
+    async (_label, yaml) => {
+      const stash = makeStashDir();
+      disposers.push(stash);
+      fs.mkdirSync(path.join(stash.dir, "tasks"), { recursive: true });
+      fs.writeFileSync(path.join(stash.dir, "tasks", "legacy-source.yml"), yaml, "utf8");
 
-    const { stderr, status } = await withEnv({ AKM_BUNDLE_DIR: stash.dir }, () =>
-      runCli("task", "run", "legacy-source"),
-    );
+      const { stderr, status } = await withEnv({ AKM_BUNDLE_DIR: stash.dir }, () =>
+        runCli("task", "run", "legacy-source"),
+      );
 
-    expect(status).toBe(2);
-    const parsed = JSON.parse(stderr.trim());
-    expect(parsed.ok).toBe(false);
-    expect(parsed.code).toBe("TASK_SCHEMA_VERSION_UNSUPPORTED");
-    expect(typeof parsed.error).toBe("string");
-    expect(parsed.error).toContain("akm migrate apply");
-    expect(parsed.error).toContain(`npm i -g akm-cli@${MIGRATION_FLOOR.bridge}`);
-  });
+      expect(status).toBe(2);
+      const parsed = JSON.parse(stderr.trim());
+      expect(parsed.ok).toBe(false);
+      expect(parsed.code).toBe("TASK_SCHEMA_VERSION_UNSUPPORTED");
+      expect(typeof parsed.error).toBe("string");
+      expect(parsed.error).toContain("akm migrate apply");
+      expect(parsed.error).toContain(`npm i -g akm-cli@${MIGRATION_FLOOR.bridge}`);
+    },
+  );
 
   test("akm workflow run of a workflow that composes itself emits {ok:false,code:COMPOSITION_INVALID} on stderr, exit 2", async () => {
     const stash = makeStashDir();

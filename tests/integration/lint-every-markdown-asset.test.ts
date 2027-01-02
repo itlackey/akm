@@ -199,14 +199,14 @@ describe("lint while another process changes the bundle", () => {
     expect(flagged).toHaveLength(1);
   });
 
-  test.each([
-    "knowledge/a.md",
-    "env/a.env",
-  ])("a file that is there but cannot be read still fails the run: %s", async (rel) => {
-    const fail = (file: string) => {
-      throw Object.assign(new Error("EIO: i/o error, read"), { code: "EIO", path: file });
-    };
+  test.each(["knowledge/a.md", "env/a.env"])(
+    "a file that is there but cannot be read still fails the run: %s",
+    async (rel) => {
+      const fail = (file: string) => {
+        throw Object.assign(new Error("EIO: i/o error, read"), { code: "EIO", path: file });
+      };
 
-    await expect(onFirstRead([put(rel)], fail, flaggedFiles)).rejects.toThrow("EIO");
-  });
+      await expect(onFirstRead([put(rel)], fail, flaggedFiles)).rejects.toThrow("EIO");
+    },
+  );
 });

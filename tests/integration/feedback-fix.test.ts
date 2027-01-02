@@ -525,12 +525,12 @@ describe("applyHistoryMark", () => {
     );
   });
 
-  test.each([
-    "contradicted",
-    "archived",
-  ])("%s stays when a successor is named, and the ref is still listed", (state) => {
-    expect(mark(doc(`beliefState: ${state}`))).toBe(doc(`beliefState: ${state}\nsupersededBy:\n  - ${REF}`));
-  });
+  test.each(["contradicted", "archived"])(
+    "%s stays when a successor is named, and the ref is still listed",
+    (state) => {
+      expect(mark(doc(`beliefState: ${state}`))).toBe(doc(`beliefState: ${state}\nsupersededBy:\n  - ${REF}`));
+    },
+  );
 
   test.each(["deprecated", "superseded", "contradicted", "archived"])("--outdated leaves %s alone", (state) => {
     const raw = doc(`beliefState: ${state}`);

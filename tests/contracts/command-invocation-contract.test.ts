@@ -125,13 +125,14 @@ describe("built-in anonymous command action", () => {
       { content: "", arguments: "" },
       { kind: "inline", content: "", arguments: "" },
     ],
-  ] satisfies Array<
-    [Record<string, unknown>, ParsedBuiltinCommandAction]
-  >)("parses strict ref/content XOR inputs without normalizing exact strings", (input, expected) => {
-    const parsed = parseBuiltinCommandAction(input);
-    expect(parsed).toEqual(expected);
-    expect(Object.isFrozen(parsed)).toBe(true);
-  });
+  ] satisfies Array<[Record<string, unknown>, ParsedBuiltinCommandAction]>)(
+    "parses strict ref/content XOR inputs without normalizing exact strings",
+    (input, expected) => {
+      const parsed = parseBuiltinCommandAction(input);
+      expect(parsed).toEqual(expected);
+      expect(Object.isFrozen(parsed)).toBe(true);
+    },
+  );
 
   test.each([
     {},

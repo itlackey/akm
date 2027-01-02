@@ -453,21 +453,21 @@ posixOnly("Claude Code", () => {
     expect(run.failed).toBe(false);
   });
 
-  test.each([
-    "claude plugin marketplace update",
-    "claude plugin update",
-  ])("an update Claude refuses at `%s` is failed, with what Claude said", async (command) => {
-    world.claude(claudeGithub(), [user(OLD)]);
-    world.set((s) => {
-      s.fail = [command];
-    });
-    const run = await upgrade();
-    expect(run.of("claude-code")).toMatchObject({ outcome: "failed", from: OLD, to: OLD, channel: "latest" });
-    expect(run.of("claude-code")?.message).toMatch(
-      new RegExp(`^\`${command} akm.*\` failed: claude could not do that$`),
-    );
-    expect(run.failed).toBe(true);
-  });
+  test.each(["claude plugin marketplace update", "claude plugin update"])(
+    "an update Claude refuses at `%s` is failed, with what Claude said",
+    async (command) => {
+      world.claude(claudeGithub(), [user(OLD)]);
+      world.set((s) => {
+        s.fail = [command];
+      });
+      const run = await upgrade();
+      expect(run.of("claude-code")).toMatchObject({ outcome: "failed", from: OLD, to: OLD, channel: "latest" });
+      expect(run.of("claude-code")?.message).toMatch(
+        new RegExp(`^\`${command} akm.*\` failed: claude could not do that$`),
+      );
+      expect(run.failed).toBe(true);
+    },
+  );
 
   test("an installation Claude will not install again after a switch is named with the command that installs it, and the others are still installed", async () => {
     const project = fs.realpathSync(fs.mkdtempSync(path.join(world.root, "project-")));

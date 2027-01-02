@@ -408,15 +408,14 @@ describe("security regressions (found in review)", () => {
 
   // MEDIUM: Turndown's built-in image rule emitted src verbatim, bypassing
   // the anchor scheme policy entirely.
-  test.each([
-    ["javascript:alert(1)"],
-    ["data:image/svg+xml,x"],
-    ["file:///etc/passwd"],
-  ])("image src %s is not emitted as a link", (src) => {
-    const md = htmlToMarkdown(`<html><body><main><img src="${src}" alt="ALTTEXT"></main></body></html>`, PAGE_URL);
-    expect(md).toContain("ALTTEXT");
-    expect(md).not.toContain("](");
-  });
+  test.each([["javascript:alert(1)"], ["data:image/svg+xml,x"], ["file:///etc/passwd"]])(
+    "image src %s is not emitted as a link",
+    (src) => {
+      const md = htmlToMarkdown(`<html><body><main><img src="${src}" alt="ALTTEXT"></main></body></html>`, PAGE_URL);
+      expect(md).toContain("ALTTEXT");
+      expect(md).not.toContain("](");
+    },
+  );
 
   test("relative image src resolves against the page URL", () => {
     const md = htmlToMarkdown(`<html><body><main><img src="/img/a.png" alt="A"></main></body></html>`, PAGE_URL);

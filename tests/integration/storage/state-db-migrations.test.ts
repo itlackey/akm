@@ -316,11 +316,11 @@ describe("state.db automatic migration boundary", () => {
       db = openStateDatabase(file);
     });
     try {
-      const ids = (db?.prepare("SELECT id FROM schema_migrations ORDER BY rowid").all() as Array<{ id: string }>).map(
+      const ids = (db!.prepare("SELECT id FROM schema_migrations ORDER BY rowid").all() as Array<{ id: string }>).map(
         (row) => row.id,
       );
       expect(ids).toEqual([...STATE_MIGRATIONS.map((migration) => migration.id), "999-from-a-newer-akm"]);
-      expect((db?.prepare("SELECT value FROM operator_probe").get() as { value: string }).value).toBe("unchanged");
+      expect((db!.prepare("SELECT value FROM operator_probe").get() as { value: string }).value).toBe("unchanged");
     } finally {
       db?.close();
     }

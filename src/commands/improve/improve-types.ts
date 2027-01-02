@@ -330,12 +330,7 @@ export interface ConsolidateResult {
 
 /** The consolidate pair pass's six relation labels (plan Appendix A, the calibrated prompt). */
 export type ConsolidatePairJudgeLabel =
-  | "duplicate"
-  | "subsumed"
-  | "supersedes"
-  | "contradicts"
-  | "overlap"
-  | "unrelated";
+  "duplicate" | "subsumed" | "supersedes" | "contradicts" | "overlap" | "unrelated";
 
 /**
  * The pair pass's per-run report: initiators found, pairs judged,
@@ -447,13 +442,7 @@ export interface ConsolidatePerfTelemetry {
  * requests rather than opaque auto-decisions.
  */
 export type DistillOutcome =
-  | "queued"
-  | "skipped"
-  | "config_disabled"
-  | "llm_failed"
-  | "validation_failed"
-  | "quality_rejected"
-  | "review_needed";
+  "queued" | "skipped" | "config_disabled" | "llm_failed" | "validation_failed" | "quality_rejected" | "review_needed";
 
 export interface AkmDistillResult {
   schemaVersion: 1;

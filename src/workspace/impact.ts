@@ -235,6 +235,7 @@ export function improveImpact(input: { since?: string } = {}) {
   const { proposals } = state;
   // Usage rows older than their retention are purged on every index: the figures from them start no earlier.
   const retainedFrom = new Date(now - USAGE_EVENT_RETENTION_DAYS * DAY).toISOString();
+  // biome-ignore lint/complexity/useMathMinMax: these are ISO dates, compared as text
   const usageSince = retainedFrom > window.since ? retainedFrom : window.since;
   const weeks = weekRange(window.since.slice(0, 10), new Date(now).toISOString().slice(0, 10));
 

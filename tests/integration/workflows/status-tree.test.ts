@@ -281,7 +281,7 @@ describe("the parent-child tree — JSON envelope (B-34…B-36)", () => {
     const detail = await getWorkflowStatus(parentId);
     const children = childrenOf(detail);
     expect(children).toHaveLength(1);
-    expect((children?.[0] as ChildNodeView).stepId).toBeNull();
+    expect((children![0] as ChildNodeView).stepId).toBeNull();
   });
 
   test("multiple children are ordered by created_at, id (P3a's childRunsOf order)", async () => {

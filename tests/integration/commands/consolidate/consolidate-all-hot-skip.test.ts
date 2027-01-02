@@ -97,48 +97,48 @@ describe("akmConsolidate — all-hot chunk", () => {
     }
   });
 
-  test.each([
-    { dryRun: false },
-    { dryRun: true },
-  ])("each $dryRun-run chunk dispatch reads the credential current at that call", async ({ dryRun }) => {
-    writeMemory("cold-a", { hot: false });
-    writeMemory("cold-b", { hot: false });
-    const config = {
-      configVersion: "0.9.0",
-      semanticSearchMode: "off",
-      bundles: { stash: { path: stashDir, writable: true } },
-      defaultBundle: "stash",
-      defaultWriteTarget: "stash",
-      connections: {
-        planner: {
-          endpoint: "https://consolidate.example.test/v1/chat/completions",
-          models: { fast: "planner" },
-          apiKey: "$AKM_CONSOLIDATE_ROTATING_KEY",
+  test.each([{ dryRun: false }, { dryRun: true }])(
+    "each $dryRun-run chunk dispatch reads the credential current at that call",
+    async ({ dryRun }) => {
+      writeMemory("cold-a", { hot: false });
+      writeMemory("cold-b", { hot: false });
+      const config = {
+        configVersion: "0.9.0",
+        semanticSearchMode: "off",
+        bundles: { stash: { path: stashDir, writable: true } },
+        defaultBundle: "stash",
+        defaultWriteTarget: "stash",
+        connections: {
+          planner: {
+            endpoint: "https://consolidate.example.test/v1/chat/completions",
+            models: { fast: "planner" },
+            apiKey: "$AKM_CONSOLIDATE_ROTATING_KEY",
+          },
         },
-      },
-      improve: { strategy: "default", strategies: { default: { processes: { consolidate: { enabled: true } } } } },
-    } as AkmConfig;
-    const original = "consolidate-original-secret";
-    const rotated = "consolidate-rotated-secret";
-    const observed: Array<string | null> = [];
+        improve: { strategy: "default", strategies: { default: { processes: { consolidate: { enabled: true } } } } },
+      } as AkmConfig;
+      const original = "consolidate-original-secret";
+      const rotated = "consolidate-rotated-secret";
+      const observed: Array<string | null> = [];
 
-    const result = await withEnv({ AKM_CONSOLIDATE_ROTATING_KEY: original }, () =>
-      withMockedFetch(
-        () => akmConsolidate({ stashDir, config, dryRun, maxChunkSize: 1 }),
-        async (_input, init) => {
-          observed.push(new Headers(init?.headers).get("authorization"));
-          if (observed.length === 1) mutateScopedEnv("AKM_CONSOLIDATE_ROTATING_KEY", rotated);
-          return new Response(
-            JSON.stringify({ choices: [{ message: { content: JSON.stringify({ operations: [] }) } }] }),
-            { status: 200, headers: { "content-type": "application/json" } },
-          );
-        },
-      ),
-    );
+      const result = await withEnv({ AKM_CONSOLIDATE_ROTATING_KEY: original }, () =>
+        withMockedFetch(
+          () => akmConsolidate({ stashDir, config, dryRun, maxChunkSize: 1 }),
+          async (_input, init) => {
+            observed.push(new Headers(init?.headers).get("authorization"));
+            if (observed.length === 1) mutateScopedEnv("AKM_CONSOLIDATE_ROTATING_KEY", rotated);
+            return new Response(
+              JSON.stringify({ choices: [{ message: { content: JSON.stringify({ operations: [] }) } }] }),
+              { status: 200, headers: { "content-type": "application/json" } },
+            );
+          },
+        ),
+      );
 
-    expect(result.ok).toBe(true);
-    expect(observed).toEqual([`Bearer ${original}`, `Bearer ${rotated}`]);
-  });
+      expect(result.ok).toBe(true);
+      expect(observed).toEqual([`Bearer ${original}`, `Bearer ${rotated}`]);
+    },
+  );
 
   test("an all-hot chunk reaches the model like any chunk (not skipped as judged no-action)", async () => {
     writeMemory("hot-a", { hot: true });

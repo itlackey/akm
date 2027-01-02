@@ -125,17 +125,20 @@ test.each([
       fs.truncateSync(file, Math.floor(fs.statSync(file).size / 2));
     },
   ],
-])("a %s state.db is one failing state-db-readable finding naming the file, with the recovery hint, exit 1", async (_kind, damage) => {
-  const file = getStateDbPath();
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  damage(file);
+])(
+  "a %s state.db is one failing state-db-readable finding naming the file, with the recovery hint, exit 1",
+  async (_kind, damage) => {
+    const file = getStateDbPath();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    damage(file);
 
-  const result = await akmHealth();
-  expect(result.status).toBe("fail");
-  expect(result.hardChecks.map((check) => check.name)).toEqual(["state-db-readable"]);
-  expect(result.hardChecks[0]?.message).toContain(`state.db at ${file} is damaged`);
-  expect(result.hardChecks[0]?.message).toContain(".recover");
+    const result = await akmHealth();
+    expect(result.status).toBe("fail");
+    expect(result.hardChecks.map((check) => check.name)).toEqual(["state-db-readable"]);
+    expect(result.hardChecks[0]?.message).toContain(`state.db at ${file} is damaged`);
+    expect(result.hardChecks[0]?.message).toContain(".recover");
 
-  const { code } = await runCliCapture(["health", "--format", "json"]);
-  expect(code).toBe(EXIT_CODES.GENERAL);
-});
+    const { code } = await runCliCapture(["health", "--format", "json"]);
+    expect(code).toBe(EXIT_CODES.GENERAL);
+  },
+);

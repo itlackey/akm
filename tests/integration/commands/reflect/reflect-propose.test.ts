@@ -206,7 +206,7 @@ describe("akm reflect", () => {
     // (a) reflect_invoked event carries the lane.
     const events = readEvents({ type: "reflect_invoked" });
     expect(events.events.length).toBe(1);
-    expect((events.events[0]?.metadata as { eligibilitySource?: string }).eligibilitySource).toBe("proactive");
+    expect((events.events[0]!.metadata as { eligibilitySource?: string }).eligibilitySource).toBe("proactive");
 
     // (b) the persisted proposal record carries the lane (survives across runs).
     const proposals = listProposals(stash);

@@ -104,13 +104,14 @@ describe("the harnesses akm starts", () => {
 });
 
 describe("a prompt over 128 KB, for a harness that takes it only as a command-line argument", () => {
-  test.each(
-    PROMPT_ON_THE_COMMAND_LINE,
-  )("%s: akm reports that it cannot start the program with it, and starts nothing on a cut prompt", async (platform) => {
-    const { ok, reason, error, call } = await dispatch(platform, LARGE_PROMPT);
-    expect(ok).toBe(false);
-    expect(reason).toBe("spawn_failed");
-    expect(error).toContain("command line");
-    expect(call).toBeUndefined();
-  });
+  test.each(PROMPT_ON_THE_COMMAND_LINE)(
+    "%s: akm reports that it cannot start the program with it, and starts nothing on a cut prompt",
+    async (platform) => {
+      const { ok, reason, error, call } = await dispatch(platform, LARGE_PROMPT);
+      expect(ok).toBe(false);
+      expect(reason).toBe("spawn_failed");
+      expect(error).toContain("command line");
+      expect(call).toBeUndefined();
+    },
+  );
 });

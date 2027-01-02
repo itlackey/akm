@@ -217,21 +217,21 @@ describe("F-4 (P1a advisory) — SAFE_TASK_ATTEMPT_ERROR_CODES gains TASK_SOURCE
   // path spec §5.5 traces reachability through — that path is Lane C
   // implementation machinery (src/tasks/run/**), not this test's concern; the
   // allowlist's OWN effect is exactly what this test pins.
-  test.each([
-    "TASK_SOURCE_INVALID",
-    "COMPOSITION_INVALID",
-  ] as const)('a %s dispatch failure records its REAL code in history detail, not "INTERNAL"', (code) => {
-    const taskId = `vocab-attempt-${code.toLowerCase()}`;
-    recordTaskAttemptFailure({
-      taskId,
-      reason: "task_dispatch_failed",
-      failure: new UsageError(`synthetic ${code} failure for F-4`, code),
-      startedAt: new Date("2025-01-01T00:00:00.000Z"),
-      finishedAt: new Date("2025-01-01T00:00:00.500Z"),
-    });
+  test.each(["TASK_SOURCE_INVALID", "COMPOSITION_INVALID"] as const)(
+    'a %s dispatch failure records its REAL code in history detail, not "INTERNAL"',
+    (code) => {
+      const taskId = `vocab-attempt-${code.toLowerCase()}`;
+      recordTaskAttemptFailure({
+        taskId,
+        reason: "task_dispatch_failed",
+        failure: new UsageError(`synthetic ${code} failure for F-4`, code),
+        startedAt: new Date("2025-01-01T00:00:00.000Z"),
+        finishedAt: new Date("2025-01-01T00:00:00.500Z"),
+      });
 
-    const rows = readTaskHistory({ id: taskId });
-    expect(rows[0]?.status).toBe("failed");
-    expect(rows[0]?.detail?.error).toBe(code);
-  });
+      const rows = readTaskHistory({ id: taskId });
+      expect(rows[0]?.status).toBe("failed");
+      expect(rows[0]?.detail?.error).toBe(code);
+    },
+  );
 });

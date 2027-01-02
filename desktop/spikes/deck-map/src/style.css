@@ -140,8 +140,8 @@ button {
   white-space: nowrap;
 }
 /* An asset in a list is a link to centre on it, not a heavy button. */
-.detail li button,
-.results button {
+.results button,
+.detail li button {
   padding: 1px 0;
   border: 0;
   background: none;

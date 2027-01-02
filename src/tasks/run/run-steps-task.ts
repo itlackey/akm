@@ -72,7 +72,7 @@ function stepKind(step: PreparedTaskStep): TaskHistoryStep["kind"] {
  */
 export function resolveResume(task: PreparedTaskV3Steps): { restart: number; reused: TaskHistoryStep[] } {
   const previous = readTaskHistory({ id: task.taskId, limit: 1 })[0];
-  if (!previous || previous.status !== "failed" || !previous.steps) {
+  if (previous?.status !== "failed" || !previous.steps) {
     throw new UsageError(
       `Task ${JSON.stringify(task.taskId)} has no failed steps run to resume. Run it without --resume.`,
       "INVALID_FLAG_VALUE",

@@ -94,11 +94,7 @@ export interface PreparedTaskV3Steps extends TaskV3PreparedBase {
 }
 
 export type PreparedTaskV3Execution =
-  | PreparedTaskV3Steps
-  | PreparedTaskV3Command
-  | PreparedTaskV3Workflow
-  | PreparedTaskV3Shell
-  | PreparedTaskV3Script;
+  PreparedTaskV3Steps | PreparedTaskV3Command | PreparedTaskV3Workflow | PreparedTaskV3Shell | PreparedTaskV3Script;
 
 export interface PrepareTaskV3ExecutionContext {
   readonly taskId: string;

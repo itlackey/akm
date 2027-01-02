@@ -56,11 +56,12 @@ function dedupeSelects(selects: SelectEventRow[]): SelectEventRow[] {
 
 /** The coverage note naming where dedupe starts, or nothing when no select carries a `searchId`. */
 function selectDedupeNotes(selects: SelectEventRow[]): string[] {
-  const first = selects.filter((select) => select.searchId !== undefined).map((select) => select.ts);
-  if (first.length === 0) return [];
-  return [
-    `Selects deduped from ${first.reduce((a, b) => (a < b ? a : b)).slice(0, 10)}; earlier selects are counted as recorded.`,
-  ];
+  const [first] = selects
+    .filter((select) => select.searchId !== undefined)
+    .map((select) => select.ts)
+    .sort();
+  if (first === undefined) return [];
+  return [`Selects deduped from ${first.slice(0, 10)}; earlier selects are counted as recorded.`];
 }
 
 /** Mean result counts are rounded to two decimals. */

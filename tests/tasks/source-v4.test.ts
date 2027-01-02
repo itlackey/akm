@@ -277,18 +277,19 @@ describe("classifyTaskSourceV4Uses — target classification (spec §3.3)", () =
     expect(() => classifyTaskSourceV4Uses("tasks/nightly")).toThrow(/task/i);
   });
 
-  test.each([
-    "agents/reviewer",
-    "docker://alpine:3",
-  ])("rejects non-canonical, local, Docker, traversal, or ambiguous ref %p", (input) => {
-    expect(() => classifyTaskSourceV4Uses(input)).toThrow();
-  });
+  test.each(["agents/reviewer", "docker://alpine:3"])(
+    "rejects non-canonical, local, Docker, traversal, or ambiguous ref %p",
+    (input) => {
+      expect(() => classifyTaskSourceV4Uses(input)).toThrow();
+    },
+  );
 
-  test.each([
-    "actions/checkout@v4",
-  ])("rejects a github-locator-shaped ref %p by NAMING the removal, not a generic invalid-ref message (B-13)", (input) => {
-    expect(() => classifyTaskSourceV4Uses(input)).toThrow(/github/i);
-  });
+  test.each(["actions/checkout@v4"])(
+    "rejects a github-locator-shaped ref %p by NAMING the removal, not a generic invalid-ref message (B-13)",
+    (input) => {
+      expect(() => classifyTaskSourceV4Uses(input)).toThrow(/github/i);
+    },
+  );
 
   // 0.9.2 review round 2: `@` is a legal character in a canonical asset ref
   // (`parseBundleRef`/`classifyTargetRef` both accept it), so a value the
@@ -296,11 +297,12 @@ describe("classifyTaskSourceV4Uses — target classification (spec §3.3)", () =
   // runs only on the classification-failure path and never vetoes a valid
   // ref (spec §3.3: "exists only to produce a good message, never to
   // accept").
-  test.each([
-    ["commands/review@v2", { kind: "command", ref: "commands/review@v2" }],
-  ] as const)("classifies the canonical '@'-bearing ref %s instead of misreading it as a github locator", (input, expected) => {
-    expect(classifyTaskSourceV4Uses(input)).toEqual(expected);
-  });
+  test.each([["commands/review@v2", { kind: "command", ref: "commands/review@v2" }]] as const)(
+    "classifies the canonical '@'-bearing ref %s instead of misreading it as a github locator",
+    (input, expected) => {
+      expect(classifyTaskSourceV4Uses(input)).toEqual(expected);
+    },
+  );
 
   test("a canonical tasks/ ref containing '@' takes the task-ref rejection (B-14), not the github-removal message", () => {
     expect(() => classifyTaskSourceV4Uses("tasks/nightly@v1")).toThrow(/task ref/i);
@@ -387,14 +389,15 @@ describe("parseTaskSourceV4Document — target union (uses/run exactly one, D2-N
     );
   });
 
-  test.each([
-    ["uses: commands/review", { uses: "commands/review" }],
-  ])("with: is rejected and points at inputs: everywhere except uses: akm/command (%s, D2-N1, B-18)", (_label, target) => {
-    expectTaskSourceInvalid(
-      () => parseTaskSourceV4Document(v4Doc({ ...target, with: { x: 1 } }), { filePath: "/x.yml" }),
-      /inputs/i,
-    );
-  });
+  test.each([["uses: commands/review", { uses: "commands/review" }]])(
+    "with: is rejected and points at inputs: everywhere except uses: akm/command (%s, D2-N1, B-18)",
+    (_label, target) => {
+      expectTaskSourceInvalid(
+        () => parseTaskSourceV4Document(v4Doc({ ...target, with: { x: 1 } }), { filePath: "/x.yml" }),
+        /inputs/i,
+      );
+    },
+  );
 
   test("shell and working-directory are legal only with run: (mirrors v3)", () => {
     expectTaskSourceInvalid(
@@ -437,17 +440,15 @@ describe("parseTaskSourceV4Document — target union (uses/run exactly one, D2-N
     });
   });
 
-  test.each([
-    "/srv/work",
-    "../elsewhere",
-    "packages/../core",
-    "C:\\work",
-  ])("working-directory %p is accepted as authored: it needs no workspace root and is not contained", (workingDirectory) => {
-    const doc = parseTaskSourceV4Document(v4Doc({ run: "echo hi", "working-directory": workingDirectory }), {
-      filePath: "/bundle/tasks/run.yml",
-    });
-    expect(doc.target).toMatchObject({ kind: "run", workingDirectory });
-  });
+  test.each(["/srv/work", "../elsewhere", "packages/../core", "C:\\work"])(
+    "working-directory %p is accepted as authored: it needs no workspace root and is not contained",
+    (workingDirectory) => {
+      const doc = parseTaskSourceV4Document(v4Doc({ run: "echo hi", "working-directory": workingDirectory }), {
+        filePath: "/bundle/tasks/run.yml",
+      });
+      expect(doc.target).toMatchObject({ kind: "run", workingDirectory });
+    },
+  );
 
   test("working-directory must still be a non-empty string", () => {
     expectTaskSourceInvalid(
@@ -601,15 +602,18 @@ describe("task source v4 — version router (spec §3.4, D2-N2's exact routing t
         "version: 2\nschedule: '0 2 * * *'\ncommand:\n  - /usr/local/bin/backup.sh\n  - --force\n",
         2,
       ],
-    ] as const)("%s raises TASK_SCHEMA_VERSION_UNSUPPORTED with the floor's remedy, without converting it", (_label, yaml, version) => {
-      const filePath = "/bundle/tasks/legacy.yml";
-      const error = refusal(yaml, filePath);
-      expect(error.code).toBe("TASK_SCHEMA_VERSION_UNSUPPORTED");
-      expect(error.message).toBe(
-        `TASK_SCHEMA_VERSION_UNSUPPORTED: Task at ${filePath} uses task schema version ${version}; this release reads only version 4. ${belowFloorRemedy("This task file")}`,
-      );
-      expect(warnCalls).toEqual([]);
-    });
+    ] as const)(
+      "%s raises TASK_SCHEMA_VERSION_UNSUPPORTED with the floor's remedy, without converting it",
+      (_label, yaml, version) => {
+        const filePath = "/bundle/tasks/legacy.yml";
+        const error = refusal(yaml, filePath);
+        expect(error.code).toBe("TASK_SCHEMA_VERSION_UNSUPPORTED");
+        expect(error.message).toBe(
+          `TASK_SCHEMA_VERSION_UNSUPPORTED: Task at ${filePath} uses task schema version ${version}; this release reads only version 4. ${belowFloorRemedy("This task file")}`,
+        );
+        expect(warnCalls).toEqual([]);
+      },
+    );
 
     test("a v4 document with a retired schedule[].enabled raises TASK_SOURCE_INVALID with the floor's remedy, whatever the value", () => {
       for (const value of ["false", "true", "yes"]) {
@@ -642,20 +646,21 @@ describe("task source v4 — version router (spec §3.4, D2-N2's exact routing t
   // table B-16's own terse one-line summary): a NUMERIC version outside
   // {2, 3, 4} is still unambiguously a version number, so it takes the
   // migrate-hint path below, not this one.
-  test.each([
-    ["missing version", "uses: commands/review\n", "version is required and must be 4."],
-  ] as const)("D2-N2/B-16: %s routes to task source v4's OWN TASK_SOURCE_INVALID wording", (_label, yaml, detail) => {
-    const filePath = "/bundle/tasks/x.yml";
-    let error: unknown;
-    try {
-      parseTaskSource({ yaml, filePath });
-    } catch (cause) {
-      error = cause;
-    }
-    expect(error).toBeInstanceOf(UsageError);
-    expect((error as UsageError).code).toBe("TASK_SOURCE_INVALID");
-    expect((error as UsageError).message).toBe(`Invalid task source v4 at ${filePath}:1: ${detail}`);
-  });
+  test.each([["missing version", "uses: commands/review\n", "version is required and must be 4."]] as const)(
+    "D2-N2/B-16: %s routes to task source v4's OWN TASK_SOURCE_INVALID wording",
+    (_label, yaml, detail) => {
+      const filePath = "/bundle/tasks/x.yml";
+      let error: unknown;
+      try {
+        parseTaskSource({ yaml, filePath });
+      } catch (cause) {
+        error = cause;
+      }
+      expect(error).toBeInstanceOf(UsageError);
+      expect((error as UsageError).code).toBe("TASK_SOURCE_INVALID");
+      expect((error as UsageError).message).toBe(`Invalid task source v4 at ${filePath}:1: ${detail}`);
+    },
+  );
 
   // A defined version NUMBER outside {2, 3, 4} is unambiguously a version —
   // "unsupported", not "malformed" (spec §3.2.2's binding detail).
@@ -1066,15 +1071,16 @@ describe("task source v4 — optional output schema", () => {
   // alone; the workflow arm freezes a child plan without one). An authored
   // output: on those kinds was a silently unenforced contract; parse now
   // fails closed, mirroring with:'s target-kind restriction (D2-N1).
-  test.each([
-    ["run: echo hi", { run: "echo hi" }],
-  ])("output: on a non-command target (%s) is TASK_SOURCE_INVALID at field path output, naming the restriction", (_label, target) => {
-    const error = expectTaskSourceInvalid(
-      () => parseTaskSourceV4Document(v4Doc({ ...target, output: { type: "object" } }), { filePath: "/x.yml" }),
-      [/output/i, /command target/i],
-    );
-    expectTopLevelFieldPath(error.message, "output");
-  });
+  test.each([["run: echo hi", { run: "echo hi" }]])(
+    "output: on a non-command target (%s) is TASK_SOURCE_INVALID at field path output, naming the restriction",
+    (_label, target) => {
+      const error = expectTaskSourceInvalid(
+        () => parseTaskSourceV4Document(v4Doc({ ...target, output: { type: "object" } }), { filePath: "/x.yml" }),
+        [/output/i, /command target/i],
+      );
+      expectTopLevelFieldPath(error.message, "output");
+    },
+  );
 
   test("output: stays legal on uses: akm/command — the builtin command target consumes it too", () => {
     const doc = parseTaskSourceV4Document(
@@ -1252,17 +1258,18 @@ describe("task source v4 — top-level execution controls", () => {
 // ── Fixture-driven round trip (tests/fixtures/execution-contracts/tasks/v4/) ──
 
 describe("task source v4 fixtures (tests/fixtures/execution-contracts/tasks/v4/) parse per manifest.json's raw-parse expectations", () => {
-  test.each(
-    MANIFEST_FIXTURES.map((fixture) => [fixture.id, fixture] as const),
-  )("%s parses to the shape manifest.json pins", (_id, fixture) => {
-    const result = parseFixture(fixture);
-    expect(result.manualOnly).toBe(fixture.expected.manualOnly as never);
-    expect(result.schedule).toEqual(fixture.expected.schedule as never);
-    expect(result.target).toEqual(fixture.expected.target as never);
-    expect(result.inputs).toEqual(fixture.expected.inputs as never);
-    expect(result.output).toEqual(fixture.expected.output as never);
-    expect(result.env).toEqual(fixture.expected.env as never);
-    expect(result.execution).toEqual(fixture.expected.execution ?? {});
-    expect(Object.isFrozen(result)).toBe(true);
-  });
+  test.each(MANIFEST_FIXTURES.map((fixture) => [fixture.id, fixture] as const))(
+    "%s parses to the shape manifest.json pins",
+    (_id, fixture) => {
+      const result = parseFixture(fixture);
+      expect(result.manualOnly).toBe(fixture.expected.manualOnly as never);
+      expect(result.schedule).toEqual(fixture.expected.schedule as never);
+      expect(result.target).toEqual(fixture.expected.target as never);
+      expect(result.inputs).toEqual(fixture.expected.inputs as never);
+      expect(result.output).toEqual(fixture.expected.output as never);
+      expect(result.env).toEqual(fixture.expected.env as never);
+      expect(result.execution).toEqual(fixture.expected.execution ?? {});
+      expect(Object.isFrozen(result)).toBe(true);
+    },
+  );
 });

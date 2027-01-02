@@ -707,7 +707,7 @@ export class WorkflowRunsRepository {
       const run = db.prepare("SELECT workflow_ref, status FROM workflow_runs WHERE id = ?").get(input.runId) as
         | { workflow_ref: string; status: string }
         | undefined;
-      if (!run || run.status !== "active") {
+      if (run?.status !== "active") {
         throw new UsageError(
           `Workflow run ${input.runId} is not active; refusing to reserve a durable dispatch attempt.`,
           "RESOURCE_ALREADY_EXISTS",

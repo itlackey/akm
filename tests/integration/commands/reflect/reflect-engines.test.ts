@@ -279,21 +279,22 @@ describe("reflect repairs an invalid reply once, on every engine kind", () => {
     expect(completedEvent()).toMatchObject({ outputMode: "json_schema", repairAttempts: 1 });
   });
 
-  test.each(
-    TRANSPORTS,
-  )("%s: a reply still invalid after the repair fails and queues nothing", async (_name, transport) => {
-    const result = await reflect(transport, "invalid");
+  test.each(TRANSPORTS)(
+    "%s: a reply still invalid after the repair fails and queues nothing",
+    async (_name, transport) => {
+      const result = await reflect(transport, "invalid");
 
-    expect(result.ok).toBe(false);
-    if (result.ok) throw new Error("expected a failure");
-    expect(result).toMatchObject({ reason: "parse_error", engine: "contract" });
-    expect(result.stdout?.trim()).toBe(PROSE);
-    // The parser's own message, on a connection and a harness alike: improve feeds a failed reflect's error into later prompts.
-    expect(result.error).toBe("direct reflect response was not valid JSON");
-    expect(transport.prompts("invalid")).toHaveLength(2);
-    expect(listProposals(storage.stashDir)).toEqual([]);
-    expect(completedEvent()).toMatchObject({ ok: false, reason: "parse_error", repairAttempts: 1 });
-  });
+      expect(result.ok).toBe(false);
+      if (result.ok) throw new Error("expected a failure");
+      expect(result).toMatchObject({ reason: "parse_error", engine: "contract" });
+      expect(result.stdout?.trim()).toBe(PROSE);
+      // The parser's own message, on a connection and a harness alike: improve feeds a failed reflect's error into later prompts.
+      expect(result.error).toBe("direct reflect response was not valid JSON");
+      expect(transport.prompts("invalid")).toHaveLength(2);
+      expect(listProposals(storage.stashDir)).toEqual([]);
+      expect(completedEvent()).toMatchObject({ ok: false, reason: "parse_error", repairAttempts: 1 });
+    },
+  );
 });
 
 describe("a harness's environment", () => {

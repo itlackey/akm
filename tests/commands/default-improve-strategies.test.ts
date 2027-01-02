@@ -95,30 +95,27 @@ describe("default improve strategies (#552)", () => {
   });
 
   // #1130, #1129: quick, reflect-distill, thorough, catchup and proactive-maintenance were removed.
-  describe.each([
-    "quick",
-    "reflect-distill",
-    "thorough",
-    "catchup",
-    "proactive-maintenance",
-  ])("removed built-in %s (#1130)", (name) => {
-    test("with no user block, resolution fails with an error that names default", () => {
-      expect(() => resolveImproveStrategy(name, MINIMAL_CONFIG)).toThrow(/removed in 0\.10.*"default"/);
-    });
+  describe.each(["quick", "reflect-distill", "thorough", "catchup", "proactive-maintenance"])(
+    "removed built-in %s (#1130)",
+    (name) => {
+      test("with no user block, resolution fails with an error that names default", () => {
+        expect(() => resolveImproveStrategy(name, MINIMAL_CONFIG)).toThrow(/removed in 0\.10.*"default"/);
+      });
 
-    test("a user block of that name is a user-defined strategy that inherits default", () => {
-      const config: AkmConfig = {
-        ...MINIMAL_CONFIG,
-        improve: { strategies: { [name]: { processes: { reflect: { limit: 3 } } } } },
-      };
-      const selected = resolveImproveStrategy(name, config);
-      const def = resolveImproveStrategy("default", MINIMAL_CONFIG).config;
-      expect(selected.name).toBe(name);
-      expect(selected.config.processes?.reflect?.limit).toBe(3);
-      expect(selected.config.processes?.triage).toEqual(def.processes?.triage);
-      expect(selected.config.processes?.consolidate).toEqual(def.processes?.consolidate);
-    });
-  });
+      test("a user block of that name is a user-defined strategy that inherits default", () => {
+        const config: AkmConfig = {
+          ...MINIMAL_CONFIG,
+          improve: { strategies: { [name]: { processes: { reflect: { limit: 3 } } } } },
+        };
+        const selected = resolveImproveStrategy(name, config);
+        const def = resolveImproveStrategy("default", MINIMAL_CONFIG).config;
+        expect(selected.name).toBe(name);
+        expect(selected.config.processes?.reflect?.limit).toBe(3);
+        expect(selected.config.processes?.triage).toEqual(def.processes?.triage);
+        expect(selected.config.processes?.consolidate).toEqual(def.processes?.consolidate);
+      });
+    },
+  );
 
   test("no shipped strategy sets a removed improve knob (#1131)", () => {
     for (const key of ["antiCollapse", "p90ChunkSecondsDefault", "minPoolSize", "fidelityCheck", "lowValueFilter"]) {
