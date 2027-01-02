@@ -48,7 +48,7 @@ import { HarnessesSchema } from "./schema/harnesses";
 import { ImproveConfigSchema } from "./schema/improve";
 import { UsageConfigSchema } from "./schema/local-state";
 import { OutputConfigSchema } from "./schema/output";
-import { CURRENT_CONFIG_VERSION, nonEmptyString, nonNegativeNumber } from "./schema/primitives";
+import { bundleName, CURRENT_CONFIG_VERSION, nonEmptyString, nonNegativeNumber } from "./schema/primitives";
 import { ProjectsSchema, RulesListSchema } from "./schema/projects";
 import { SchedulerConfigSchema } from "./schema/scheduler";
 import { SearchConfigSchema } from "./schema/search";
@@ -112,33 +112,46 @@ export const AkmConfigShape = {
   // `extends: bundle//<path>` once materialized locally. Resolved in
   // `resolveExtendsChain` (./config.ts), not validated here (a bad ref
   // surfaces as a `ConfigError` at load, naming the ref).
-  extends: nonEmptyString.optional(),
+  extends: nonEmptyString.optional().meta({ description: "A config file this one adds to.", deprecated: true }),
   connections: ConnectionsSchema.optional(),
   harnesses: HarnessesSchema.optional(),
-  semanticSearchMode: z.enum(["off", "auto"]).default("off"),
+  semanticSearchMode: z
+    .enum(["off", "auto"])
+    .default("off")
+    .describe("Find assets by meaning as well as by words. Default: off."),
   embedding: EmbeddingConnectionConfigSchema.optional(),
-  registries: z.array(RegistryConfigEntrySchema).optional(),
+  registries: z
+    .array(RegistryConfigEntrySchema)
+    .optional()
+    .describe("The package registries akm searches and installs from."),
   // `bundles` + `defaultBundle` are the only source configuration shape. The
   // retired `stashDir`/`sources[]`/`installed[]` keys are rejected at load,
   // naming the 0.9.x `akm migrate apply` that converts them; there is no
   // runtime config translator. `defaultBundle` names the primary
   // bundle used for short-ref resolution.
   bundles: BundlesConfigSchema.optional(),
-  defaultBundle: nonEmptyString.optional(),
+  defaultBundle: bundleName.optional().describe("The bundle akm looks in first when an asset is named without one."),
   output: OutputConfigSchema.optional(),
-  defaultWriteTarget: nonEmptyString.optional(),
+  defaultWriteTarget: bundleName
+    .optional()
+    .describe("The bundle new assets are saved in when a command or a project names none."),
   // Named places the user works on (see ./schema/projects.ts); malformed pieces are dropped at load.
   projects: ProjectsSchema.optional(),
   // The rules of a session outside every project; a project lists its own.
-  rules: RulesListSchema.optional(),
+  rules: RulesListSchema.optional().describe("The rules that load in a folder outside every project, in this order."),
   // Settings for the akm plugins (Claude, Codex, OpenCode). The plugins read this file themselves and own
   // the keys and their validation; akm only keeps the section and never warns about what is inside it.
-  plugins: z.record(z.string(), z.unknown()).optional(),
+  plugins: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe("Settings of the akm plugins for Claude Code, Codex and OpenCode, each with a key of its own."),
   search: SearchConfigSchema.optional(),
   feedback: FeedbackConfigSchema.optional(),
   usage: UsageConfigSchema.optional(),
   upgrade: UpgradeConfigSchema.optional(),
-  archiveRetentionDays: nonNegativeNumber.optional(),
+  archiveRetentionDays: nonNegativeNumber
+    .optional()
+    .describe("Days until a suggested change nobody decided on is archived; 0 keeps it. Default: 90."),
   improve: ImproveConfigSchema.optional(),
   workflow: WorkflowConfigSchema.optional(),
   // Host-local scheduler grants. Inherited layers are stripped by

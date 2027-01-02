@@ -349,6 +349,7 @@ export const routes = [
     assets.bundleFiles({ bundle: text(query, "bundle"), path: text(query, "path"), hidden: flag(query, "hidden") }),
   ),
   get("/api/config", () => config.get()),
+  get("/api/config/settings", () => config.settings()),
   get("/api/setup/detect", () => setup.detect()),
   get("/api/proposals", (query) =>
     proposals.list({

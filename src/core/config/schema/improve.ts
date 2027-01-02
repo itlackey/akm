@@ -9,7 +9,15 @@
  */
 import { z } from "zod";
 import { ImproveProfileConfigSchema } from "./improve-processes";
-import { engineName, LlmInvocationOverridesSchema, nonEmptyString, nonNegativeNumber, positiveInt } from "./primitives";
+import {
+  connectionName,
+  engineName,
+  harnessName,
+  LlmInvocationOverridesSchema,
+  nonEmptyString,
+  nonNegativeNumber,
+  positiveInt,
+} from "./primitives";
 
 // ── Improve top-level (event retention, salience, state GC) ────────────────
 
@@ -28,7 +36,10 @@ const ImproveStateGcSchema = z
      * event's `pending` counts show what a delete would remove. Deprecated;
      * removed in 0.11 (see STABILITY.md).
      */
-    collect: z.boolean().optional(),
+    collect: z
+      .boolean()
+      .optional()
+      .meta({ description: "Delete the learning state of assets that are gone.", deprecated: true }),
   })
   .passthrough();
 
@@ -39,11 +50,16 @@ const ImproveStateGcSchema = z
  */
 export const ImproveWhereSchema = z
   .object({
-    connection: nonEmptyString.optional(),
-    harness: nonEmptyString.optional(),
-    model: nonEmptyString.optional(),
+    connection: connectionName
+      .optional()
+      .describe("The connection this part of improve uses, over improve.connection."),
+    harness: harnessName.optional().describe("The harness this part of improve runs on, over improve.harness."),
+    model: nonEmptyString.optional().describe("The model this part of improve uses: an alias or a model's name."),
     llm: LlmInvocationOverridesSchema.optional(),
-    timeoutMs: z.union([positiveInt, z.null()]).optional(),
+    timeoutMs: z
+      .union([positiveInt, z.null()])
+      .optional()
+      .describe("How long one model call of this part of improve may take, in milliseconds; null for no limit."),
   })
   .passthrough();
 
@@ -66,18 +82,21 @@ export const ImproveConfigSchema = z
      * `false`: background learning is off on this host. `akm improve` and `akm proposal extract` do nothing, whoever
      * runs them. `akm setup --learning off` writes it and `on` removes it. Absent means on.
      */
-    enabled: z.boolean().optional(),
-    /** The strategy `akm improve` runs when `--strategy` names none. */
-    strategy: engineName.optional(),
-    /** Where improve's model work runs: a connection, or a harness, over the default. */
-    connection: nonEmptyString.optional(),
-    harness: nonEmptyString.optional(),
+    enabled: z
+      .boolean()
+      .optional()
+      .describe("Background learning: improve assets and learn from sessions. Default: true."),
+    strategy: engineName.optional().describe("The strategy akm improve runs when a run names none."),
+    connection: connectionName.optional().describe("The connection all of improve's model work uses."),
+    harness: harnessName.optional().describe("The harness all of improve's model work runs on."),
     /** Where each improve process runs, over `connection` / `harness` above. */
     processes: ImproveProcessesSchema.optional(),
     /** Where the judge of the reflect and distill quality gates runs, over `connection` / `harness` above (not over the process's own settings, which are the writer's). */
-    qualityGate: ImproveWhereSchema.optional(),
+    qualityGate: ImproveWhereSchema.optional().meta({ deprecated: true }),
     strategies: z.record(engineName, ImproveProfileConfigSchema).optional(),
-    eventRetentionDays: nonNegativeNumber.optional(),
+    eventRetentionDays: nonNegativeNumber
+      .optional()
+      .describe("Days to keep akm's event history; 0 keeps it all. Default: 90."),
     salience: ImproveSalienceSchema.optional(),
     stateGc: ImproveStateGcSchema.optional(),
   })

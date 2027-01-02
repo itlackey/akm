@@ -6,6 +6,7 @@
 
 <script lang="ts">
   import { onDestroy } from "svelte";
+  import type { Setting } from "./all-settings-model";
   import type { Answer } from "./answers.svelte";
   import { appHref } from "./client";
   import Connections from "./Connections.svelte";
@@ -17,6 +18,7 @@
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
+  import type { RuleChoices } from "./projects-model";
   import type { SettingsBundleResponse, SettingsConfig } from "./settings-presenter";
   import type { Health } from "./state/health.svelte";
   import type { SoftwareSnapshot } from "./state/software.svelte";
@@ -29,6 +31,8 @@
     config,
     health,
     software,
+    settings,
+    rules,
   }: {
     route: string;
     query: URLSearchParams;
@@ -37,6 +41,8 @@
     config?: Answer<SettingsConfig>;
     health?: Health;
     software?: Answer<SoftwareSnapshot>;
+    settings?: Answer<Setting[]>;
+    rules?: Answer<RuleChoices>;
   } = $props();
 
   const listing = $derived(bundles.current);
@@ -89,6 +95,14 @@
     {#if route === "bundles" && listing}<SettingsBundles {listing} {query} {reload} />{/if}
   {/if}
   {#if configuration?.current && bundles.current}<div hidden={route !== "config"}>
-      <SettingsConfiguration config={configuration.current} listing={bundles.current} {query} {reload} {saved} />
+      <SettingsConfiguration
+        config={configuration.current}
+        listing={bundles.current}
+        {query}
+        {settings}
+        {rules}
+        {reload}
+        {saved}
+      />
     </div>{/if}
 </div>

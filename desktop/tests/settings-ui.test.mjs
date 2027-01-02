@@ -213,17 +213,18 @@ test("Configuration: a group is saved alone, the edits of the others stay, and t
   await days.fill("");
   await expect(days).not.toHaveAttribute("aria-invalid");
 
-  // All settings: every one in use is listed and can be filtered, and nothing on the page is wider than it.
+  // All settings: a line for each thing that is set, and for nothing else.
   await sections.getByRole("link", { name: "All settings" }).click();
-  const inUse = page.getByRole("table", { name: "All settings in use" }).locator("tbody tr");
-  const reason = inUse.filter({ hasText: /^feedback\.requireReason\s*false\s*config\.json/ });
+  const inUse = page.getByRole("table", { name: "Settings in use" }).locator("tbody tr");
+  const reason = inUse.filter({ hasText: /^feedback\.requireReason\s*false/ });
   await expect(reason).toBeVisible();
+  await expect(inUse.filter({ hasText: "archiveRetentionDays" })).toHaveCount(0);
   const filter = page.getByRole("searchbox", { name: "Filter the settings" });
   await filter.fill("requirereason");
   await expect(inUse).toHaveCount(1);
   await expect(reason).toBeVisible();
   await filter.fill("no such setting");
-  await expect(inUse).toHaveText("No setting matches “no such setting”.");
+  await expect(page.getByText("No setting matches “no such setting”.")).toBeVisible();
   await filter.fill("");
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
@@ -259,7 +260,8 @@ test("Settings: leaving unsaved changes asks first, and moving inside Settings k
   await page.getByLabel("Where the model runs").selectOption({ label: "Another endpoint" });
   await page.getByLabel("Model", { exact: true }).fill("synthetic-model");
   await sections.getByRole("link", { name: "All settings" }).click();
-  await page.getByLabel("Key", { exact: true }).fill("improve.enabled");
+  await page.getByRole("link", { name: "defaultBundle" }).click();
+  await page.getByLabel("Value", { exact: true }).selectOption("shared");
 
   // Another group and another part of Settings lose nothing, so nothing is asked, and each group says it has changes.
   // So does the tab, where nothing of the form is on the page.
@@ -275,7 +277,7 @@ test("Settings: leaving unsaved changes asks first, and moving inside Settings k
   await sections.getByRole("link", { name: /^Semantic search/ }).click();
   await expect(page.getByLabel("Model", { exact: true })).toHaveValue("synthetic-model");
   await sections.getByRole("link", { name: /^All settings/ }).click();
-  await expect(page.getByLabel("Key", { exact: true })).toHaveValue("improve.enabled");
+  await expect(page.getByRole("row", { name: /^defaultBundle Not saved shared/ })).toBeVisible();
   await sections.getByRole("link", { name: /^Library defaults/ }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole("combobox", { name: "Section", exact: true }).locator("option")).toHaveText([
@@ -446,4 +448,112 @@ test("Settings: the tabs keep their place from section to section, and each sect
   }
   for (const key of ["top", "left", "width"])
     assert.equal(new Set(places.map((place) => place[key])).size, 1, `${key}: ${JSON.stringify(places)}`);
+});
+
+test("All settings: add one from the list, change it, remove it, and choose the rules", {
+  timeout: 180000,
+}, async (t) => {
+  const { server, page, errors } = await session(t, {
+    configureFixture: async (fixture) => {
+      const rules = path.join(path.dirname(path.dirname(fixture.documentPath)), "rules");
+      await mkdir(rules, { recursive: true });
+      for (const name of ["first", "second"])
+        await writeFile(path.join(rules, `${name}.md`), `---\ndescription: The ${name} rule\n---\n# Rule\n`);
+      const file = path.join(fixture.root, "config/config.json");
+      const config = JSON.parse(await readFile(file, "utf8"));
+      config.upgrade = { channel: "next" };
+      config.improve = { ...config.improve, connection: "gone" };
+      config.plugins = { apiToken: "synthetic" };
+      config.harnesses = {
+        ...config.harnesses,
+        fake: { ...config.harnesses?.fake, args: ["http://user:pass@proxy.example"] },
+      };
+      config.embedding = { queryTemplate: "Instruct: find it\nQuery: {text}" };
+      await writeFile(file, JSON.stringify(config));
+    },
+  });
+  const save = page.getByRole("button", { name: "Save changes" });
+  const add = page.getByRole("button", { name: "Add setting" });
+  const value = page.getByLabel("Value", { exact: true });
+  const line = (key) => page.getByRole("row", { name: new RegExp(`^${key.replaceAll(".", "\\.")} `) });
+  const back = () => page.getByRole("link", { name: "Back to all settings" }).click();
+  const choose = async (key, words = key) => {
+    await page.getByRole("link", { name: "Add a setting" }).click();
+    await page.getByLabel("Find a setting to add").fill(words);
+    await page.getByRole("link", { name: key, exact: true }).click();
+  };
+  await open(page, server, "/settings/config?section=advanced-settings");
+
+  // A name that no longer exists is marked, and a value akm hides can only be replaced.
+  await expect(line("improve.connection")).toContainText("Not found");
+  await expect(line("plugins.apiToken")).toContainText("Hidden");
+  await page.getByRole("link", { name: "plugins.apiToken" }).click();
+  await expect(value).toHaveValue("");
+  await back();
+
+  // Enter without a change saves nothing: the list akm hides is as it was.
+  await page.getByRole("link", { name: "harnesses.fake.args" }).click();
+  await value.press("Enter");
+  await expect(said(page, /saved|No setting/)).toHaveCount(0);
+  await back();
+
+  // A text keeps its lines and its spaces.
+  await page.getByRole("link", { name: "embedding.queryTemplate" }).click();
+  await value.fill("Instruct: look\nQuery: ");
+  await save.click();
+  await expect.poll(async () => (await configOf(server)).embedding?.queryTemplate).toBe("Instruct: look\nQuery: ");
+  await back();
+
+  // Found by what it does; it needs a value, and a value akm refuses is said at it.
+  await choose("archiveRetentionDays", "nobody decided");
+  await add.click();
+  await expect(value).toBeFocused();
+  await expect(value).toHaveAccessibleDescription(/Enter a value\.$/);
+  await value.fill("-1");
+  await add.click();
+  await expect(value).toBeFocused();
+  await expect(value).toHaveAccessibleDescription(/Enter 0 or more\.$/);
+
+  // Left unsaved it is in the list, and Cancel takes it out.
+  await back();
+  await expect(line("archiveRetentionDays")).toContainText("Not saved");
+  await page.getByRole("link", { name: "archiveRetentionDays" }).click();
+  await page.getByRole("link", { name: "Cancel" }).click();
+  await expect(line("archiveRetentionDays")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /unsaved change/ })).toHaveCount(0);
+
+  await choose("archiveRetentionDays");
+  await value.fill("30");
+  await add.click();
+  await expect.poll(async () => (await configOf(server)).archiveRetentionDays).toBe(30);
+  await expect(add).toHaveCount(0);
+
+  // Back at what is saved is no change.
+  await value.fill("31");
+  await expect(save).toBeVisible();
+  await value.fill("30");
+  await expect(save).toHaveCount(0);
+  await back();
+
+  // A removed one leaves nothing behind.
+  await page.getByRole("link", { name: "upgrade.channel" }).click();
+  await page.getByRole("button", { name: "Remove setting…" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove setting" }).click();
+  await expect(line("archiveRetentionDays")).toBeVisible();
+  await expect(page.getByRole("row", { name: /^upgrade/ })).toHaveCount(0);
+  assert.equal((await configOf(server)).upgrade?.channel, undefined);
+
+  // The rules are chosen from those there are, in an order.
+  await choose("rules");
+  const rules = page.getByRole("group", { name: "Rules to load" });
+  await expect(rules).toContainText("Added with none chosen, no rules load.");
+  await rules.getByRole("checkbox", { name: /^rules\/second/ }).check();
+  await rules.getByRole("checkbox", { name: /^rules\/first/ }).check();
+  await add.click();
+  await expect.poll(async () => (await configOf(server)).rules).toEqual(["rules/second", "rules/first"]);
+  await expect(rules).toContainText("Loads now: rules/second, rules/first");
+  const config = await configOf(server);
+  assert.equal(config.plugins.apiToken, "synthetic", "a hidden value is left as it was");
+  assert.deepEqual(config.harnesses.fake.args, ["http://user:pass@proxy.example"]);
+  assert.deepEqual(errors, []);
 });

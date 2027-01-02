@@ -12,6 +12,6 @@ import { z } from "zod";
 
 export const FeedbackConfigSchema = z
   .object({
-    requireReason: z.boolean().optional(),
+    requireReason: z.boolean().optional().describe("Refuse negative feedback that gives no reason. Default: true."),
   })
   .passthrough();

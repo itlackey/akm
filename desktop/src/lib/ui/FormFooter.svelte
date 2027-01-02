@@ -14,6 +14,7 @@
     problems = 0,
     busy,
     cancelHref,
+    cancelled,
     discard,
   }: {
     /** The button that saves: "Save connection". */
@@ -24,6 +25,8 @@
     busy: boolean;
     /** Where Cancel leads: the form adds something. */
     cancelHref?: string | undefined;
+    /** Cancel was pressed, in a form whose text is kept when its page is left. */
+    cancelled?: () => void;
     /** Puts back what is saved. */
     discard?: () => void;
   } = $props();
@@ -34,7 +37,7 @@
     {:else if !cancelHref}<span class="muted sr-only-phone" role="status">{plural(changes, "unsaved change")}</span
       >{/if}
     <div class="btn-row">
-      {#if cancelHref}<a class="btn btn-secondary" href={cancelHref}>Cancel</a>
+      {#if cancelHref}<a class="btn btn-secondary" href={cancelHref} onclick={cancelled}>Cancel</a>
       {:else}<button type="button" class="btn-secondary" disabled={busy} onclick={discard}>Discard changes</button
         >{/if}<button type="submit" disabled={busy}
         >{#if busy}<span class="spinner" aria-hidden="true"></span> Saving…{:else}{save}{/if}</button

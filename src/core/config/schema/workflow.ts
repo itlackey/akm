@@ -31,7 +31,11 @@ import { positiveInt } from "./primitives";
  */
 export const WorkflowConfigSchema = z
   .object({
-    maxConcurrency: positiveInt.optional(),
-    defaultMapConcurrency: positiveInt.optional(),
+    maxConcurrency: positiveInt
+      .optional()
+      .meta({ description: "How many parts of a workflow run at once, 1 to 64.", deprecated: true }),
+    defaultMapConcurrency: positiveInt
+      .optional()
+      .meta({ description: "How many items a map step works on at once when it names no number.", deprecated: true }),
   })
   .passthrough();

@@ -5,7 +5,7 @@
 import { redirect } from "@sveltejs/kit";
 import { ask, shown } from "../../../lib/answers.svelte";
 import { appHref } from "../../../lib/client";
-import { SEMANTIC_SEARCH } from "../../../lib/settings-presenter";
+import { ALL_SETTINGS, SEMANTIC_SEARCH } from "../../../lib/settings-presenter";
 import { askHealth } from "../../../lib/state/health.svelte";
 import { askSoftware } from "../../../lib/state/software.svelte";
 import { askBundles } from "../../../lib/state/workspace.svelte";
@@ -27,8 +27,13 @@ export const load: PageLoad = async ({ params, url }) => {
     }
     case "config": {
       const config = ask("/config");
-      await shown(config, askBundles());
-      return { config };
+      if (url.searchParams.get("section") !== ALL_SETTINGS) {
+        await shown(config, askBundles());
+        return { config };
+      }
+      const all = { settings: ask("/config/settings"), rules: ask("/rules/choices", { project: "none" }) };
+      await shown(config, askBundles(), all.settings, all.rules);
+      return { config, ...all };
     }
     default:
       // The shell's list, which every page gets.

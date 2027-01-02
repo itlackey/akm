@@ -26,7 +26,7 @@ import {
 import { getConfigValueSource, resolveConfigRefSource } from "../core/config/config-extends";
 import { resolveConfiguredSources } from "../core/config/config-sources";
 import { configGet, configSet, configUnset } from "../core/config/config-walker";
-import { isEnvReference } from "../core/config/schema/primitives";
+import { isApiKeyReference } from "../core/config/schema/primitives";
 import { UsageError } from "../core/errors";
 import { getConfigPath } from "../core/paths";
 import { isInferredSecretName } from "../core/redaction";
@@ -103,10 +103,10 @@ function isCredentialKey(key: string): boolean {
   return isInferredSecretName(key.replace(/-/g, "_")) || /^(?:proxy-)?authorization$/i.test(key);
 }
 
-/** A credential's value is never shown; an environment reference to it is (it names where the value lives). */
+/** A credential's value is never shown; a reference to it is (it names where the value lives). */
 function redactConfigValue(value: unknown, path: string[] = []): unknown {
   const key = path.at(-1);
-  if (typeof value === "string" && key !== undefined && isCredentialKey(key) && !isEnvReference(value))
+  if (typeof value === "string" && key !== undefined && isCredentialKey(key) && !isApiKeyReference(value))
     return undefined;
   if (typeof value === "string" && isRegistryUrlPath(path)) return formatRegistryUrl(value);
   if (Array.isArray(value)) return value.map((child, index) => redactConfigValue(child, [...path, String(index)]));
