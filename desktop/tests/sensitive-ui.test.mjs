@@ -111,6 +111,8 @@ test("the buttons of a new protected file stay in sight, and leave room for the 
   ]) {
     await go(page, `/library/new-sensitive?kind=${kind}&bundle=personal`);
     const create = page.getByRole("button", { name: `Create ${noun}`, exact: true });
+    // The form before it stays until this one is ready.
+    await expect(create).toBeVisible();
     const contents = page.getByLabel("File contents");
     await contents.fill("A=1\n".repeat(60));
     for (const [width, height] of [
