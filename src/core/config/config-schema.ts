@@ -49,7 +49,7 @@ import { ImproveConfigSchema } from "./schema/improve";
 import { UsageConfigSchema } from "./schema/local-state";
 import { OutputConfigSchema } from "./schema/output";
 import { CURRENT_CONFIG_VERSION, nonEmptyString, nonNegativeNumber } from "./schema/primitives";
-import { ProjectsSchema } from "./schema/projects";
+import { ProjectsSchema, RulesListSchema } from "./schema/projects";
 import { SchedulerConfigSchema } from "./schema/scheduler";
 import { SearchConfigSchema } from "./schema/search";
 import { SetupConfigSchema } from "./schema/setup";
@@ -129,6 +129,8 @@ export const AkmConfigShape = {
   defaultWriteTarget: nonEmptyString.optional(),
   // Named places the user works on (see ./schema/projects.ts); malformed pieces are dropped at load.
   projects: ProjectsSchema.optional(),
+  // The rules of a session outside every project; a project lists its own.
+  rules: RulesListSchema.optional(),
   // Settings for the akm plugins (Claude, Codex, OpenCode). The plugins read this file themselves and own
   // the keys and their validation; akm only keeps the section and never warns about what is inside it.
   plugins: z.record(z.string(), z.unknown()).optional(),

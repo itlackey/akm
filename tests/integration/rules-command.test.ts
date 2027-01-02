@@ -207,7 +207,7 @@ describe("which bundles are read", () => {
     rule(otherDir, "other-shared");
     rule(offDir, "off-shared");
   });
-  const bundles = (project: Record<string, unknown> = {}) =>
+  const bundles = (project: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) =>
     configure({
       defaultBundle: "main",
       bundles: {
@@ -217,6 +217,7 @@ describe("which bundles are read", () => {
         off: { path: offDir, enabled: false },
       },
       projects: { acme: { paths: [acmeDir], ...project }, globex: {} },
+      ...extra,
     });
 
   test("with a project and no from: the default bundle and the write bundle, once each; no other bundle", async () => {
@@ -307,6 +308,57 @@ describe("which bundles are read", () => {
         "other//rules/other-shared",
       ]);
       expect(refs(await rules("--project", "acme", "--filter", "project=acme"))).toEqual(["rules/acme/development"]);
+      expect(refs(await rules("--project", "none"))).toEqual(["rules/shared"]);
+    });
+  });
+
+  describe("the top-level rules list", () => {
+    const listing = (list: string[], acme: Record<string, unknown> = {}) => bundles(acme, { rules: list });
+
+    test("outside every project: exactly the listed rules, in list order, from any enabled bundle", async () => {
+      listing(["team//rules/team-shared", "rules/shared"]);
+      rule(stashDir, "unlisted");
+      const outside = tmp("rules-cmd-outside");
+      const original = process.cwd;
+      process.cwd = () => outside;
+      try {
+        const result = await rules();
+        expect(refs(result)).toEqual(["team//rules/team-shared", "rules/shared"]);
+        expect(result.project).toBeUndefined();
+      } finally {
+        process.cwd = original;
+      }
+      expect(refs(await rules("--project", "none"))).toEqual(["team//rules/team-shared", "rules/shared"]);
+    });
+
+    test("a project never takes it, with a list of its own or without", async () => {
+      listing(["team//rules/team-shared"]);
+      expect(refs(await rules("--project", "acme"))).toEqual(["rules/acme/development", "rules/shared"]);
+      listing(["team//rules/team-shared"], { rules: ["rules/shared"] });
+      expect(refs(await rules("--project", "acme"))).toEqual(["rules/shared"]);
+    });
+
+    test("--from or --filter selects instead of the list, as for a project's", async () => {
+      listing(["team//rules/team-shared"]);
+      expect(refs(await rules("--project", "none", "--from", "other"))).toEqual(["other//rules/other-shared"]);
+      expect(refs(await rules("--project", "none", "--filter", "project="))).toEqual(["rules/shared"]);
+    });
+
+    test("a ref that does not load warns, naming the top-level list, and is skipped", async () => {
+      listing(["rules/nope", "rules/shared"]);
+      const { code, stdout, stderr } = await runCliCapture(["rules", "--project", "none", "--format", "json"]);
+      expect(code).toBe(0);
+      expect(refs(JSON.parse(stdout) as RulesOutput)).toEqual(["rules/shared"]);
+      expect(stderr).toContain(
+        'Skipping rule "rules/nope" listed by the top-level `rules`: no enabled bundle holds it.',
+      );
+    });
+
+    test("`akm config set rules` writes it", async () => {
+      bundles();
+      rule(stashDir, "unlisted");
+      expect((await runCliCapture(["config", "set", "rules", '["rules/shared"]'])).code).toBe(0);
+      resetConfigCache();
       expect(refs(await rules("--project", "none"))).toEqual(["rules/shared"]);
     });
   });

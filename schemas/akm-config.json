@@ -593,6 +593,14 @@
         "additionalProperties": {}
       }
     },
+    "rules": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
     "plugins": {
       "type": "object",
       "propertyNames": {
@@ -2529,6 +2537,14 @@
               }
             },
             "additionalProperties": {}
+          }
+        },
+        "rules": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "plugins": {

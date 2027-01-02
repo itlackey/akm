@@ -1069,6 +1069,19 @@ what akm reads and writes there:
 
 See [Projects in the CLI reference](cli.md#projects) for how a call chooses one.
 
+### Rules outside every project
+
+`rules` at the top level of the config lists the rules a session loads when no project applies:
+
+```jsonc
+"rules": ["rules/software-engineering", "team//rules/review"]
+```
+
+It reads like a project's `rules`: exactly those, in that order, from any enabled bundle, and a ref
+that does not load warns and is skipped. A project never takes this list, whether or not it has one
+of its own. Without it, a session outside every project loads the default bundle's rules that name
+no project.
+
 ## Registries
 
 `registries` (top-level array, distinct from `bundles`) lists remote package

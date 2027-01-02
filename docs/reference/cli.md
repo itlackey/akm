@@ -2469,7 +2469,8 @@ Assets in the bundle's top-level `rules/` folder are `rule` assets: short bullet
 agent rules (see [Project Rules](../guides/author-bundles.md#project-rules)); a `rules`
 folder deeper down (`docs/rules/`) is not. A rule applies when its frontmatter `project`
 equals the value the project in force writes as `project` (its `write.metadata.project`,
-default its name) or it has none (shared); with no project, only shared rules apply. If the
+default its name) or it has none (shared); with no project, only shared rules apply (`akm rules`
+takes the config's top-level [`rules`](configuration.md#rules-outside-every-project) list instead, when there is one). If the
 selection's own `project` filter is in force, that filter decides and the comparison is
 skipped. In search and curate, rules are ordinary hits: nothing is added to a page for them,
 and they follow `--from`, `--filter`, `--since`/`--until`, disabled bundles and `--belief`
@@ -2501,7 +2502,7 @@ akm rules --filter team=platform --format text
 | `--from <bundle>` | the project's `from` | Bundle name (repeatable), replacing the project's `from` (and, with `--filter`, the project's `rules` list: today's selection applies). `local`, `registry` and `all` do not apply to rules: they are ignored with one warning and the default below is read. A disabled or unknown bundle is a usage error |
 | `--filter <key>=<value>` | the project's `filters` | Repeatable frontmatter filter with the matching of `akm search --filter`, replacing the project's `filters` (and the project's `rules` list: today's selection applies) |
 
-**A project's rules list.** A project with `rules` (a list of refs) gets exactly those rules, in list order, and `project:` frontmatter is not consulted. Each ref resolves as `akm show` resolves it (the default bundle first, then the configured order) and may come from any enabled bundle; the project's `from` and `filters` do not touch the list. An explicit `--from` or `--filter` selects as below instead, and `--project none` means no project, so no list. A listed ref that no enabled bundle holds, that is not a rule, or that is proposed warns once on stderr and is skipped; the other rules still load and the exit code is 0. A rule listed twice loads once, at its first position. `bundles` is the distinct bundles of the returned rules in first-appearance order, and may be empty.
+**A project's rules list.** A project with `rules` (a list of refs) gets exactly those rules, in list order, and `project:` frontmatter is not consulted. Each ref resolves as `akm show` resolves it (the default bundle first, then the configured order) and may come from any enabled bundle; the project's `from` and `filters` do not touch the list. An explicit `--from` or `--filter` selects as below instead, and `--project none` means no project, so not the project's list. With no project, the config's top-level [`rules`](configuration.md#rules-outside-every-project) list is used the same way. A listed ref that no enabled bundle holds, that is not a rule, or that is proposed warns once on stderr and is skipped; the other rules still load and the exit code is 0. A rule listed twice loads once, at its first position. `bundles` is the distinct bundles of the returned rules in first-appearance order, and may be empty.
 
 **Which bundles supply rules.** A rule is an instruction the agent obeys, so only bundles you
 named supply them. With `--from`, those bundles; else the project's `from`; else, with a
