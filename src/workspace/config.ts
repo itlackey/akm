@@ -21,6 +21,7 @@ import {
   resolveSecret,
 } from "../core/config/config";
 import { parseConfigText, readConfigText } from "../core/config/config-io";
+import { configSettings, settingAt } from "../core/config/config-settings";
 import { storedCredential, writeCredential } from "../core/config/credentials";
 import { ConnectionSchema } from "../core/config/schema/connections";
 import { dropUnusableProjects, NO_PROJECT, type ProjectConfig } from "../core/config/schema/projects";
@@ -42,6 +43,8 @@ interface ConfigEntry {
   value: unknown;
   /** `default`, `file` (this install's config.json) or `extends:<ref>`; `null` when the key cannot be traced. */
   source: string | null;
+  /** The value holds a credential, which is masked or left out here: it can be replaced, and never written back. */
+  hidden?: true;
 }
 
 /** Flatten to dotted leaf paths. Arrays and empty objects are leaves, matching how config layers merge. */
@@ -89,10 +92,14 @@ export function get() {
   const leaves: Array<{ path: string[]; value: unknown }> = [];
   configLeaves(effective, [], leaves);
   const sourceOf = configSources();
+  const saved = (path: string[]) =>
+    path.reduce<unknown>((value, key) => (isRecord(value) ? value[key] : undefined), live);
+  const holds = (path: string[], value: unknown) => saved(path) === undefined || isDeepStrictEqual(saved(path), value);
   const entries: ConfigEntry[] = leaves.map(({ path, value }) => ({
     path: path.join("."),
     value,
     source: sourceOf(path),
+    ...(holds(path, value) ? {} : { hidden: true }),
   }));
   const named = (entries: unknown) =>
     Object.entries((entries ?? {}) as Record<string, unknown>).map(([name, entry]) => ({
@@ -141,6 +148,22 @@ export function get() {
     harnesses: named(effective.harnesses),
     env,
   };
+}
+
+/**
+ * What each setting takes, for a host that draws a control for it: every one that has a key of its own, then those
+ * this config holds under a name. One under a name with a dot is left out, as `change` cannot reach it by its key.
+ */
+export function settings() {
+  const known = configSettings();
+  const keys = new Set(known.map((setting) => setting.key));
+  const live: Record<string, unknown> = { ...loadConfig() };
+  const leaves: Array<{ path: string[]; value: unknown }> = [];
+  configLeaves(live, [], leaves);
+  const named = leaves.flatMap(({ path }) =>
+    keys.has(path.join(".")) || path.some((name) => name.includes(".")) ? [] : (settingAt(path, live) ?? []),
+  );
+  return [...known, ...named];
 }
 
 /**

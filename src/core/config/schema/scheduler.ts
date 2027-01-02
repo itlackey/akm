@@ -20,6 +20,11 @@ export const SchedulerConfigSchema = z
      * schedules. Absent when the host has never chosen: `akm task sync` then
      * takes the akm-written rows already installed as the choice and writes it.
      */
-    enabled: z.array(z.union([nonEmptyString, LegacySchedulerActivationSchema])).optional(),
+    enabled: z
+      .array(z.union([nonEmptyString, LegacySchedulerActivationSchema]))
+      .optional()
+      .describe(
+        "The tasks scheduled on this computer. akm task enable and akm task disable change it and the schedule together.",
+      ),
   })
   .passthrough();

@@ -17,6 +17,10 @@
     project,
     name,
     busy,
+    legend = "Rules to load",
+    hint = rules.length
+      ? "Only these rules load, in this order."
+      : "With none chosen, the project loads its own rules and the shared ones.",
   }: {
     /** The refs to write, in load order; empty: automatic selection. */
     rules: string[];
@@ -27,6 +31,8 @@
     /** The name in the form, for the automatic-selection sentence. */
     name: string;
     busy: boolean;
+    legend?: string;
+    hint?: string;
   } = $props();
 
   let announce = $state(""),
@@ -72,11 +78,8 @@
 </script>
 
 <fieldset class="field wide rules" bind:this={fieldset}>
-  <legend class="field-label">Rules to load</legend>
-  <p class="field-hint">
-    {#if rules.length}Only these rules load, in this order.{:else}With none chosen, the project loads its own rules and
-      the shared ones.{/if}
-  </p>
+  <legend class="field-label">{legend}</legend>
+  <p class="field-hint">{hint}</p>
   {#if choices && offered.error}<ErrorBlock
       title="The rules could not load"
       error={offered.error}

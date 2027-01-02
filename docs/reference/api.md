@@ -124,7 +124,7 @@ are ignored) and returns plain JSON-safe data without a CLI envelope; failures r
 | `documents` | `readSource`, `save`, `createKnowledge`, `createFile`, `check`, `frontmatter`, `applyFrontmatter`, `copy`, `retire` |
 | `proposals` | `list`, `get`, `recentChanges`, `accept`, `reject`, `revert`, `reopen`, `acceptMany`, `rejectMany` |
 | `bundles` | `list`, `add`, `remove`, `update`, `index`, `rename`, `setSettings`, `commit`, `status`, `pull`, `push`, `sync`, `checkouts`, `removeCheckout` |
-| `config` | `get`, `change`, `changeProjects`, `saveConnection`, `removeConnection`, `saveEmbedding`, `webSettings` |
+| `config` | `get`, `settings`, `change`, `changeProjects`, `saveConnection`, `removeConnection`, `saveEmbedding`, `webSettings` |
 | `feedback` | `record` |
 | `setup` | `detect`, `apply` (first-run setup: the library, and the agent programs akm may use; `akm bundle create`, `akm setup --yes --harness`) |
 | `sensitive` | `describe`, `readValue`, [`resolveEnvironment`](../guides/hosted-bundles.md), `save`, `remove` (the two read operations `readValue` and `resolveEnvironment` can return secrets) |

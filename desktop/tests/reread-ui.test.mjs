@@ -752,11 +752,10 @@ test("Configuration: a section being saved hides neither another one's changes n
   await days.fill(typed);
   await section("All settings").click();
   const release = await hold(page, api("/config/set"), (route) => route.fulfill(REFUSED));
-  const form = page.locator('section[aria-labelledby="advanced-settings"] form');
-  await form.locator("input").nth(0).fill("output.format");
-  await form.locator("input").nth(1).fill("text");
-  await form.getByRole("button", { name: "Save setting" }).click();
-  for (const field of await form.locator("input").all()) await expect(field).toBeDisabled();
+  const bundle = page.getByLabel("defaultBundle", { exact: true });
+  await bundle.selectOption("shared");
+  await button(page, "Save changes").click();
+  await expect(bundle).toBeDisabled();
   const projects = page
     .getByRole("navigation", { name: "Primary navigation" })
     .getByRole("link", { name: /^Projects/ });

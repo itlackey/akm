@@ -6,17 +6,21 @@
 
 <script lang="ts">
   import { onDestroy, tick } from "svelte";
+  import type { Drafts, Setting } from "./all-settings-model";
+  import AllSettings from "./AllSettings.svelte";
+  import type { Answer } from "./answers.svelte";
   import { apiPost, appHref } from "./client";
   import EmbeddingSettings from "./EmbeddingSettings.svelte";
   import { plural } from "./format";
   import { explain } from "./messages";
   import { navigate, stillHere } from "./navigation";
+  import type { RuleChoices } from "./projects-model";
   import SettingsFieldControl from "./SettingsField.svelte";
   import {
+    ALL_SETTINGS,
     configurationChanges,
     configurationGroups,
     fieldValue,
-    provenance,
     SEMANTIC_SEARCH,
     type SettingsBundleResponse,
     type SettingsConfig,
@@ -27,50 +31,42 @@
   import { workspace } from "./state/workspace.svelte";
   import Beside from "./ui/Beside.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
-  import Field from "./ui/Field.svelte";
   import FormFooter from "./ui/FormFooter.svelte";
 
   let {
     config,
     listing,
     query,
+    settings,
+    rules,
     reload,
     saved,
   }: {
     config: SettingsConfig;
     listing: SettingsBundleResponse;
     query: URLSearchParams;
+    /** What All settings shows: there while that section is open. */
+    settings?: Answer<Setting[]>;
+    rules?: Answer<RuleChoices>;
     reload: () => Promise<void>;
     saved: (now: SettingsConfig) => Promise<void>;
   } = $props();
-  const ADVANCED = "advanced-settings";
   let /** The section being saved; empty while none is. */
     saving = $state(""),
     /** Values typed and not saved, by key. */
     edits = $state<Record<string, string>>({}),
     semanticChanges = $state(0),
     failure = $state<{ at: string; error: unknown } | null>(null),
-    key = $state(""),
-    value = $state(""),
-    unset = $state(false),
-    form = $state<HTMLFormElement>(),
-    asked = $state(false),
-    advanced = $state<HTMLFormElement>(),
-    words = $state("");
+    /** What was typed in All settings and not saved. */
+    drafts = $state<Drafts>({}),
+    form = $state<HTMLFormElement>();
 
   const busy = $derived(saving !== "");
-
-  const valueText = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value));
-  const listed = $derived(
-    config.entries.filter((entry) =>
-      `${entry.path} ${valueText(entry.value)}`.toLowerCase().includes(words.trim().toLowerCase()),
-    ),
-  );
 
   const groups = $derived(configurationGroups(config, listing));
   const sections = $derived([
     ...groups.map(({ id, title }) => ({ id, title })),
-    { id: ADVANCED, title: "All settings" },
+    { id: ALL_SETTINGS, title: "All settings" },
   ]);
   const selected = $derived(sections.find((section) => section.id === query.get("section"))?.id ?? "library-settings");
   const group = $derived(groups.find((entry) => entry.id === selected));
@@ -88,7 +84,9 @@
   /** The setting whose value akm refused, when it is on this page: the reason stands at the field. */
   const refusedField = $derived(group?.fields.find((field) => field.key === refused?.about)?.key);
   const sourceMap = $derived(new Map(config.entries.map((entry) => [entry.path, entry.source])));
-  const typedInAdvanced = $derived(key.trim() !== "" || value !== "" || unset);
+  const refusedDraft = $derived(
+    selected === ALL_SETTINGS && refused?.about && refused.about in drafts ? refused.about : "",
+  );
   /** The number of unsaved changes in a section of the list. What is being saved is not one: a refusal brings it back. */
   const unsaved = $derived(
     Object.fromEntries(
@@ -98,8 +96,8 @@
           ? 0
           : id === SEMANTIC_SEARCH
             ? semanticChanges
-            : id === ADVANCED
-              ? Number(typedInAdvanced)
+            : id === ALL_SETTINGS
+              ? Object.keys(drafts).length
               : editCount(groups.find((entry) => entry.id === id)),
       ]),
     ),
@@ -125,6 +123,7 @@
     try {
       const result = await apiPost("/config/set", change);
       await saved(result.config);
+      if (at === ALL_SETTINGS) drafts = {};
       const written = [...Object.keys(change.set ?? {}), ...(change.unset ?? [])];
       edits = Object.fromEntries(
         Object.entries(edits).filter(([name]) => !written.some((path) => name === path || name.startsWith(`${path}.`))),
@@ -141,18 +140,6 @@
       void focusAfterSave(() => document.getElementById(selected));
     }
   }
-  async function saveAdvanced() {
-    asked = true;
-    if (!key.trim() || (!unset && !value.trim())) {
-      await tick();
-      advanced?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
-      return;
-    }
-    if (await save(unset ? { unset: [key.trim()] } : { set: { [key.trim()]: value } })) {
-      key = value = "";
-      unset = asked = false;
-    }
-  }
   const reset = (entry: SettingsGroup) =>
     (edits = Object.fromEntries(
       Object.entries(edits).filter(([name]) => !entry.fields.some((field) => field.key === name)),
@@ -161,7 +148,7 @@
 
 <Beside
   label="Configuration sections"
-  roomy={selected === ADVANCED}
+  roomy={selected === ALL_SETTINGS}
   items={sections.map((section) => ({
     href: appHref(`/settings/config?section=${section.id}`),
     title: section.title,
@@ -225,89 +212,28 @@
       <p class="muted">Finds assets by meaning as well as by words.</p>
       <EmbeddingSettings {config} index={listing.index} {reload} {saved} bind:unsaved={semanticChanges} />
     </section>
-    {#if selected === ADVANCED}
-      <section aria-labelledby={ADVANCED}>
-        <h2 id={ADVANCED} tabindex="-1">All settings</h2>
-        <p class="muted">
-          {config.exists ? "Saved in" : "Saving creates"} <span class="mono wrap">{config.path}</span>
-        </p>
-        <form
-          bind:this={advanced}
-          novalidate
-          onsubmit={(event) => {
-            event.preventDefault();
-            void saveAdvanced();
-          }}
-        >
-          <div class="settings-fields one">
-            <Field label="Key" error={asked && !key.trim() ? "Enter a key." : ""}>
-              {#snippet children(field)}<input
-                  {...field}
-                  class="mono"
-                  bind:value={key}
-                  disabled={busy}
-                  required
-                  list="config-keys"
-                  placeholder="improve.enabled"
-                  autocomplete="off"
-                  spellcheck="false"
-                /><datalist id="config-keys"
-                  >{#each config.entries as entry}<option value={entry.path}></option>{/each}</datalist
-                >{/snippet}
-            </Field>
-            <Field
-              label="Value"
-              hint="Text, a number, true or false. A list or an object is written as JSON."
-              error={asked && !unset && !value.trim() ? "Enter a value." : ""}
-            >
-              {#snippet children(field)}<input
-                  {...field}
-                  class="mono"
-                  bind:value
-                  disabled={busy || unset}
-                  autocomplete="off"
-                  spellcheck="false"
-                />{/snippet}
-            </Field>
-            <label class="check-label"
-              ><input type="checkbox" bind:checked={unset} disabled={busy} /> Remove the saved value instead</label
-            >
-          </div>
-          {#if failure?.at === selected}<ErrorBlock title="The change was not saved" error={failure.error} />{/if}
-          <div class="settings-footer">
-            <div class="btn-row">
-              <button aria-disabled={busy}>{busy ? "Saving…" : "Save setting"}</button>
-            </div>
-          </div>
-        </form>
-        <div class="section-head all">
-          <h3>{plural(config.entries.length, "setting")} in use</h3>
-          <input
-            type="search"
-            aria-label="Filter the settings"
-            placeholder="Filter by key or value"
-            bind:value={words}
-          />
-        </div>
-        <div class="table-wrap">
-          <table>
-            <caption>All settings in use</caption>
-            <thead><tr><th>Key</th><th>Value</th><th>Set by</th></tr></thead>
-            <tbody>
-              {#each listed as entry (entry.path)}<tr>
-                  <!-- A long key wraps after a dot. -->
-                  <th scope="row" class="mono"
-                    >{#each entry.path.split(".") as part, position}{#if position}.<wbr />{/if}{part}{/each}</th
-                  >
-                  <td class="mono wrap">{valueText(entry.value)}</td>
-                  <td class="muted set-by" title={provenance(entry.source)}
-                    >{provenance(entry.source).replace(/\S*[\\/]/, "")}</td
-                  >
-                </tr>{:else}<tr><td colspan="3" class="muted">No setting matches “{words.trim()}”.</td></tr>{/each}
-            </tbody>
-          </table>
-        </div>
-        {#if config.env.length}
+    {#if selected === ALL_SETTINGS && settings && rules}
+      <section aria-labelledby={ALL_SETTINGS}>
+        <AllSettings
+          id={ALL_SETTINGS}
+          {config}
+          {listing}
+          {settings}
+          {rules}
+          adding={query.has("add")}
+          bind:drafts={
+            () => drafts,
+            (next) => {
+              drafts = next;
+              if (failure?.at === ALL_SETTINGS) failure = null;
+            }
+          }
+          failure={failure?.at === ALL_SETTINGS ? failure.error : null}
+          refused={refusedDraft ? { key: refusedDraft, message: refused?.message ?? "" } : null}
+          {busy}
+          {save}
+        />
+        {#if config.env.length && !query.has("add")}
           <h3 class="env">Set by environment variables</h3>
           <div class="table-wrap">
             <table>
@@ -356,18 +282,6 @@
       display: none;
     }
   }
-  /* A key and its value stand side by side, and what goes with both under them. */
-  @container page (width >= 48rem) {
-    .set-by {
-      white-space: nowrap;
-    }
-    .one {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      align-items: start;
-    }
-  }
-  .all,
   .env {
     margin-block-start: var(--space-7);
   }

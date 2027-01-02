@@ -119,3 +119,34 @@ describe("config.webSettings", () => {
     expect(ctx.storage.configDir).toBeTruthy();
   });
 });
+
+describe("config.get entries", () => {
+  test("mark a value whose credentials are left out, and no other", () => {
+    writeSandboxConfig({
+      registries: [{ url: "https://name:pass@registry.example/index.json" }],
+      plugins: { apiToken: "synthetic", curateLimit: 5 },
+    });
+    resetConfigCache();
+    const entries = new Map(config.get().entries.map((entry) => [entry.path, entry]));
+    expect(JSON.stringify([...entries.values()])).not.toMatch(/name:pass|synthetic/);
+    expect(entries.get("registries")?.hidden).toBe(true);
+    expect(entries.get("plugins.apiToken")?.hidden).toBe(true);
+    expect([...entries.values()].filter((entry) => entry.hidden)).toHaveLength(2);
+  });
+});
+
+describe("config.settings", () => {
+  test("adds what the config holds under a name to the settings that have a key of their own", () => {
+    writeSandboxConfig({
+      harnesses: { work: { platform: "opencode", models: { fast: "a", "fast-1.5": "b" } } },
+      feedback: { requireReason: false },
+    });
+    resetConfigCache();
+    const keys = config.settings().map((setting) => setting.key);
+    expect(keys).toContain("harnesses.work.platform");
+    expect(keys).toContain("harnesses.work.models.fast");
+    expect(keys).not.toContain("harnesses.work.models.fast-1.5");
+    expect(keys.filter((key) => key === "feedback.requireReason")).toHaveLength(1);
+    expect(keys).not.toContain("configVersion");
+  });
+});

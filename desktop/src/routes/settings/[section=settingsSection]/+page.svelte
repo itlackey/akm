@@ -17,4 +17,13 @@
   const query = $derived(new URLSearchParams(search));
 </script>
 
-<Settings {route} {query} bundles={data.bundles} config={data.config} health={data.health} software={data.software} />
+<Settings
+  {route}
+  {query}
+  bundles={data.bundles}
+  config={data.config}
+  health={data.health}
+  software={data.software}
+  settings={data.settings}
+  rules={data.rules}
+/>

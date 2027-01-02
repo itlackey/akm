@@ -67,6 +67,8 @@ Until there is a library, the app opens on Setup, and the sections that need a l
   shown again. Changing the model makes the next `akm index` embed each entry again; **Refresh the index**, there and on
   Bundles, runs it. **Configuration → Background learning** is where the connection of improve runs is chosen. When the
   one it names was removed, Home, Health and Set up akm say so and lead there.
+  **Configuration → All settings** shows everything the config sets, to change or remove; **Add a setting** lists the
+  rest of what akm accepts.
   **Software** manages the host CLI and harness plugins.
 
 Writes use AKM's normal policy: a Git-backed bundle may commit and push changes.

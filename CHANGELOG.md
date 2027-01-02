@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- AKM Desktop's **Configuration → All settings** can set the top-level `rules` list: the rules are chosen from those the enabled bundles hold, put in order, and the page says which load now.
+- Every setting in `schemas/akm-config.json` that has a key of its own says what it does, so an editor shows it. `config.settings()` of `akm-cli/workspace` lists those settings and what each takes, and `config.get()` marks a value whose credentials it hides.
+
+### Changed
+
+- **Configuration → All settings** in AKM Desktop shows what the config sets, each with a control that fits it and what the setting does, and a save for all of them. It was a table to read, and a key and a value to type. **Add a setting** lists everything else akm accepts; what akm does not list, such as a plugin's own key, is added by typing its key. A setting a later akm adds appears without a change to the app.
+
 ## [0.10.270101] - 2027-01-02
 
 ### Added

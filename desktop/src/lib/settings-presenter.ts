@@ -9,7 +9,7 @@ import { agentLabel } from "./format.ts";
 export type SettingsBundleResponse = GetResult<"/bundles">;
 export type SettingsBundle = SettingsBundleResponse["bundles"][number];
 export type SettingsConfig = GetResult<"/config">;
-export type FieldKind = "text" | "number" | "url" | "boolean" | "list" | "select";
+export type FieldKind = "text" | "number" | "url" | "boolean" | "list" | "json" | "select";
 export interface SettingsField {
   key: string;
   label: string;
@@ -47,16 +47,6 @@ export function fieldText(value: unknown, kind: FieldKind = "text"): string {
 /** A setting's value as its control shows it. */
 export const fieldValue = (config: SettingsConfig, field: SettingsField): string =>
   fieldText(valueAt(config.config, field.key), field.kind) || (field.unset ?? "");
-/** Where a value in use comes from, for the table of all settings. */
-export function provenance(source: string | null | undefined): string {
-  return source?.startsWith("extends:")
-    ? `Inherited from ${source.slice(8)}`
-    : source === "default"
-      ? "akm's default"
-      : source === "file"
-        ? "config.json"
-        : (source ?? "Not recorded");
-}
 export function configurationChanges(
   fields: SettingsField[],
   initial: Record<string, string>,
@@ -84,6 +74,8 @@ export function configurationChanges(
 
 /** The section of Configuration that Bundles, Health, the Map, Replay and an asset link to. */
 export const SEMANTIC_SEARCH = "search-settings";
+/** The section of Configuration that shows what the config holds. */
+export const ALL_SETTINGS = "advanced-settings";
 /** The section where the connection of improve runs is chosen, and its address. */
 const LEARNING = "learning-settings";
 export const learningSettings = `/settings/config?section=${LEARNING}`;
