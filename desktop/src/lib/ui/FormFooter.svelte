@@ -34,7 +34,7 @@
     {:else if !cancelHref}<span class="muted sr-only-phone" role="status">{plural(changes, "unsaved change")}</span
       >{/if}
     <div class="btn-row">
-      {#if cancelHref}<a class="btn btn-secondary" href={cancelHref}>Cancel</a>
+      {#if cancelHref}<a class="btn btn-secondary" href={cancelHref} onclick={discard}>Cancel</a>
       {:else}<button type="button" class="btn-secondary" disabled={busy} onclick={discard}>Discard changes</button
         >{/if}<button type="submit" disabled={busy}
         >{#if busy}<span class="spinner" aria-hidden="true"></span> Saving…{:else}{save}{/if}</button

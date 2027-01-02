@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { movedActivity, runsHref } from "../src/lib/activity-address.ts";
-import { draftChanges, heldSettings } from "../src/lib/all-settings-model.ts";
+import { draftChange, heldSettings } from "../src/lib/all-settings-model.ts";
 import { changesVerdict, searchVerdict } from "../src/lib/insights-model.ts";
 import { ownPage, pageHead, pageTitle, wayBack } from "../src/lib/page-title.ts";
 import { configurationChanges, configurationGroups } from "../src/lib/settings-presenter.ts";
@@ -256,7 +256,10 @@ test("all settings: what is set reads back as it was, and what akm cannot change
   const known = new Map(
     ["list", "json", "number"]
       .flatMap((kind) => [[`a.${kind}`, { key: `a.${kind}`, kind }]])
-      .concat([["b.list", { key: "b.list", kind: "list" }]]),
+      .concat([
+        ["b.list", { key: "b.list", kind: "list" }],
+        ["harnesses.default.bin", { key: "harnesses.default.bin", kind: "text" }],
+      ]),
   );
   const entry = (path, value, source = "file", more = {}) => ({ path, value, source, ...more });
   const rows = heldSettings(
@@ -265,6 +268,8 @@ test("all settings: what is set reads back as it was, and what akm cannot change
         entry("configVersion", "0.9.0"),
         entry("semanticSearchMode", "off", "default"),
         entry("empty", {}),
+        entry("bundles.team.path", "/team"),
+        entry("harnesses.default.bin", "x"),
         entry("a.list", ["one", "two"]),
         entry("b.list", ["-c", "x,y"]),
         entry("a.json", { url: "https://registry.example" }, "file", { hidden: true }),
@@ -276,18 +281,16 @@ test("all settings: what is set reads back as it was, and what akm cannot change
   assert.deepEqual(
     rows.map(({ setting, text, state }) => [setting.key, text, state]),
     [
+      ["a.json", "", "hidden"],
       ["a.list", "one, two", null],
       ["b.list", '["-c","x,y"]', null],
-      ["a.json", "", "hidden"],
       ["models.fast-1.5", "m", "fixed"],
+      ["harnesses.default.bin", "x", null],
     ],
   );
-  assert.deepEqual(
-    draftChanges(
-      { "a.list": "one, two", "b.list": '["-c","x,y"]', "a.number": " 5 ", gone: null, "a.json": "{}" },
-      known,
-    ),
-    { set: { "a.list": '["one","two"]', "b.list": '["-c","x,y"]', "a.number": "5", "a.json": "{}" }, unset: ["gone"] },
-  );
-  assert.deepEqual(draftChanges({ "a.list": "" }, known).set, { "a.list": "[]" }, "a list may be empty");
+  const sent = (kind, text) => draftChange({ key: "a", kind }, text);
+  assert.equal(sent("list", "one, two"), '["one","two"]');
+  assert.equal(sent("list", '["-c","x,y"]'), '["-c","x,y"]');
+  assert.equal(sent("list", ""), "[]", "a list may be empty");
+  assert.equal(sent("number", " 5 "), "5");
 });

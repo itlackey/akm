@@ -752,7 +752,8 @@ test("Configuration: a section being saved hides neither another one's changes n
   await days.fill(typed);
   await section("All settings").click();
   const release = await hold(page, api("/config/set"), (route) => route.fulfill(REFUSED));
-  const bundle = page.getByLabel("defaultBundle", { exact: true });
+  await page.getByRole("link", { name: "defaultBundle" }).click();
+  const bundle = page.getByLabel("Value", { exact: true });
   await bundle.selectOption("shared");
   await button(page, "Save changes").click();
   await expect(bundle).toBeDisabled();
@@ -762,6 +763,7 @@ test("Configuration: a section being saved hides neither another one's changes n
   await projects.click();
   await expect(page.locator("dialog[open]")).toBeVisible();
   await page.keyboard.press("Escape");
+  await page.goBack();
   await page.goBack();
   await expect(days).toHaveValue(typed);
   release();

@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import { onDestroy, tick } from "svelte";
-  import type { Drafts, Setting } from "./all-settings-model";
+  import type { Setting } from "./all-settings-model";
   import AllSettings from "./AllSettings.svelte";
   import type { Answer } from "./answers.svelte";
   import { apiPost, appHref } from "./client";
@@ -58,7 +58,7 @@
     semanticChanges = $state(0),
     failure = $state<{ at: string; error: unknown } | null>(null),
     /** What was typed in All settings and not saved. */
-    drafts = $state<Drafts>({}),
+    drafts = $state<Record<string, string>>({}),
     form = $state<HTMLFormElement>();
 
   const busy = $derived(saving !== "");
@@ -123,8 +123,9 @@
     try {
       const result = await apiPost("/config/set", change);
       await saved(result.config);
-      if (at === ALL_SETTINGS) drafts = {};
       const written = [...Object.keys(change.set ?? {}), ...(change.unset ?? [])];
+      if (at === ALL_SETTINGS)
+        drafts = Object.fromEntries(Object.entries(drafts).filter(([name]) => !written.includes(name)));
       edits = Object.fromEntries(
         Object.entries(edits).filter(([name]) => !written.some((path) => name === path || name.startsWith(`${path}.`))),
       );
@@ -220,7 +221,7 @@
           {listing}
           {settings}
           {rules}
-          adding={query.has("add")}
+          {query}
           bind:drafts={
             () => drafts,
             (next) => {
@@ -233,7 +234,7 @@
           {busy}
           {save}
         />
-        {#if config.env.length && !query.has("add")}
+        {#if config.env.length && !query.has("add") && !query.has("key")}
           <h3 class="env">Set by environment variables</h3>
           <div class="table-wrap">
             <table>
