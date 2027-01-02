@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.270102] - 2027-01-02
+
 ### Added
 
 - AKM Desktop's **Configuration → All settings** can set the top-level `rules` list: the rules are chosen from those the enabled bundles hold, put in order, and the page says which load now.
