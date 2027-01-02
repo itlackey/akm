@@ -143,8 +143,8 @@
           bind:checked={enabled}
           disabled={busy || (bundle.default && bundle.enabled)}
           aria-describedby={bundle.default ? "bundle-enabled-hint" : undefined}
-        /> akm uses this bundle</label
-      >
+        /> akm uses this bundle
+      </label>
       {#if bundle.default && bundle.enabled}<p class="field-hint check-hint" id="bundle-enabled-hint">
           It is the default bundle. <a href={appHref("/settings/config")}>Choose another one</a> before you turn it off.
         </p>{/if}
@@ -156,8 +156,8 @@
           bind:checked={writable}
           disabled={busy || !canWrite}
           aria-describedby={canWrite ? undefined : "bundle-writable-hint"}
-        /> akm can change files in this bundle</label
-      >
+        /> akm can change files in this bundle
+      </label>
       {#if !canWrite}<p class="field-hint check-hint" id="bundle-writable-hint">
           akm downloads this bundle, so it cannot be changed here.
         </p>{/if}

@@ -995,37 +995,41 @@ describe("registry URLs are safe in plain, structured, and health projections", 
     }
   });
 
-  test.each(
-    TOP_LEVEL_STRUCTURAL_URLS.map(([url]) => url),
-  )("diagnostic redaction removes authority userinfo through the last @: %s", (unsafe) => {
-    const diagnostic = `fetch failed for ${unsafe}`;
-    expectCredentialsAbsent(redactCredentialBearingUrls(diagnostic));
-    expectCredentialsAbsent(formatRegistryError(new Error(diagnostic)));
-  });
+  test.each(TOP_LEVEL_STRUCTURAL_URLS.map(([url]) => url))(
+    "diagnostic redaction removes authority userinfo through the last @: %s",
+    (unsafe) => {
+      const diagnostic = `fetch failed for ${unsafe}`;
+      expectCredentialsAbsent(redactCredentialBearingUrls(diagnostic));
+      expectCredentialsAbsent(formatRegistryError(new Error(diagnostic)));
+    },
+  );
 
-  test.each(
-    SPECIAL_DIAGNOSTIC_CREDENTIAL_URLS,
-  )("diagnostic redaction recognizes WHATWG special-scheme spelling: %s", (unsafe) => {
-    const diagnostic = `fetch failed for ${unsafe}`;
-    expectCredentialsAbsent(redactCredentialBearingUrls(diagnostic));
-    expectCredentialsAbsent(formatRegistryError(new Error(diagnostic)));
-  });
+  test.each(SPECIAL_DIAGNOSTIC_CREDENTIAL_URLS)(
+    "diagnostic redaction recognizes WHATWG special-scheme spelling: %s",
+    (unsafe) => {
+      const diagnostic = `fetch failed for ${unsafe}`;
+      expectCredentialsAbsent(redactCredentialBearingUrls(diagnostic));
+      expectCredentialsAbsent(formatRegistryError(new Error(diagnostic)));
+    },
+  );
 
-  test.each(
-    SAFE_SPECIAL_DIAGNOSTIC_URLS,
-  )("diagnostic redaction preserves credential-free special-scheme spelling: %s", (ordinary) => {
-    expect(redactCredentialBearingUrls(ordinary)).toBe(ordinary);
-    expect(formatRegistryError(new Error(ordinary))).toContain(ordinary);
-  });
+  test.each(SAFE_SPECIAL_DIAGNOSTIC_URLS)(
+    "diagnostic redaction preserves credential-free special-scheme spelling: %s",
+    (ordinary) => {
+      expect(redactCredentialBearingUrls(ordinary)).toBe(ordinary);
+      expect(formatRegistryError(new Error(ordinary))).toContain(ordinary);
+    },
+  );
 
-  test.each(
-    SOFT_DELIMITER_USERNAME_URLS,
-  )("diagnostic redaction removes delimiter-heavy username-only userinfo: %s", (unsafe) => {
-    const diagnostic = `fetch failed for ${unsafe}`;
-    expect(hasRegistryUrlCredentials(diagnostic)).toBe(true);
-    expectCredentialsAbsent(redactCredentialBearingUrls(diagnostic));
-    expectCredentialsAbsent(formatRegistryError(new Error(diagnostic)));
-  });
+  test.each(SOFT_DELIMITER_USERNAME_URLS)(
+    "diagnostic redaction removes delimiter-heavy username-only userinfo: %s",
+    (unsafe) => {
+      const diagnostic = `fetch failed for ${unsafe}`;
+      expect(hasRegistryUrlCredentials(diagnostic)).toBe(true);
+      expectCredentialsAbsent(redactCredentialBearingUrls(diagnostic));
+      expectCredentialsAbsent(formatRegistryError(new Error(diagnostic)));
+    },
+  );
 
   test.each(PASSWORD_DELIMITER_URLS)("diagnostic redaction removes delimiter-heavy password userinfo: %s", (unsafe) => {
     const diagnostic = `fetch failed for ${unsafe}`;

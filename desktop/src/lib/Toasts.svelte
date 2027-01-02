@@ -79,20 +79,22 @@
       onfocusout={() => releaseToast(toast.id)}
       onkeydown={(event) => keydown(event, toast)}
     >
-      <span class="toast-icon" aria-hidden="true"
-        >{#if toast.kind !== "info"}<Icon name={icons[toast.kind]} size={16} />{/if}</span
-      >
+      <span class="toast-icon" aria-hidden="true">
+        {#if toast.kind !== "info"}<Icon name={icons[toast.kind]} size={16} />{/if}
+      </span>
       <strong class="toast-title">{toast.title}</strong>
       <button
         type="button"
         class="btn-quiet toast-close"
         aria-label="Dismiss notification"
-        onclick={() => dismissToast(toast.id)}><Icon name="close" size={16} /></button
+        onclick={() => dismissToast(toast.id)}
       >
+        <Icon name="close" size={16} />
+      </button>
       {#if toast.detail}<span class="toast-body">{toast.detail}</span>{/if}
-      {#if toast.action}<button type="button" class="btn-secondary toast-action" onclick={() => act(toast)}
-          >{toast.action.label}</button
-        >{/if}
+      {#if toast.action}<button type="button" class="btn-secondary toast-action" onclick={() => act(toast)}>
+          {toast.action.label}
+        </button>{/if}
     </div>
   {/each}
 {/snippet}

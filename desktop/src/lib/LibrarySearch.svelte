@@ -222,36 +222,39 @@
       <button class="btn-quiet icon-button" aria-label="Search" title="Search"><Icon name="search" /></button>
     </div>
     <div class="filters" role="group" aria-label="Filters">
-      <select aria-label="Bundle" bind:value={filters.bundle} onchange={() => apply()}
-        ><option value="">All bundles</option>{#each bundles as bundle (bundle.name)}<option value={bundle.name}
-            >{bundle.name}{bundle.writable ? "" : " (read only)"}</option
-          >{/each}</select
-      >
-      <select aria-label="Type" bind:value={filters.type} onchange={() => apply()}
-        ><option value="">All types</option>{#each types as type (type)}<option value={type}>{typeTitle(type)}</option
-          >{/each}</select
-      >
-      <select aria-label="Status" bind:value={filters.belief} onchange={() => apply()}
-        ><option value="current">Current</option><option value="historical">Outdated</option><option value="all"
-          >Current and outdated</option
-        ></select
-      >
+      <select aria-label="Bundle" bind:value={filters.bundle} onchange={() => apply()}>
+        <option value="">All bundles</option>{#each bundles as bundle (bundle.name)}<option value={bundle.name}>
+            {bundle.name}{bundle.writable ? "" : " (read only)"}
+          </option>{/each}
+      </select>
+      <select aria-label="Type" bind:value={filters.type} onchange={() => apply()}>
+        <option value="">All types</option>{#each types as type (type)}<option value={type}>
+            {typeTitle(type)}
+          </option>{/each}
+      </select>
+      <select aria-label="Status" bind:value={filters.belief} onchange={() => apply()}>
+        <option value="current">Current</option><option value="historical">Outdated</option><option value="all">
+          Current and outdated
+        </option>
+      </select>
       <details class="search-filters" bind:open={filtering} bind:this={details} onfocusout={leaveFilters}>
         <summary
           class="btn btn-secondary"
           bind:this={trigger}
           onclick={() => {
             if (details?.open) resetFilters();
-          }}>Made by{made ? ` (${made})` : ""}<Icon name="chevron-down" /></summary
+          }}
         >
+          Made by{made ? ` (${made})` : ""}<Icon name="chevron-down" />
+        </summary>
         <div class="filter-panel" role="group" aria-label="Made by">
-          {#each SCOPES as { key, label } (key)}<label class="field"
-              ><span class="field-label">{label}</span><input bind:value={filters[key]} placeholder="Any" /></label
-            >{/each}
+          {#each SCOPES as { key, label } (key)}<label class="field">
+              <span class="field-label">{label}</span><input bind:value={filters[key]} placeholder="Any" />
+            </label>{/each}
           <div class="btn-row at-end">
-            <button type="button" class="btn-secondary" onclick={closeFilters}>Cancel</button><button type="submit"
-              >Apply</button
-            >
+            <button type="button" class="btn-secondary" onclick={closeFilters}>Cancel</button><button type="submit">
+              Apply
+            </button>
           </div>
         </div>
       </details>
@@ -260,12 +263,12 @@
 
   <div class="toolbar">
     <!-- A wait too short to notice shows nothing; a count is shown only for the results it counts. -->
-    <span class="count" role="status"
-      >{#if searching}<span class="searching">Searching…</span>{:else}{count}{/if}</span
-    >
-    {#if active.length}<a class="btn btn-quiet" href={clearHref} data-sveltekit-reset="false" onclick={closeFilters}
-        >Clear filters</a
-      >{/if}
+    <span class="count" role="status">
+      {#if searching}<span class="searching">Searching…</span>{:else}{count}{/if}
+    </span>
+    {#if active.length}<a class="btn btn-quiet" href={clearHref} data-sveltekit-reset="false" onclick={closeFilters}>
+        Clear filters
+      </a>{/if}
     <span class="space"></span>
     {#if !choosing}<a class="btn btn-quiet" href={choose("")} data-sveltekit-reset="false">Compare assets</a>{/if}
     <a class="btn btn-quiet" href={appHref("/library/search?tab=misses")}>Searches with no results</a>
@@ -279,11 +282,9 @@
   </p>{/if}
 {#if choosing}<div class="choosing" role="status">
     <Icon name="compare" />
-    <span
-      >{chosenName
-        ? `Choose an asset to compare with ${chosenName}.`
-        : "Choose the first of two assets to compare."}</span
-    >
+    <span>
+      {chosenName ? `Choose an asset to compare with ${chosenName}.` : "Choose the first of two assets to compare."}
+    </span>
     <a class="btn btn-quiet" href={appHref(searchHref(params))} data-sveltekit-reset="false">Cancel</a>
   </div>{/if}
 {#if warnings.length}<Notice tone="warn" title="These results can be incomplete">
@@ -303,12 +304,12 @@
         : active.length
           ? "No assets match these filters."
           : "There are no assets yet."}
-      >{#if asked || !active.length}<button type="button" class="btn-secondary" onclick={() => onCreate(asked)}
-          >Create asset</button
-        >{/if}
-      {#if active.length}<a class="btn btn-quiet" href={clearHref} data-sveltekit-reset="false">Clear filters</a
-        >{/if}</Empty
     >
+      {#if asked || !active.length}<button type="button" class="btn-secondary" onclick={() => onCreate(asked)}>
+          Create asset
+        </button>{/if}
+      {#if active.length}<a class="btn btn-quiet" href={clearHref} data-sveltekit-reset="false">Clear filters</a>{/if}
+    </Empty>
   {:else}<ul class="row-list" {@attach rowLinks}>
       {#each hits as hit (hit.ref)}
         <li class="search-result">
@@ -316,21 +317,28 @@
             <a
               class="library-hit-content"
               href={appHref(searchHref(params, hit.ref))}
-              onclick={() => (left = window.scrollY)}>{title(hit)}</a
-            >{#if shared.has(title(hit))}<span class="file" title={path(hit)}>{path(hit).split("/").at(-1)}</span>{/if}
+              onclick={() => (left = window.scrollY)}
+            >
+              {title(hit)}
+            </a>{#if shared.has(title(hit))}<span class="file" title={path(hit)}>
+                {path(hit).split("/").at(-1)}
+              </span>{/if}
           </h2>
           <p class="row-more">{about(hit)}</p>
           <div class="where">
-            <span>{typeTitle(hit.type ?? "")}<span class="in">{" "}in{" "}</span></span><span>{bundleOf(hit)}</span
-            ><span class="folder">{folder(hit)}</span>
+            <span>{typeTitle(hit.type ?? "")}<span class="in">{" "}in{" "}</span></span><span>
+              {bundleOf(hit)}
+            </span><span class="folder">{folder(hit)}</span>
           </div>
           {#if choosing}<div class="choose">
               {#if hit === chosen}<span class="muted">Chosen</span>{:else}<a
                   class="btn btn-secondary"
                   aria-label={`${chosenName ? "Compare with" : "Choose"} ${title(hit)}`}
                   data-sveltekit-reset="false"
-                  href={choose(...(choosing ?? []), hit.ref)}>{chosenName ? "Compare" : "Choose"}</a
-                >{/if}
+                  href={choose(...(choosing ?? []), hit.ref)}
+                >
+                  {chosenName ? "Compare" : "Choose"}
+                </a>{/if}
             </div>{/if}
         </li>{/each}
     </ul>

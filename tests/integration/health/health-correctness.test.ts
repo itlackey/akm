@@ -266,93 +266,97 @@ describe("health reporting correctness", () => {
     { failed: 3, deferred: 0, judged: 2, legacy: false },
     { failed: 0, deferred: 2, judged: 3, legacy: false },
     { failed: 2, deferred: 0, judged: 1, legacy: true },
-  ])("pair processing failures ($failed) and same-run deferrals ($deferred) count separately", async ({
-    failed,
-    deferred,
-    judged,
-    legacy,
-  }) => {
-    improve("failed", now - 120_000, {
-      consolidation: {
-        schemaVersion: 1,
-        ok: true,
-        shape: "consolidate-result",
-        dryRun: false,
-        previewOnly: false,
-        target: "all",
-        processed: 0,
-        merged: 0,
-        deleted: 0,
-        promoted: [],
-        contradicted: 0,
-        failedChunks: 0,
-        totalChunks: 0,
-        pairPass: {
-          initiators: 5,
-          initiatorsBacklog: 0,
-          pairsJudged: judged,
-          labelCounts: { duplicate: judged - 1, subsumed: 1, supersedes: 0, contradicts: 0, overlap: 0, unrelated: 0 },
-          retired: [],
-          failedJudgments: failed,
-          deferredJudgments: deferred,
+  ])(
+    "pair processing failures ($failed) and same-run deferrals ($deferred) count separately",
+    async ({ failed, deferred, judged, legacy }) => {
+      improve("failed", now - 120_000, {
+        consolidation: {
+          schemaVersion: 1,
+          ok: true,
+          shape: "consolidate-result",
+          dryRun: false,
+          previewOnly: false,
+          target: "all",
+          processed: 0,
+          merged: 0,
+          deleted: 0,
+          promoted: [],
+          contradicted: 0,
+          failedChunks: 0,
+          totalChunks: 0,
+          pairPass: {
+            initiators: 5,
+            initiatorsBacklog: 0,
+            pairsJudged: judged,
+            labelCounts: {
+              duplicate: judged - 1,
+              subsumed: 1,
+              supersedes: 0,
+              contradicts: 0,
+              overlap: 0,
+              unrelated: 0,
+            },
+            retired: [],
+            failedJudgments: failed,
+            deferredJudgments: deferred,
+          },
+          warnings: [],
+          durationMs: 10,
         },
-        warnings: [],
-        durationMs: 10,
-      },
-    });
-    if (legacy) {
-      // Older releases did not distinguish guard deferrals from execution failures.
-      const db = openStateDatabase();
-      try {
-        db.run(
-          "UPDATE improve_runs SET result_json = json_remove(result_json, '$.consolidation.pairPass.deferredJudgments') WHERE id = ?",
-          "failed",
-        );
-      } finally {
-        db.close();
+      });
+      if (legacy) {
+        // Older releases did not distinguish guard deferrals from execution failures.
+        const db = openStateDatabase();
+        try {
+          db.run(
+            "UPDATE improve_runs SET result_json = json_remove(result_json, '$.consolidation.pairPass.deferredJudgments') WHERE id = ?",
+            "failed",
+          );
+        } finally {
+          db.close();
+        }
+        improve("before-legacy", now - 180_000);
+        improve("after-legacy", now - 60_000);
       }
-      improve("before-legacy", now - 180_000);
-      improve("after-legacy", now - 60_000);
-    }
-    const result = await health();
-    expect(result.improve?.consolidation).toMatchObject({
-      pairsJudged: judged,
-      failedPairs: failed,
-      deferredPairs: legacy ? null : deferred,
-    });
-    expect(result.advisories.find((c) => c.name === "improve-failures")).toMatchObject({
-      status: failed ? "warn" : "pass",
-      evidence: { failedRuns: failed ? 1 : 0, runIds: failed ? ["failed"] : [] },
-    });
-  });
+      const result = await health();
+      expect(result.improve?.consolidation).toMatchObject({
+        pairsJudged: judged,
+        failedPairs: failed,
+        deferredPairs: legacy ? null : deferred,
+      });
+      expect(result.advisories.find((c) => c.name === "improve-failures")).toMatchObject({
+        status: failed ? "warn" : "pass",
+        evidence: { failedRuns: failed ? 1 : 0, runIds: failed ? ["failed"] : [] },
+      });
+    },
+  );
 
-  test.each([
-    "exception",
-    "budget_exhausted",
-  ])("a recorded %s warns even though its result is incomplete", async (reason) => {
-    recordTerminatedImproveRun(storage.stashDir, "terminated", at(now - 120_000), reason, { strategy: "default" });
-    const result = await health();
-    expect(result.runs?.[0]).toMatchObject({ ok: false, resultComplete: false });
-    expect(result.advisories.find((c) => c.name === "improve-failures")).toMatchObject({
-      status: "warn",
-      evidence: { failedRuns: 1, runIds: ["terminated"] },
-    });
-    expect(result.status).toBe("warn");
-  });
+  test.each(["exception", "budget_exhausted"])(
+    "a recorded %s warns even though its result is incomplete",
+    async (reason) => {
+      recordTerminatedImproveRun(storage.stashDir, "terminated", at(now - 120_000), reason, { strategy: "default" });
+      const result = await health();
+      expect(result.runs?.[0]).toMatchObject({ ok: false, resultComplete: false });
+      expect(result.advisories.find((c) => c.name === "improve-failures")).toMatchObject({
+        status: "warn",
+        evidence: { failedRuns: 1, runIds: ["terminated"] },
+      });
+      expect(result.status).toBe("warn");
+    },
+  );
 
-  test.each([
-    "SIGINT",
-    "SIGTERM",
-    "SIGHUP",
-  ])("%s is reported as interrupted, not assumed cancelled or failed", async (reason) => {
-    recordTerminatedImproveRun(storage.stashDir, "interrupted", at(now - 120_000), reason, { strategy: "default" });
-    const result = await health();
-    expect(result.advisories.find((c) => c.name === "improve-failures")).toMatchObject({
-      status: "unknown",
-      reason: "blocked",
-      evidence: { failedRuns: 0, interruptedRuns: 1, interruptedRunIds: ["interrupted"] },
-    });
-  });
+  test.each(["SIGINT", "SIGTERM", "SIGHUP"])(
+    "%s is reported as interrupted, not assumed cancelled or failed",
+    async (reason) => {
+      recordTerminatedImproveRun(storage.stashDir, "interrupted", at(now - 120_000), reason, { strategy: "default" });
+      const result = await health();
+      expect(result.advisories.find((c) => c.name === "improve-failures")).toMatchObject({
+        status: "unknown",
+        reason: "blocked",
+        evidence: { failedRuns: 0, interruptedRuns: 1, interruptedRunIds: ["interrupted"] },
+      });
+    },
+  );
 
   test("an interruption cannot hide a recorded processing failure", async () => {
     improve("failed", now - 120_000, {
@@ -367,32 +371,33 @@ describe("health reporting correctness", () => {
     });
   });
 
-  test.each([
-    0, 1,
-  ])("memory inference distinguishes no-change from unusable results (%s failures)", async (failures) => {
-    improve("inference", now - 120_000, {
-      memoryInference: {
-        considered: 1,
-        cacheHits: 0,
-        retryAttempts: 0,
-        splitParents: 0,
-        writtenFacts: 0,
-        noChange: 1 - failures,
-        skippedNoFacts: failures,
-        skippedChildExists: 0,
-        skippedAborted: 0,
-        unaccounted: 0,
-        htmlErrorCount: 0,
-        scopeSynced: 0,
-        writtenPaths: [],
-      },
-    });
-    const result = await health();
-    expect(result.advisories.find((c) => c.name === "improve-failures")).toMatchObject({
-      status: failures ? "warn" : "pass",
-      evidence: { failedRuns: failures },
-    });
-  });
+  test.each([0, 1])(
+    "memory inference distinguishes no-change from unusable results (%s failures)",
+    async (failures) => {
+      improve("inference", now - 120_000, {
+        memoryInference: {
+          considered: 1,
+          cacheHits: 0,
+          retryAttempts: 0,
+          splitParents: 0,
+          writtenFacts: 0,
+          noChange: 1 - failures,
+          skippedNoFacts: failures,
+          skippedChildExists: 0,
+          skippedAborted: 0,
+          unaccounted: 0,
+          htmlErrorCount: 0,
+          scopeSynced: 0,
+          writtenPaths: [],
+        },
+      });
+      const result = await health();
+      expect(result.advisories.find((c) => c.name === "improve-failures")).toMatchObject({
+        status: failures ? "warn" : "pass",
+        evidence: { failedRuns: failures },
+      });
+    },
+  );
 
   test("no-work successes and normal quality decisions are not failures", async () => {
     improve("no-work", now - 180_000, { skipped: { reason: "lock-held" } });

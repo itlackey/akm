@@ -87,11 +87,13 @@
       class="btn-secondary"
       aria-disabled={updating}
       title="Gets the latest files and refreshes search"
-      onclick={update}><Icon name="refresh" />{updating ? "Updating…" : "Update"}</button
+      onclick={update}
     >
-    <button type="button" class="btn-quiet btn-delete" onclick={() => (removing = true)}
-      ><Icon name="trash" />Remove bundle…</button
-    >
+      <Icon name="refresh" />{updating ? "Updating…" : "Update"}
+    </button>
+    <button type="button" class="btn-quiet btn-delete" onclick={() => (removing = true)}>
+      <Icon name="trash" />Remove bundle…
+    </button>
   {/snippet}
   {#if bundle.default && bundle.name !== "default"}<span class="badge">Default</span>{/if}
   {#if !bundle.enabled}<span class="badge" data-tone="warn">Turned off</span>{/if}
@@ -100,9 +102,9 @@
 </PageHeader>
 {#if failure}<ErrorBlock title="The bundle was not updated" error={failure} retry={update} />{/if}
 
-{#if !bundle.exists}<Notice tone="warn" title="The folder is missing"
-    ><p>akm cannot read this bundle until the folder is back, or you remove the bundle and add it again.</p></Notice
-  >{/if}
+{#if !bundle.exists}<Notice tone="warn" title="The folder is missing">
+    <p>akm cannot read this bundle until the folder is back, or you remove the bundle and add it again.</p>
+  </Notice>{/if}
 {#if gitError}<ErrorBlock title="Git could not be read" error={gitError} retry={() => answer?.refresh()} />{/if}
 
 {@render children()}
@@ -122,18 +124,18 @@
   <dd>
     {number(bundle.itemCount)}
     {#if bundle.enabled && bundle.itemCount}<a
-        href={appHref(`/library/search?bundle=${encodeURIComponent(bundle.name)}`)}>Browse assets</a
-      >{/if}
+        href={appHref(`/library/search?bundle=${encodeURIComponent(bundle.name)}`)}
+      >
+        Browse assets
+      </a>{/if}
     {#if counts}<span class="muted counts">{counts}</span>{/if}
   </dd>
   {#if git}
     <dt>Git branch</dt>
     <dd>
-      {git.branch ?? "No branch"}{#if git.upstream}<span class="muted counts"
-          >{git.upstream}{git.ahead && !toPush ? `, ${git.ahead} ahead` : ""}{git.behind
-            ? `, ${git.behind} behind`
-            : ""}</span
-        >{/if}
+      {git.branch ?? "No branch"}{#if git.upstream}<span class="muted counts">
+          {git.upstream}{git.ahead && !toPush ? `, ${git.ahead} ahead` : ""}{git.behind ? `, ${git.behind} behind` : ""}
+        </span>{/if}
     </dd>
     <dt>To commit</dt>
     <dd>
@@ -144,9 +146,9 @@
     {#if toPush}<dt>To push</dt>
       <dd>
         {plural(toPush, "commit")}
-        {#if !git.uncommitted}<a href={appHref(`/library/files?bundle=${encodeURIComponent(bundle.name)}`)}
-            >Open in Files</a
-          >{/if}
+        {#if !git.uncommitted}<a href={appHref(`/library/files?bundle=${encodeURIComponent(bundle.name)}`)}>
+            Open in Files
+          </a>{/if}
       </dd>{/if}
     <dt>Last commit</dt>
     <dd>

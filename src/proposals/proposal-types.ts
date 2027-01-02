@@ -19,13 +19,7 @@ import type { StashEntryScope } from "../core/asset/scope";
  * rows older releases wrote.
  */
 export type EligibilitySource =
-  | "signal-delta"
-  | "high-salience"
-  | "proactive"
-  | "scope"
-  | "forgetting-safety"
-  | "replay"
-  | "unknown";
+  "signal-delta" | "high-salience" | "proactive" | "scope" | "forgetting-safety" | "replay" | "unknown";
 
 /**
  * Valid proposal `source` values (#385): typed sources keep accept-rate per

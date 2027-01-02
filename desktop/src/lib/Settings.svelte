@@ -76,10 +76,12 @@
   {#snippet actions()}
     {#if query.has("add") || query.has("edit")}<!-- The form has its own button. -->{:else if route === "bundles" && listing?.bundles.length}<a
         class="btn"
-        href={appHref("/settings/bundles?add")}><Icon name="plus" /> <span class="sr-only-phone">Add bundle</span></a
-      >{:else if route === "connections" && !noConnection}<a class="btn" href={appHref("/settings/connections?add")}
-        ><Icon name="plus" /> <span class="sr-only-phone">Add connection</span></a
-      >{/if}
+        href={appHref("/settings/bundles?add")}
+      >
+        <Icon name="plus" /> <span class="sr-only-phone">Add bundle</span>
+      </a>{:else if route === "connections" && !noConnection}<a class="btn" href={appHref("/settings/connections?add")}>
+        <Icon name="plus" /> <span class="sr-only-phone">Add connection</span>
+      </a>{/if}
   {/snippet}
 </PageHeader>
 <div>

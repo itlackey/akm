@@ -64,8 +64,10 @@
         type="button"
         class="btn-secondary"
         aria-disabled="true"
-        aria-describedby={edit.reason ? reasonId : undefined}><Icon name="edit" />Edit</button
-      >{/if}
+        aria-describedby={edit.reason ? reasonId : undefined}
+      >
+        <Icon name="edit" />Edit
+      </button>{/if}
     {@render more?.()}
   {/snippet}
   {#if kind || bundle}<span>{kind && bundle ? `${kind} in ${bundle}` : kind || bundle}</span>{/if}

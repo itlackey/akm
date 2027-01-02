@@ -58,8 +58,10 @@
       class={{ "sr-only": titleHidden || (section && tabs) }}
       bind:this={heading}
       {id}
-      tabindex="-1">{title}</svelte:element
+      tabindex="-1"
     >
+      {title}
+    </svelte:element>
     {#if titleHidden}{@render facts()}{/if}
     {#if actions}<div class="actions">{@render actions()}</div>{/if}
   </div>

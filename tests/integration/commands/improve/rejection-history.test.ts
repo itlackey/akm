@@ -78,71 +78,70 @@ test("reflect retries see a real guard rejection without blocking a revision bac
   }
 });
 
-test.each([
-  "review",
-  "quality-gate",
-  "stale-target",
-] as const)("distill retries use content rejections, not procedural refusals (%s)", async (route) => {
-  const storage = withIsolatedAkmStorage();
-  try {
-    const ref = "memories/nightly-export";
-    const itemRef = `stash//${ref}`;
-    const file = path.join(storage.stashDir, "memories/nightly-export.md");
-    const source =
-      "---\ndescription: Note about export retention\n---\n\nThe initial review did not verify the suggested 30-day retention.\n";
-    fs.writeFileSync(file, source);
-    const rejection = "Retention duration was not verified by the source.";
-    const distill = () =>
-      akmDistill({
-        ref,
-        itemRef,
-        stashDir: storage.stashDir,
-        config,
-        ...(route === "quality-gate"
-          ? { improveProfile: { processes: { distill: { enabled: true, qualityGate: { enabled: true } } } } }
-          : {}),
-        llmRunner,
-        lookupFn: byFile(async () => file),
-        fetchRelatedFn: async () => [],
-        chat: async (_connection, messages) => {
-          const prompt = messages.at(-1)?.content;
-          if (prompt?.includes("Score this lesson")) {
-            return JSON.stringify(
-              prompt.includes(confirmed)
-                ? { score: 5, reason: "Grounded in the new evidence." }
-                : { score: 1.5, reason: rejection },
-            );
-          }
-          if (prompt?.includes(`Rejection reason: ${rejection}`) && !prompt.includes(confirmed)) return "NONE";
-          return lesson;
-        },
-      });
+test.each(["review", "quality-gate", "stale-target"] as const)(
+  "distill retries use content rejections, not procedural refusals (%s)",
+  async (route) => {
+    const storage = withIsolatedAkmStorage();
+    try {
+      const ref = "memories/nightly-export";
+      const itemRef = `stash//${ref}`;
+      const file = path.join(storage.stashDir, "memories/nightly-export.md");
+      const source =
+        "---\ndescription: Note about export retention\n---\n\nThe initial review did not verify the suggested 30-day retention.\n";
+      fs.writeFileSync(file, source);
+      const rejection = "Retention duration was not verified by the source.";
+      const distill = () =>
+        akmDistill({
+          ref,
+          itemRef,
+          stashDir: storage.stashDir,
+          config,
+          ...(route === "quality-gate"
+            ? { improveProfile: { processes: { distill: { enabled: true, qualityGate: { enabled: true } } } } }
+            : {}),
+          llmRunner,
+          lookupFn: byFile(async () => file),
+          fetchRelatedFn: async () => [],
+          chat: async (_connection, messages) => {
+            const prompt = messages.at(-1)?.content;
+            if (prompt?.includes("Score this lesson")) {
+              return JSON.stringify(
+                prompt.includes(confirmed)
+                  ? { score: 5, reason: "Grounded in the new evidence." }
+                  : { score: 1.5, reason: rejection },
+              );
+            }
+            if (prompt?.includes(`Rejection reason: ${rejection}`) && !prompt.includes(confirmed)) return "NONE";
+            return lesson;
+          },
+        });
 
-    const initial = await distill();
-    expect(initial.proposalRef).toBe("lessons/memory-nightly-export-lesson");
-    if (route === "quality-gate") {
-      expect(initial.outcome).toBe("quality_rejected");
-      expect(listProposals(storage.stashDir, { includeArchive: true })).toEqual([]);
-    } else {
-      expect(initial.outcome).toBe("queued");
-      archiveProposal(
-        storage.stashDir,
-        initial.proposalId!,
-        "rejected",
-        rejection,
-        undefined,
-        route === "stale-target" ? { outcome: "auto-rejected", reason: "stale-target", gate: "triage" } : undefined,
-      );
+      const initial = await distill();
+      expect(initial.proposalRef).toBe("lessons/memory-nightly-export-lesson");
+      if (route === "quality-gate") {
+        expect(initial.outcome).toBe("quality_rejected");
+        expect(listProposals(storage.stashDir, { includeArchive: true })).toEqual([]);
+      } else {
+        expect(initial.outcome).toBe("queued");
+        archiveProposal(
+          storage.stashDir,
+          initial.proposalId!,
+          "rejected",
+          rejection,
+          undefined,
+          route === "stale-target" ? { outcome: "auto-rejected", reason: "stale-target", gate: "triage" } : undefined,
+        );
+      }
+      if (route === "stale-target") {
+        expect(await distill()).toMatchObject({ outcome: "queued" });
+        return;
+      }
+      expect(await distill()).toMatchObject({ outcome: "skipped" });
+      expect(listProposals(storage.stashDir)).toEqual([]);
+      fs.appendFileSync(file, `\n${confirmed}\n`);
+      expect(await distill()).toMatchObject({ outcome: "queued", proposalRef: "lessons/memory-nightly-export-lesson" });
+    } finally {
+      storage.cleanup();
     }
-    if (route === "stale-target") {
-      expect(await distill()).toMatchObject({ outcome: "queued" });
-      return;
-    }
-    expect(await distill()).toMatchObject({ outcome: "skipped" });
-    expect(listProposals(storage.stashDir)).toEqual([]);
-    fs.appendFileSync(file, `\n${confirmed}\n`);
-    expect(await distill()).toMatchObject({ outcome: "queued", proposalRef: "lessons/memory-nightly-export-lesson" });
-  } finally {
-    storage.cleanup();
-  }
-});
+  },
+);

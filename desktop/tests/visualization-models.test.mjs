@@ -9,7 +9,6 @@ import {
   advance,
   axisLabels,
   byDay,
-  describe,
   EVENT_LIMIT,
   KINDS,
   kindBins,
@@ -20,6 +19,7 @@ import {
   replaySteps,
   SCRUB_STEP,
   SPEEDS,
+  describe as sayStep,
   scrubTime,
   stampText,
   stepsOf,
@@ -101,9 +101,9 @@ test("replay: a curate is a curate, not a search, and a curate row with a ref is
       ["hit", 0],
     ],
   );
-  assert.equal(describe(steps[0]), "Curated");
+  assert.equal(sayStep(steps[0]), "Curated");
   // Its result is in the list with the curate's colour, though it is not counted or ringed.
-  assert.equal(describe(steps[1]), "Curate result");
+  assert.equal(sayStep(steps[1]), "Curate result");
   assert.equal(listedKind(steps[1]), "curate");
   const total = totalsAt(steps, Date.parse(replayAt(9)));
   assert.equal(total.searches, 0);
@@ -111,14 +111,14 @@ test("replay: a curate is a curate, not a search, and a curate row with a ref is
   assert.equal(total.others, 0);
   assert.equal(total.events, 1);
   assert.equal(total.used.size, 0);
-  assert.equal(describe(replaySteps([{ ...events[0], resultCount: 0 }], replayIndex)[0]), "Curated, no results");
+  assert.equal(sayStep(replaySteps([{ ...events[0], resultCount: 0 }], replayIndex)[0]), "Curated, no results");
 });
 
 test("replay: an event is said in words, and is one kind with one name and one colour", () => {
   const step = (event) =>
     replaySteps([{ id: 1, at: replayAt(0), source: "user", byPerson: true, ...event }], replayIndex)[0];
   const ref = "wiki//knowledge/a";
-  const said = (event) => [describe(step(event)), kindOf(step(event))];
+  const said = (event) => [sayStep(step(event)), kindOf(step(event))];
   assert.deepEqual(said({ eventType: "show", ref }), ["Read", "read"]);
   assert.deepEqual(said({ eventType: "feedback", ref, signal: "negative" }), ["Marked Not right", "notRight"]);
   assert.deepEqual(said({ eventType: "feedback", signal: "positive" }), ["Marked Helpful", "helpful"]);

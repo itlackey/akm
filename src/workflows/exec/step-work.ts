@@ -204,8 +204,7 @@ function resolveStepReference(reference: string, scope: ExpressionScope): Resolv
 
 /** The whole-step failure shape `computeStepWorkList` returns — one field, so a resolver's own failure IS this shape. */
 type TaskInputBindingsResolution =
-  | { ok: true; values: Readonly<Record<string, unknown>> }
-  | { ok: false; error: string };
+  { ok: true; values: Readonly<Record<string, unknown>> } | { ok: false; error: string };
 
 /**
  * Resolve a composing step's frozen `inputBindings` before any attempt: a

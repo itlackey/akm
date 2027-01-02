@@ -67,9 +67,9 @@
 </script>
 
 {#snippet checked()}
-  <span class="checked" role="status"
-    >{#if health.checking}Checking…{:else if health.current}Checked <Time value={health.current.checkedAt} />{/if}</span
-  >
+  <span class="checked" role="status">
+    {#if health.checking}Checking…{:else if health.current}Checked <Time value={health.current.checkedAt} />{/if}
+  </span>
   <!-- Busy, not disabled: a disabled button drops keyboard focus to the page. -->
   <button
     class="btn-quiet icon-button"
@@ -77,8 +77,10 @@
     aria-disabled={health.checking}
     bind:this={checkButton}
     onclick={() => health.check()}
-    title="Check health"><Icon name="refresh" /></button
+    title="Check health"
   >
+    <Icon name="refresh" />
+  </button>
 {/snippet}
 
 <div class="home-page" aria-busy={health.checking}>
@@ -99,16 +101,16 @@
           <section aria-labelledby="home-review-title">
             <div class="section-head">
               <h2 id="home-review-title">{plural(queue.fullCount, "suggested change")} to review</h2>
-              <a class="btn" href={appHref("/review")}
-                ><span>Review<span class="sr-only-phone">&nbsp;changes</span></span></a
-              >
+              <a class="btn" href={appHref("/review")}>
+                <span>Review<span class="sr-only-phone">&nbsp;changes</span></span>
+              </a>
             </div>
             <ul class="row-list changes" {@attach rowLinks}>
               {#each queue.proposals.slice(0, CHANGES) as change (change.id)}<li>
                   <a href={appHref(`/review/${encodeURIComponent(change.id)}`)} title={change.ref}>{title(change)}</a>
-                  <span class="where"
-                    >{change.isRetire ? "Archives the asset" : conceptLocation(change.ref, change.type)}</span
-                  >
+                  <span class="where">
+                    {change.isRetire ? "Archives the asset" : conceptLocation(change.ref, change.type)}
+                  </span>
                   <Time value={change.waitingSince} />
                 </li>{/each}
             </ul>
@@ -147,9 +149,10 @@
             </div>
             <ul class="plain legend">
               {#each outcomes as { outcome, count } (outcome)}<li>
-                  <a href={appHref(runsHref({ result: outcome }))}
-                    ><i data-outcome={outcome}></i>{number(count)} {OUTCOME_LABEL[outcome].toLowerCase()}</a
-                  >
+                  <a href={appHref(runsHref({ result: outcome }))}>
+                    <i data-outcome={outcome}></i>{number(count)}
+                    {OUTCOME_LABEL[outcome].toLowerCase()}
+                  </a>
                 </li>{/each}
             </ul>
             <ul class="row-list runs" {@attach rowLinks}>

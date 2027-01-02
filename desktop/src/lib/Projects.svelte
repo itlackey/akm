@@ -125,9 +125,9 @@
 
 <div bind:this={root}>
   <PageHeader title="Projects">
-    {#snippet actions()}{#if rows.length && !adding}<a class="btn" href={appHref("/projects?add")}
-          ><Icon name="plus" /> <span class="sr-only-phone">Add project</span></a
-        >{/if}{/snippet}
+    {#snippet actions()}{#if rows.length && !adding}<a class="btn" href={appHref("/projects?add")}>
+          <Icon name="plus" /> <span class="sr-only-phone">Add project</span>
+        </a>{/if}{/snippet}
   </PageHeader>
   {#if known && config.error}<ErrorBlock
       title="Projects could not load"

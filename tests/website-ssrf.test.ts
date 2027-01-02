@@ -55,13 +55,12 @@ describe("assertResolvedHostAllowed (SSRF resolve-then-validate)", () => {
     ).resolves.toBeUndefined();
   });
 
-  test.each([
-    "192.0.0.9",
-    "192.0.0.10",
-    "2001:1::1",
-  ])("allows globally reachable special-range exception %s", async (address) => {
-    await expect(assertResolvedHostAllowed(address)).resolves.toBeUndefined();
-  });
+  test.each(["192.0.0.9", "192.0.0.10", "2001:1::1"])(
+    "allows globally reachable special-range exception %s",
+    async (address) => {
+      await expect(assertResolvedHostAllowed(address)).resolves.toBeUndefined();
+    },
+  );
 
   test("fails closed when the resolver returns no addresses", async () => {
     await expect(

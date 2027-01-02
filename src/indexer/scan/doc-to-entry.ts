@@ -146,14 +146,7 @@ export function indexDocumentToStashEntry(doc: IndexDocument): IndexDocument {
 }
 
 type StringListKey =
-  | "examples"
-  | "usage"
-  | "xrefs"
-  | "supersededBy"
-  | "contradictedBy"
-  | "sources"
-  | "evidenceSources"
-  | "uses";
+  "examples" | "usage" | "xrefs" | "supersededBy" | "contradictedBy" | "sources" | "evidenceSources" | "uses";
 
 type StringKey = "evidence" | "pageKind" | "whenToUse" | "category" | "run" | "setup" | "cwd";
 

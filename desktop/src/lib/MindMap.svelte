@@ -173,15 +173,15 @@
 <div class="rem" aria-hidden="true" bind:offsetWidth={rem}></div>
 {#if room < LEAST * zoom * layout.width}<div class="types" role="group" aria-label={label}>
     {#each branches as b (b.key)}<section class:hidden={appeared && !appeared(b.key)}>
-        <button class="btn-quiet type" aria-pressed={selected === b.key} onclick={() => onSelect(b.key)}
-          ><span class="dot" style={`background:${colour(b.family)}`}></span>{b.label}
-          <span class="count">{figure(b.members, b.key)}</span></button
-        >
+        <button class="btn-quiet type" aria-pressed={selected === b.key} onclick={() => onSelect(b.key)}>
+          <span class="dot" style={`background:${colour(b.family)}`}></span>{b.label}
+          <span class="count">{figure(b.members, b.key)}</span>
+        </button>
         <ul>
           {#each b.leaves as leaf (leaf.key)}<li class:hidden={appeared && !appeared(leaf.key)}>
-              <button class="btn-secondary" aria-pressed={selected === leaf.key} onclick={() => onSelect(leaf.key)}
-                >{leaf.label} <span class="count">{figure(leaf.members, leaf.key)}</span></button
-              >
+              <button class="btn-secondary" aria-pressed={selected === leaf.key} onclick={() => onSelect(leaf.key)}>
+                {leaf.label} <span class="count">{figure(leaf.members, leaf.key)}</span>
+              </button>
             </li>{/each}
         </ul>
       </section>{/each}
@@ -215,22 +215,23 @@
         {#each related as r (r.key)}{#if at.has(r.key)}<path
               d={bow(at.get(selected)!, at.get(r.key)!)}
               style={`stroke-width:${1.5 + 5 * Math.sqrt((r.links + r.duplicates) / strongest)}`}
-              ><title
-                >{[
+            >
+              <title>
+                {[
                   r.links ? plural(r.links, "link") : "",
                   r.duplicates ? plural(r.duplicates, "near-identical pair") : "",
                 ]
                   .filter(Boolean)
-                  .join(", ")}</title
-              ></path
-            >{/if}{/each}
+                  .join(", ")}
+              </title>
+            </path>{/if}{/each}
       </g>{/if}
 
     <g class="root">
       <rect x={-rootWidth / 2} y={layout.height / 2 - 24} width={rootWidth} height="48" rx="24" />
-      <text x="0" y={layout.height / 2 - 4} text-anchor="middle"
-        ><tspan class="name">{rootLabel}</tspan><tspan class="figure" x="0" dy="17">{rootFigure}</tspan></text
-      >
+      <text x="0" y={layout.height / 2 - 4} text-anchor="middle">
+        <tspan class="name">{rootLabel}</tspan><tspan class="figure" x="0" dy="17">{rootFigure}</tspan>
+      </text>
     </g>
 
     {#each layout.placed.filter((p) => !appeared || appeared(p.b.key)) as p (p.b.key)}
@@ -249,9 +250,9 @@
         <title>{said(p.b.label, p.b.members, fig)}</title>
         <rect class="ring" x={p.dir * p.r1 - p.pill / 2 - 4} y={p.y - 25} width={p.pill + 8} height="50" rx="16" />
         <rect class="box" x={p.dir * p.r1 - p.pill / 2} y={p.y - 21} width={p.pill} height="42" rx="12" />
-        <text x={p.dir * p.r1} y={p.y - 3} text-anchor="middle"
-          ><tspan class="name">{p.b.label}</tspan><tspan class="figure" x={p.dir * p.r1} dy="16">{fig}</tspan></text
-        >
+        <text x={p.dir * p.r1} y={p.y - 3} text-anchor="middle">
+          <tspan class="name">{p.b.label}</tspan><tspan class="figure" x={p.dir * p.r1} dy="16">{fig}</tspan>
+        </text>
       </g>
       {#each p.leaves.filter((l) => !appeared || appeared(l.leaf.key)) as l (l.leaf.key)}
         {@const lfig = l.fig}
@@ -282,9 +283,9 @@
               r="4"
               style={`fill:${colour(p.b.family)}`}
             />{/key}
-          <text {x} y={l.y} text-anchor={p.dir > 0 ? "start" : "end"}
-            ><tspan class="name">{l.leaf.label}</tspan> <tspan class="figure">{lfig}</tspan></text
-          >
+          <text {x} y={l.y} text-anchor={p.dir > 0 ? "start" : "end"}>
+            <tspan class="name">{l.leaf.label}</tspan> <tspan class="figure">{lfig}</tspan>
+          </text>
           {#if width(l.leaf.members, l.leaf.key) > 0}{#each parts(l.leaf.members, l.leaf.key) as s}<rect
                 class="bar"
                 x={p.dir > 0 ? x + s.at : x - s.at - s.w}

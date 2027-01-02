@@ -70,9 +70,9 @@
   <svelte:element this={`h${level}`}>Feedback</svelte:element>
   {#if answers.length}<ul class="row-list">
       {#each answers.slice(0, shownAnswers) as answer}<li>
-          <span class="what"
-            >{answer.signal === "positive" ? "Helpful" : "Not right"}{answer.reason ? `: ${answer.reason}` : ""}</span
-          ><span class="when"><Time value={answer.at} /> by {from(answer.source)}</span>
+          <span class="what">
+            {answer.signal === "positive" ? "Helpful" : "Not right"}{answer.reason ? `: ${answer.reason}` : ""}
+          </span><span class="when"><Time value={answer.at} /> by {from(answer.source)}</span>
         </li>{/each}
     </ul>
     {#if answers.length > 10}<ShowMore bind:shown={shownAnswers} total={answers.length} step={10} one="answer" />{/if}
@@ -84,12 +84,12 @@
   {#if unavailable}<p class="muted">This history could not load. {unavailable}</p>{/if}
   {#if improve?.proposals.length}<ul class="row-list">
       {#each improve.proposals.slice(0, shownChanges) as proposal (proposal.id)}<li>
-          <a class="what" href={appHref("/review/" + encodeURIComponent(proposal.id))}
-            >{decision(proposal.status === "pending" ? "pending" : proposal.outcome)}</a
-          ><span class="when"
-            >{#if proposal.decidedAt}<Time value={proposal.decidedAt} />,{/if}
-            {changeSource(proposal)}</span
-          >
+          <a class="what" href={appHref("/review/" + encodeURIComponent(proposal.id))}>
+            {decision(proposal.status === "pending" ? "pending" : proposal.outcome)}
+          </a><span class="when">
+            {#if proposal.decidedAt}<Time value={proposal.decidedAt} />,{/if}
+            {changeSource(proposal)}
+          </span>
         </li>{/each}
     </ul>
     {#if improve.proposals.length > 10}<ShowMore

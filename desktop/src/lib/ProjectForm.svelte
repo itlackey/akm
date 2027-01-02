@@ -138,11 +138,13 @@
           class="btn-quiet"
           disabled={busy}
           aria-label={`Remove ${label.toLowerCase()} ${index + 1}`}
-          onclick={() => rows.splice(index, 1)}>Remove</button
+          onclick={() => rows.splice(index, 1)}
         >
-        <label class="check-label"
-          ><input type="checkbox" bind:checked={row.absent} disabled={busy} /> Include assets without this label</label
-        >
+          Remove
+        </button>
+        <label class="check-label">
+          <input type="checkbox" bind:checked={row.absent} disabled={busy} /> Include assets without this label
+        </label>
       </div>
     {/each}
     <div class="btn-row">
@@ -150,8 +152,10 @@
         type="button"
         class="btn-secondary"
         disabled={busy}
-        onclick={() => rows.push({ key: "", values: "", absent: false })}>{add}</button
+        onclick={() => rows.push({ key: "", values: "", absent: false })}
       >
+        {add}
+      </button>
     </div>
   </fieldset>
 {/snippet}
@@ -193,15 +197,15 @@
         <p class="field-hint">With none chosen, akm reads them all.</p>
         {#each choices as bundle (bundle)}
           <div class="bundle">
-            <label class="check-label"
-              ><input
+            <label class="check-label">
+              <input
                 type="checkbox"
                 checked={draft.from.includes(bundle)}
                 disabled={busy}
                 onchange={(event) => toggle(bundle, event.currentTarget.checked)}
               />
-              {bundle}{#if note(bundle)}<span class="muted">{note(bundle)}</span>{/if}</label
-            >{@render about?.(bundle)}
+              {bundle}{#if note(bundle)}<span class="muted">{note(bundle)}</span>{/if}
+            </label>{@render about?.(bundle)}
           </div>
         {/each}
       </fieldset>
@@ -225,23 +229,25 @@
           <option value="">Library default{defaultTarget ? ` (${defaultTarget})` : ""}</option>
           {#each choices as bundle}<option
               value={bundle}
-              disabled={unusableForWrites(bundle) && bundle !== draft.bundle}>{bundle}{note(bundle)}</option
-            >{/each}
+              disabled={unusableForWrites(bundle) && bundle !== draft.bundle}
+            >
+              {bundle}{note(bundle)}
+            </option>{/each}
         </select>
       </label>
       <fieldset class="field">
         <legend class="field-label">Extra fields</legend>
         <p class="field-hint">Added to new assets</p>
         <div class="made-by">
-          <label class="field"
-            ><span class="field-label">User</span><input bind:value={draft.user} disabled={busy} /></label
-          >
-          <label class="field"
-            ><span class="field-label">Agent</span><input bind:value={draft.agent} disabled={busy} /></label
-          >
-          <label class="field"
-            ><span class="field-label">Channel</span><input bind:value={draft.channel} disabled={busy} /></label
-          >
+          <label class="field">
+            <span class="field-label">User</span><input bind:value={draft.user} disabled={busy} />
+          </label>
+          <label class="field">
+            <span class="field-label">Agent</span><input bind:value={draft.agent} disabled={busy} />
+          </label>
+          <label class="field">
+            <span class="field-label">Channel</span><input bind:value={draft.channel} disabled={busy} />
+          </label>
         </div>
         {#each draft.metadata as row, index}
           <div class="scope-row">
@@ -252,8 +258,10 @@
               class="btn-quiet"
               disabled={busy}
               aria-label={`Remove field ${index + 1}`}
-              onclick={() => draft.metadata.splice(index, 1)}>Remove</button
+              onclick={() => draft.metadata.splice(index, 1)}
             >
+              Remove
+            </button>
           </div>
         {/each}
         <div class="btn-row">
@@ -261,8 +269,10 @@
             type="button"
             class="btn-secondary"
             disabled={busy}
-            onclick={() => draft.metadata.push({ key: "", value: "" })}>Add field</button
+            onclick={() => draft.metadata.push({ key: "", value: "" })}
           >
+            Add field
+          </button>
         </div>
       </fieldset>
     </div>

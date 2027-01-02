@@ -72,20 +72,21 @@
       show({});
     }}
   >
-    {#if workspace.bundles.length > 1}<label
-        ><span class="sr-only">Bundle</span><select
+    {#if workspace.bundles.length > 1}<label>
+        <span class="sr-only">Bundle</span><select
           value={asked || (found?.bundle ?? "")}
           onchange={(event) => show({ bundle: event.currentTarget.value })}
-          >{#each workspace.bundles as bundle (bundle.name)}<option>{bundle.name}</option>{/each}</select
-        ></label
-      >{/if}
-    {#if found?.git !== false}<label class="words"
-        ><span class="sr-only">Subject, author or file</span><input
+        >
+          {#each workspace.bundles as bundle (bundle.name)}<option>{bundle.name}</option>{/each}
+        </select>
+      </label>{/if}
+    {#if found?.git !== false}<label class="words">
+        <span class="sr-only">Subject, author or file</span><input
           type="search"
           placeholder="Subject, author or file"
           bind:value={typed}
-        /></label
-      ><button class="btn-secondary">Search</button>{/if}
+        />
+      </label><button class="btn-secondary">Search</button>{/if}
   </form>
   {#if found && (changes.error || found.error)}<ErrorBlock
       title="The history could not load"
@@ -97,9 +98,9 @@
       text="This bundle is not in Git, so past versions are not kept."
     />{:else if !found.error && !commits.length}<Empty
       text={found.commits.length ? `No commit matches “${q}”.` : "There are no commits yet."}
-      >{#if q}<button type="button" class="btn-secondary" onclick={() => show({ q: "" })}>Show all commits</button
-        >{/if}</Empty
-    >{:else if !found.error}
+    >
+      {#if q}<button type="button" class="btn-secondary" onclick={() => show({ q: "" })}>Show all commits</button>{/if}
+    </Empty>{:else if !found.error}
     {#key asked}<ol class="row-list" {@attach openAt}>
         {#each commits.slice(0, shown) as commit (commit.sha)}<li>
             <div>
@@ -117,8 +118,10 @@
                     type="button"
                     class="btn-link"
                     aria-label={`and ${commit.pathCount - FILES} more files of ${commit.subject}`}
-                    onclick={() => listAll(commit.sha)}>and {commit.pathCount - FILES} more</button
-                  >{:else if commit.pathCount > commit.paths.length}<p class="muted">
+                    onclick={() => listAll(commit.sha)}
+                  >
+                    and {commit.pathCount - FILES} more
+                  </button>{:else if commit.pathCount > commit.paths.length}<p class="muted">
                     and {commit.pathCount - commit.paths.length} more
                   </p>{/if}
               </div>{/if}
@@ -128,9 +131,9 @@
     <ShowMore bind:shown total={commits.length} step={STEP} one="commit" />
     {#if found.commits.length === HISTORY_LIMIT}<p class="muted">
         This is the newest {HISTORY_LIMIT} commits.
-        <a href={appHref(`/library/files?${new URLSearchParams({ bundle: found.bundle })}`)}
-          >Open the files of {found.bundle}</a
-        > to see the history of one file.
+        <a href={appHref(`/library/files?${new URLSearchParams({ bundle: found.bundle })}`)}>
+          Open the files of {found.bundle}
+        </a> to see the history of one file.
       </p>{/if}
   {/if}
 </div>

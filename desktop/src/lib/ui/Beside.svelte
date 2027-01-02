@@ -43,11 +43,11 @@
   {#if items.length}<nav aria-label={label}>
       <ul class="plain" {@attach keepPlace} onscroll={(event) => tops.set(label, event.currentTarget.scrollTop)}>
         {#each items as item (item.href)}<li>
-            <a href={item.href} aria-current={item.current ? "page" : undefined}
-              >{item.title}{#if item.mark}<span class="dot" aria-hidden="true"></span><span class="sr-only"
-                  >{item.mark}</span
-                >{/if}{#if item.note}<span class="note">{item.note}</span>{/if}</a
-            >
+            <a href={item.href} aria-current={item.current ? "page" : undefined}>
+              {item.title}{#if item.mark}<span class="dot" aria-hidden="true"></span><span class="sr-only">
+                  {item.mark}
+                </span>{/if}{#if item.note}<span class="note">{item.note}</span>{/if}
+            </a>
           </li>{/each}
       </ul>
     </nav>{/if}

@@ -69,8 +69,9 @@
 <section class={["change-preview", { prose }]} aria-label={`${beforeLabel} compared with ${afterLabel}`}>
   {#if redacted}<p class="notice notice-warn">Sensitive values are hidden.</p>{/if}
   {#if counts}<div class="diff-bar">
-      <span class="muted">{counts}{section.compared ? names : ""}</span
-      >{#if section.compared && !narrow.current}<Segmented
+      <span class="muted">
+        {counts}{section.compared ? names : ""}
+      </span>{#if section.compared && !narrow.current}<Segmented
           label="Diff layout"
           options={[
             { value: "inline", label: "Inline" },

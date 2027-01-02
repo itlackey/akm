@@ -24,14 +24,15 @@ describe("upgradeOrigins / resolveUpgradeOriginVersion", () => {
     expect(upgradeOrigins("0.11.0")).toEqual(["0.11.0", "previous"]);
   });
 
-  test.each(
-    upgradeOrigins().filter((origin) => origin !== "previous"),
-  )('the "%s" origin is fixed and never calls the runner', async (origin) => {
-    const runner: CommandRunner = () => {
-      throw new Error("should not be called for a fixed origin");
-    };
-    expect(await resolveUpgradeOriginVersion(origin, "0.10.261020", runner)).toBe(origin);
-  });
+  test.each(upgradeOrigins().filter((origin) => origin !== "previous"))(
+    'the "%s" origin is fixed and never calls the runner',
+    async (origin) => {
+      const runner: CommandRunner = () => {
+        throw new Error("should not be called for a fixed origin");
+      };
+      expect(await resolveUpgradeOriginVersion(origin, "0.10.261020", runner)).toBe(origin);
+    },
+  );
 
   test('the "previous" origin resolves dynamically, delegating to resolvePreviousReleaseVersion', async () => {
     const runner: CommandRunner = async (args) => {

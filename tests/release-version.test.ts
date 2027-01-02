@@ -147,30 +147,20 @@ describe("resolveVersion", () => {
 
 // Plain semver from 0.11, beside the monthly numbers of 0.10 (the tests above).
 describe("semver releases (0.11+)", () => {
-  test.each([
-    "0.11.0",
-    "0.11.1",
-    "0.12.0",
-    "0.11.0-alpha.1",
-    "0.11.0-beta.2",
-    "0.12.0-rc.10",
-    "0.11.270101",
-  ])("accepts %s", (v) => {
-    expect(validateVersion(v)).toBeUndefined();
-    expect(semver.valid(v)).toBe(v);
-  });
+  test.each(["0.11.0", "0.11.1", "0.12.0", "0.11.0-alpha.1", "0.11.0-beta.2", "0.12.0-rc.10", "0.11.270101"])(
+    "accepts %s",
+    (v) => {
+      expect(validateVersion(v)).toBeUndefined();
+      expect(semver.valid(v)).toBe(v);
+    },
+  );
 
-  test.each([
-    "0.11.0-beta",
-    "0.11.0-beta.0",
-    "0.11.0-beta.01",
-    "0.11.0-gamma.1",
-    "0.11.00",
-    "0.11.0+build",
-    "0.11",
-  ])("rejects %s", (v) => {
-    expect(validateVersion(v)).toBeString();
-  });
+  test.each(["0.11.0-beta", "0.11.0-beta.0", "0.11.0-beta.01", "0.11.0-gamma.1", "0.11.00", "0.11.0+build", "0.11"])(
+    "rejects %s",
+    (v) => {
+      expect(validateVersion(v)).toBeString();
+    },
+  );
 
   test("the next release is one patch above the line's latest stable, or its .0", () => {
     expect(nextVersion("0.11", [])).toBe("0.11.0");

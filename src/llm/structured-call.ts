@@ -121,7 +121,7 @@ function requireTerminalUserMessage(messages: readonly ChatMessage[]): {
   conversation: readonly Readonly<ResolvedConversationMessage>[];
 } {
   const terminal = messages.at(-1);
-  if (!terminal || terminal.role !== "user") {
+  if (terminal?.role !== "user") {
     throw new TypeError("callStructured messages must end with the terminal user command");
   }
   return {

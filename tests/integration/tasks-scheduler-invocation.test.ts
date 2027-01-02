@@ -54,17 +54,15 @@ describe("scheduled task invocation", () => {
     expect(parseScheduledInvocationArgv(["--scheduler-context", "/a.json", ...tail])).toBeUndefined();
   });
 
-  test.each([
-    "bad%id",
-    "bad.yml",
-    "bad.",
-    "bad\u0001id",
-  ])("rejects every invalid flat public task invocation id %p", (taskId) => {
-    expect(parseScheduledInvocationArgv(["/opt/akm", "task", "run", taskId, "--scheduled"])).toBeUndefined();
-    expect(() => buildScheduledInvocation(["/opt/akm"], ["task", "run", taskId, "--scheduled"])).toThrow(
-      "Invalid scheduler invocation",
-    );
-  });
+  test.each(["bad%id", "bad.yml", "bad.", "bad\u0001id"])(
+    "rejects every invalid flat public task invocation id %p",
+    (taskId) => {
+      expect(parseScheduledInvocationArgv(["/opt/akm", "task", "run", taskId, "--scheduled"])).toBeUndefined();
+      expect(() => buildScheduledInvocation(["/opt/akm"], ["task", "run", taskId, "--scheduled"])).toThrow(
+        "Invalid scheduler invocation",
+      );
+    },
+  );
 
   test("a tail may repeat --env and --secret, one ref or spec each, and give --timeout once", () => {
     const tail = [

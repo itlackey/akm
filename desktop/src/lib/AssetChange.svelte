@@ -107,8 +107,10 @@
   {#if error}<ErrorBlock title="The change was not made" {error} />{/if}
   <div class="btn-row at-end">
     <button type="button" class="btn-secondary" onclick={onCancel}>Cancel</button><button
-      aria-disabled={busy ? "true" : undefined}>{busy ? "Changing…" : "Make correction"}</button
+      aria-disabled={busy ? "true" : undefined}
     >
+      {busy ? "Changing…" : "Make correction"}
+    </button>
   </div>
 </form>
 

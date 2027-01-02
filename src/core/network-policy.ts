@@ -9,13 +9,7 @@ import { isIP } from "node:net";
 export type HostnameResolver = (hostname: string) => Promise<string[]>;
 
 export type NetworkAddressClass =
-  | "public"
-  | "loopback"
-  | "private"
-  | "link-local"
-  | "metadata"
-  | "reserved"
-  | "invalid";
+  "public" | "loopback" | "private" | "link-local" | "metadata" | "reserved" | "invalid";
 
 /** WHATWG URL brackets IPv6 literals while node:net expects bare addresses. */
 export function bareHostname(hostname: string): string {

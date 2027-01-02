@@ -16,8 +16,7 @@
 // ── Types ────────────────────────────────────────────────────────────────────
 
 export type ExpressionAst =
-  | { kind: "param"; name: string }
-  | { kind: "stepOutput"; stepId: string; path: Array<string | number> };
+  { kind: "param"; name: string } | { kind: "stepOutput"; stepId: string; path: Array<string | number> };
 
 export interface ExpressionScope {
   params: Record<string, unknown>;
@@ -77,7 +76,7 @@ export function parseReference(source: string): { ok: true; expr: ExpressionAst 
         return { ok: false, message: `"steps.${stepId.name}" must be followed by ".output" (got "${text}").` };
       }
       const output = readIdent(text, stepId.end + 1);
-      if (!output || output.name !== "output") {
+      if (output?.name !== "output") {
         return { ok: false, message: `Expected ".output" after "steps.${stepId.name}" in "${text}".` };
       }
       const path = parsePath(text, output.end);

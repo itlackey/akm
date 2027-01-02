@@ -297,7 +297,7 @@ describe("evidence_json persistence (no cap — issue C)", () => {
     // shape change, nothing replaced.
     expect(readBack?.output).toEqual(evidence.output);
     expect(Array.isArray(readBack?.output)).toBe(true);
-    expect((readBack?.output as unknown[]).length).toBe(4000);
+    expect((readBack!.output as unknown[]).length).toBe(4000);
   });
 });
 

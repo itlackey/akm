@@ -140,17 +140,15 @@ describe("akm health --window-compare puts each row in the window it started in"
 });
 
 describe("what akm health counts as a failed agent dispatch", () => {
-  test.each([
-    "improve",
-    "shell",
-    "workflow",
-    "script",
-  ])("a failed %s row is a failed task, not an agent dispatch", async (kind) => {
-    task({ id: "failed", minutesAgo: 30, status: "failed", kind, detail: { reason: "non_zero_exit" } });
-    const { current } = await windows();
-    expect(current.metrics.taskFailRate).toBe(1);
-    expect(current.metrics.agentFailureRate).toBeNull();
-  });
+  test.each(["improve", "shell", "workflow", "script"])(
+    "a failed %s row is a failed task, not an agent dispatch",
+    async (kind) => {
+      task({ id: "failed", minutesAgo: 30, status: "failed", kind, detail: { reason: "non_zero_exit" } });
+      const { current } = await windows();
+      expect(current.metrics.taskFailRate).toBe(1);
+      expect(current.metrics.agentFailureRate).toBeNull();
+    },
+  );
 
   test("a command row that ran and recorded detail without a reason is a dispatch that did not fail", async () => {
     task({ id: "ran", minutesAgo: 90, status: "completed", kind: "command", detail: { exitCode: 0 } });

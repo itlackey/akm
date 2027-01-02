@@ -37,9 +37,9 @@
   }
 </script>
 
-<button type="button" class={link ? "btn-link" : "btn-secondary"} aria-disabled={busy} onclick={refresh}
-  >{busy ? "Refreshing the index…" : "Refresh the index"}</button
->
+<button type="button" class={link ? "btn-link" : "btn-secondary"} aria-disabled={busy} onclick={refresh}>
+  {busy ? "Refreshing the index…" : "Refresh the index"}
+</button>
 {#if failure}<ErrorBlock title="The index was not refreshed" error={failure} />{/if}
 
 <style>

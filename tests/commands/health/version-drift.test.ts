@@ -97,6 +97,6 @@ describe("collectVersionDriftAdvisory (#950)", () => {
   test("defaults cliVersion to the running package version when omitted", async () => {
     const result = await collectVersionDriftAdvisory(false);
     expect(typeof result.evidence?.installedVersion).toBe("string");
-    expect((result.evidence?.installedVersion as string).length).toBeGreaterThan(0);
+    expect((result.evidence!.installedVersion as string).length).toBeGreaterThan(0);
   });
 });

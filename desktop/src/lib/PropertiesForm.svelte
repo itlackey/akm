@@ -113,14 +113,16 @@
     <div class="property">
       <label class="field-label" for={id} title={field.key}>{name}</label>
       <div class="value">
-        {#if !expressible(field.kind, value)}<span class="structured" {id} tabindex="-1"
-            >{propertySummary(value)}<button
+        {#if !expressible(field.kind, value)}<span class="structured" {id} tabindex="-1">
+            {propertySummary(value)}<button
               type="button"
               class="btn-link"
               aria-label="Edit as text: {name}"
-              onclick={onText}>Edit as text</button
-            ></span
-          >{:else if field.kind === "flag"}<input
+              onclick={onText}
+            >
+              Edit as text
+            </button>
+          </span>{:else if field.kind === "flag"}<input
             {id}
             type="checkbox"
             checked={value === true}
@@ -132,11 +134,14 @@
             {id}
             aria-describedby={hint ? `${id}-hint` : undefined}
             onchange={(event) => change(field, event.currentTarget.value)}
-            ><option value="" selected={value === undefined}>Not set</option>{#each field.values as option}<option
+          >
+            <option value="" selected={value === undefined}>Not set</option>{#each field.values as option}<option
                 value={option}
-                selected={value === option}>{option}</option
-              >{/each}</select
-          >{:else if list}<PropertyList
+                selected={value === option}
+              >
+                {option}
+              </option>{/each}
+          </select>{:else if list}<PropertyList
             {id}
             {name}
             refs={REF_KEYS.has(field.key)}
@@ -159,15 +164,17 @@
           class="btn-quiet remove"
           aria-label="Remove {name}"
           title="Remove {name}"
-          onclick={() => remove(field.key)}><Icon name="close" /></button
-        >{/if}
+          onclick={() => remove(field.key)}
+        >
+          <Icon name="close" />
+        </button>{/if}
     </div>
   {/each}
   <div class="add-property">
     <MoreMenu label="Property to add" text="Add property" icon="plus" start>
-      {#each offered as known (known.key)}<button type="button" title={known.hint} onclick={() => add(known.key)}
-          >{propertyName(known.key)}</button
-        >{/each}
+      {#each offered as known (known.key)}<button type="button" title={known.hint} onclick={() => add(known.key)}>
+          {propertyName(known.key)}
+        </button>{/each}
       <input
         class="custom"
         bind:value={customName}

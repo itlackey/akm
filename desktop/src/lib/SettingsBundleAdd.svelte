@@ -112,8 +112,10 @@
           type="button"
           aria-disabled={!pickable}
           aria-describedby={pickable ? undefined : "bundle-source-hint"}
-          onclick={browse}>Browse folders…</button
+          onclick={browse}
         >
+          Browse folders…
+        </button>
       </div>
       <p class="field-hint" id="bundle-source-hint">
         A folder, a Git address, an npm package or a website.
@@ -136,14 +138,14 @@
       {#if problems.name}<p class="field-error" id="bundle-name-error">{problems.name}</p>{/if}
     </div>
     <div>
-      <label class="check-label"
-        ><input
+      <label class="check-label">
+        <input
           type="checkbox"
           aria-describedby="bundle-writable-hint"
           disabled={folder}
           bind:checked={() => folder || writable, (next) => (writable = next)}
-        /> akm can change files in this bundle</label
-      >
+        /> akm can change files in this bundle
+      </label>
       <p class="field-hint check-hint" id="bundle-writable-hint">
         {folder
           ? "akm can change a folder on this computer. You can turn this off once the bundle is added."

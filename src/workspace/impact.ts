@@ -235,7 +235,8 @@ export function improveImpact(input: { since?: string } = {}) {
   const { proposals } = state;
   // Usage rows older than their retention are purged on every index: the figures from them start no earlier.
   const retainedFrom = new Date(now - USAGE_EVENT_RETENTION_DAYS * DAY).toISOString();
-  const usageSince = retainedFrom > window.since ? retainedFrom : window.since;
+  const usageComplete = retainedFrom <= window.since;
+  const usageSince = usageComplete ? window.since : retainedFrom;
   const weeks = weekRange(window.since.slice(0, 10), new Date(now).toISOString().slice(0, 10));
 
   const lastPerWeek = new Map<string, number>();
@@ -282,7 +283,7 @@ export function improveImpact(input: { since?: string } = {}) {
     since,
     /** Where the usage figures (flags, found and negative counts) start: the window, or later where retention cut them. */
     usageSince,
-    usageComplete: retainedFrom <= window.since,
+    usageComplete,
     weeks,
     summary: {
       kept: decided.filter((p) => p.status === "accepted").length,

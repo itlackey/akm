@@ -144,10 +144,10 @@
 >
   {#if detail && proposal}
     <span>{conceptLocation(proposal.ref, proposal.type)}</span>
-    <span
-      >{verb}
-      {#if exists}<a href={assetHref}>the asset</a>{:else}the asset{/if}</span
-    >
+    <span>
+      {verb}
+      {#if exists}<a href={assetHref}>the asset</a>{:else}the asset{/if}
+    </span>
     {#if outcome}<span>{outcome}{decider}, <Time value={text(review.decidedAt ?? proposal.updatedAt, "")} /></span>{/if}
     <span>{changeSource(proposal)}</span>
     {#if pending}{#if waited !== "just now"}<span title={exactDate(proposal.waitingSince)}>Waiting {waited}</span>{/if}

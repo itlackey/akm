@@ -14,8 +14,7 @@ import { openAiOperationUrl } from "../core/endpoint-url";
 const LIST_TIMEOUT_MS = 3_000;
 
 export type EndpointModels =
-  | { readonly ok: true; readonly models: string[] }
-  | { readonly ok: false; readonly error: string };
+  { readonly ok: true; readonly models: string[] } | { readonly ok: false; readonly error: string };
 
 /** The model ids the endpoint lists, in the order it lists them. Never throws; a failure says why. */
 export async function listEndpointModels(

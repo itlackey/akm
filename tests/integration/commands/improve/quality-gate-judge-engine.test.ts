@@ -322,7 +322,7 @@ describe("memory inference uses the configured temperature", () => {
     } as AkmConfig;
     // The runner improve hands memory inference.
     const runner = resolveImprovePlan("default", cfg).processes.memoryInference.runner;
-    if (!runner || runner.kind !== "connection") throw new Error("expected a connection runner for memory inference");
+    if (runner?.kind !== "connection") throw new Error("expected a connection runner for memory inference");
     let body: Record<string, unknown> | undefined;
     globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
       body = JSON.parse(String(init?.body));

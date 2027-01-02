@@ -51,8 +51,7 @@ export function formatLockHolderPid(holder: Pick<RunLockHolder, "pid" | "launche
 }
 
 export type RunLockAcquireResult =
-  | { state: "acquired"; ownership: LockOwnership }
-  | { state: "held"; holder: RunLockHolder };
+  { state: "acquired"; ownership: LockOwnership } | { state: "held"; holder: RunLockHolder };
 
 /** Details of a stale (verifiably dead PID) lock reclaimed before acquisition. */
 export interface RunLockReclaimInfo {

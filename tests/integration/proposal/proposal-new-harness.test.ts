@@ -126,19 +126,20 @@ describe("a reply that is not a proposal gets one corrective retry", () => {
     expect(promptOf(calls("plain-repair")[1])).toContain("failed validation");
   });
 
-  test.each([
-    ["claude-invalid", () => calls("plain-invalid").length],
-  ])("%s: a reply still invalid after the retry fails clearly and creates nothing", async (engine, count) => {
-    const result = await proposalNew(engine);
+  test.each([["claude-invalid", () => calls("plain-invalid").length]])(
+    "%s: a reply still invalid after the retry fails clearly and creates nothing",
+    async (engine, count) => {
+      const result = await proposalNew(engine);
 
-    expect(result.code).toBe(1);
-    const out = JSON.parse(result.stdout) as { ok: boolean; reason: string; error: string; engine: string };
-    expect(out).toMatchObject({ ok: false, reason: "parse_error", engine });
-    expect(out.error).toContain(`Engine "${engine}"`);
-    expect(out.error).toContain("not valid proposal JSON");
-    expect(out.error).toContain('"content"');
-    expect(out.error).not.toContain("interactive");
-    expect(count()).toBe(2);
-    expect(listProposals(storage.stashDir)).toEqual([]);
-  });
+      expect(result.code).toBe(1);
+      const out = JSON.parse(result.stdout) as { ok: boolean; reason: string; error: string; engine: string };
+      expect(out).toMatchObject({ ok: false, reason: "parse_error", engine });
+      expect(out.error).toContain(`Engine "${engine}"`);
+      expect(out.error).toContain("not valid proposal JSON");
+      expect(out.error).toContain('"content"');
+      expect(out.error).not.toContain("interactive");
+      expect(count()).toBe(2);
+      expect(listProposals(storage.stashDir)).toEqual([]);
+    },
+  );
 });

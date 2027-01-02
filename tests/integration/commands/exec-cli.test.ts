@@ -50,18 +50,18 @@ const print = (...names: string[]) => ["sh", "-c", `printf '%s|' ${names.map((na
 describe("akm exec", () => {
   beforeEach(() => writeSandboxConfig({ experimental: { exec: true } }));
 
-  test.each([
-    {},
-    { exec: false },
-  ])("is off unless experimental.exec is true (%j): nothing runs and the refusal names the key", (experimental) => {
-    writeSandboxConfig({ experimental });
-    const stash = makeStash({ "env/prod.env": "A=1\n" });
-    const { stdout, stderr, status } = akm(stash, ["exec", "--env", "env/prod", "--", "sh", "-c", "echo ran"]);
-    expect(status).toBe(78);
-    expect(stdout).not.toContain("ran");
-    expect(stderr).toContain("experimental.exec");
-    expect(stderr).toContain("akm config set experimental.exec true");
-  });
+  test.each([{}, { exec: false }])(
+    "is off unless experimental.exec is true (%j): nothing runs and the refusal names the key",
+    (experimental) => {
+      writeSandboxConfig({ experimental });
+      const stash = makeStash({ "env/prod.env": "A=1\n" });
+      const { stdout, stderr, status } = akm(stash, ["exec", "--env", "env/prod", "--", "sh", "-c", "echo ran"]);
+      expect(status).toBe(78);
+      expect(stdout).not.toContain("ran");
+      expect(stderr).toContain("experimental.exec");
+      expect(stderr).toContain("akm config set experimental.exec true");
+    },
+  );
 
   test("injects every env asset and secret given, later flags over earlier, secrets over env assets", () => {
     const stash = makeStash({

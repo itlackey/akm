@@ -33,7 +33,7 @@ const versions = (byBin: Record<string, string>): typeof spawnSync =>
       : { status: 1, stdout: "", stderr: "" }) as unknown as typeof spawnSync;
 
 const rowsOf = (result: HealthCheckResult) =>
-  (result.evidence?.rows as Array<Record<string, unknown>>).map((row) => ({ ...row }));
+  (result.evidence!.rows as Array<Record<string, unknown>>).map((row) => ({ ...row }));
 
 describe("runConnectionsAndHarnessesCheck", () => {
   const config = cfg({

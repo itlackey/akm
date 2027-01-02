@@ -906,15 +906,14 @@ describe("security regressions (found in review)", () => {
   });
 
   // LOW: unvalidated link fields were emitted verbatim.
-  test.each([
-    "javascript:alert(1)",
-    "data:text/html,<script>x</script>",
-    "file:///etc/passwd",
-  ])("feed link %s is dropped rather than emitted", (link) => {
-    const xml = `<rss version="2.0"><channel><title>T</title><item><title>P</title>
+  test.each(["javascript:alert(1)", "data:text/html,<script>x</script>", "file:///etc/passwd"])(
+    "feed link %s is dropped rather than emitted",
+    (link) => {
+      const xml = `<rss version="2.0"><channel><title>T</title><item><title>P</title>
         <link>${link}</link><description>x</description></item></channel></rss>`;
-    expect(parseFeed(xml)?.items[0]?.link).toBe("");
-  });
+      expect(parseFeed(xml)?.items[0]?.link).toBe("");
+    },
+  );
 
   // LOW: interior newlines in a title forged section boundaries.
   test("a multi-line item title cannot forge markdown structure", () => {

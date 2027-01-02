@@ -57,11 +57,12 @@
       <section aria-labelledby="checks-title" aria-busy={health.checking}>
         <div class="section-head">
           <h2 id="checks-title">Other checks</h2>
-          <span class="muted small"
-            >{#if health.checking}Checking…{:else}Checked <Time value={report.checkedAt} />{/if}</span
-          >
-          <button class="btn-secondary" onclick={check} aria-disabled={health.checking || undefined}>Check again</button
-          >
+          <span class="muted small">
+            {#if health.checking}Checking…{:else}Checked <Time value={report.checkedAt} />{/if}
+          </span>
+          <button class="btn-secondary" onclick={check} aria-disabled={health.checking || undefined}>
+            Check again
+          </button>
         </div>
         <p class="sr-only" role="status">{said}</p>
         {#if health.error}<ErrorBlock title="The checks could not run" error={health.error} />{/if}
@@ -70,12 +71,12 @@
             {#if group.note}<p class="muted small">{group.note}</p>{/if}
             <ul class={["plain", { reasons: group.blocked }]}>
               {#each group.checks as check (check.name)}<li id={healthCheckAnchor(check.name)} tabindex="-1">
-                  <span class={["mark", { passed: group.passed, blocked: group.blocked }]}
-                    ><Icon name={group.passed ? "check" : group.blocked ? "warning" : "minus"} /></span
-                  >
-                  <span
-                    >{checkLabel(check.name)}{#if group.blocked}<span class="row-more">{check.message}</span>{/if}</span
-                  >
+                  <span class={["mark", { passed: group.passed, blocked: group.blocked }]}>
+                    <Icon name={group.passed ? "check" : group.blocked ? "warning" : "minus"} />
+                  </span>
+                  <span>
+                    {checkLabel(check.name)}{#if group.blocked}<span class="row-more">{check.message}</span>{/if}
+                  </span>
                 </li>{/each}
             </ul>
           </div>{/each}

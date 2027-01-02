@@ -288,8 +288,7 @@ export function executionDefaultsFromFrontmatter(
 }
 
 type DefaultsProjection =
-  | UnresolvedExecutionDefaults
-  | ((data: Readonly<Record<string, unknown>>) => UnresolvedExecutionDefaults);
+  UnresolvedExecutionDefaults | ((data: Readonly<Record<string, unknown>>) => UnresolvedExecutionDefaults);
 
 export interface RenderMarkdownExecutionSourceInput {
   readonly kind: "command" | "persona";

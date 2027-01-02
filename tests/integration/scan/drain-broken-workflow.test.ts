@@ -108,37 +108,40 @@ describe("drain-layer broken-workflow drop (F4a M-core-2 item 3)", () => {
   test.each([
     ["ordinary", akmAdapter, "workflows"],
     ["standalone", akmWorkflowAdapter, "."],
-  ] as const)("%s adapter drains prose step content without scanning it for native-tool constructs", (_label, adapter, subdir) => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "akm-drain-template-"));
-    const ownedDir = path.join(root, subdir);
-    fs.mkdirSync(ownedDir, { recursive: true });
-    const templatePath = path.join(ownedDir, "template.md");
-    fs.writeFileSync(
-      templatePath,
-      [
-        "---",
-        "type: workflow",
-        "steps:",
-        "  - id: review",
-        "---",
-        "",
-        "## review",
-        "",
-        "Review $ARGUMENTS against @docs/style-guide.md",
-        "",
-      ].join("\n"),
-    );
-    try {
-      const c: Bundle = { id: "b", root };
-      const context = buildFileContext(root, templatePath);
-      expect(adapter.recognize(c, context)).toMatchObject({ type: "workflow" });
+  ] as const)(
+    "%s adapter drains prose step content without scanning it for native-tool constructs",
+    (_label, adapter, subdir) => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), "akm-drain-template-"));
+      const ownedDir = path.join(root, subdir);
+      fs.mkdirSync(ownedDir, { recursive: true });
+      const templatePath = path.join(ownedDir, "template.md");
+      fs.writeFileSync(
+        templatePath,
+        [
+          "---",
+          "type: workflow",
+          "steps:",
+          "  - id: review",
+          "---",
+          "",
+          "## review",
+          "",
+          "Review $ARGUMENTS against @docs/style-guide.md",
+          "",
+        ].join("\n"),
+      );
+      try {
+        const c: Bundle = { id: "b", root };
+        const context = buildFileContext(root, templatePath);
+        expect(adapter.recognize(c, context)).toMatchObject({ type: "workflow" });
 
-      const drained = drainDirDocuments(adapter, c, [context]);
-      expect(drained.entries).toHaveLength(1);
-      expect(drained.warnings).toHaveLength(0);
-      expect(drained.hashByFile.has(templatePath)).toBe(true);
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
-  });
+        const drained = drainDirDocuments(adapter, c, [context]);
+        expect(drained.entries).toHaveLength(1);
+        expect(drained.warnings).toHaveLength(0);
+        expect(drained.hashByFile.has(templatePath)).toBe(true);
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
 });

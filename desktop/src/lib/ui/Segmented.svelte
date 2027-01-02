@@ -31,6 +31,8 @@
       type="button"
       aria-pressed={option.value === value}
       title={option.title}
-      onclick={() => choose(option.value)}>{option.label}</button
-    >{/each}
+      onclick={() => choose(option.value)}
+    >
+      {option.label}
+    </button>{/each}
 </div>

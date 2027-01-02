@@ -348,9 +348,9 @@
     {#if step.ref && !known}<a class="name" href={openAsset(step.ref)} title={step.ref}>{titleOf(step)}</a>
     {:else}<span class="name">{step.query ? `“${step.query}”` : describe(step)}</span>{/if}
     <time datetime={new Date(step.t).toISOString()} title={exactDate(new Date(step.t).toISOString())}>{time}</time>
-    {#if step.query || (step.ref && !known)}<span class="about"
-        >{describe(step)}{#if step.ref && !known}{` · ${kindText(step)}`}{/if}</span
-      >{/if}
+    {#if step.query || (step.ref && !known)}<span class="about">
+        {describe(step)}{#if step.ref && !known}{` · ${kindText(step)}`}{/if}
+      </span>{/if}
   </li>
 {/snippet}
 {#snippet days(steps: ReplayStep[], heading: "h2" | "h3" | "h4", known = false)}
@@ -366,11 +366,12 @@
     <select
       aria-label="Period"
       bind:value={() => period, (value) => set({ period: value === "24h" ? null : value, at: null })}
-      >{#each PERIODS as [value, name]}<option {value}>{name}</option>{/each}</select
     >
-    <select aria-label="Events by" bind:value={() => everyone, (all) => set({ by: all ? "all" : null })}
-      ><option value={false}>My events</option><option value={true}>All events</option></select
-    >
+      {#each PERIODS as [value, name]}<option {value}>{name}</option>{/each}
+    </select>
+    <select aria-label="Events by" bind:value={() => everyone, (all) => set({ by: all ? "all" : null })}>
+      <option value={false}>My events</option><option value={true}>All events</option>
+    </select>
     {#if log.length && !unavailable && !phone.current}<div class="toolbar how">
         <Segmented
           label="Map drawing"
@@ -385,8 +386,10 @@
           aria-expanded={panel.open}
           aria-label={panel.open ? "Hide panel" : "Show panel"}
           title={panel.open ? "Hide panel" : "Show panel"}
-          onclick={() => (panel.open = !panel.open)}><Icon name="panel-right" /></button
+          onclick={() => (panel.open = !panel.open)}
         >
+          <Icon name="panel-right" />
+        </button>
       </div>{/if}
   </div>
   {#if error && o && range}<ErrorBlock
@@ -405,10 +408,11 @@
       text={everyone || !allSteps.length
         ? "No searches, reads or feedback in this period."
         : "None of the events in this period are yours."}
-      >{#if !everyone && allSteps.length}<button class="btn-secondary" onclick={() => set({ by: "all" })}
-          >Show all events</button
-        >{/if}</Empty
     >
+      {#if !everyone && allSteps.length}<button class="btn-secondary" onclick={() => set({ by: "all" })}>
+          Show all events
+        </button>{/if}
+    </Empty>
   {:else if phone.current}
     {@render days(latest(log.length, shown.log ?? 30), "h2")}
     {@render more("log", log.length, 30, "event")}
@@ -475,11 +479,13 @@
                   if (!playing) return play();
                   pause();
                   keep();
-                }}>{playing ? "Pause" : clock >= end ? "Play from start" : "Play"}</button
+                }}
               >
-              <select aria-label="Speed" bind:value={speed}
-                >{#each SPEEDS as option}<option value={option.value}>{option.label}</option>{/each}</select
-              >
+                {playing ? "Pause" : clock >= end ? "Play from start" : "Play"}
+              </button>
+              <select aria-label="Speed" bind:value={speed}>
+                {#each SPEEDS as option}<option value={option.value}>{option.label}</option>{/each}
+              </select>
               <strong class="num">{stampText(clock)}</strong>
               <ul class="key" aria-label="Timeline key">
                 {#each KINDS.filter((k) => timeline.counts.some((bin) => bin[k.id])) as k}<li>
@@ -555,8 +561,10 @@
                 onclick={() => {
                   pickedRef = "";
                   selected = "";
-                }}><Icon name="close" /></button
+                }}
               >
+                <Icon name="close" />
+              </button>
             </header>
             <section>
               {#if picked >= 0}<p><a class="btn btn-secondary" href={openAsset(o.ref[picked]!)}>Open</a></p>{/if}
@@ -576,8 +584,10 @@
                     {#if words === NO_QUERY}<span class="what muted">{words}</span>{:else}<a
                         class="what"
                         href={appHref(`/library/search?${new URLSearchParams([["q", words]])}`)}
-                        title="Search again, and create the asset when it is still missing">{words}</a
-                      >{/if}{#if count > 1}<span class="fig">{count.toLocaleString()} times</span>{/if}
+                        title="Search again, and create the asset when it is still missing"
+                      >
+                        {words}
+                      </a>{/if}{#if count > 1}<span class="fig">{count.toLocaleString()} times</span>{/if}
                   </li>{:else}<li class="muted">None</li>{/each}
               </ul>
               {@render more("misses", totals.misses.length, SHORT, "search", "searches")}
@@ -585,14 +595,14 @@
             <section>
               <h2>
                 Feedback
-                <span
-                  >{[
+                <span>
+                  {[
                     totals.negative ? `${totals.negative.toLocaleString()} Not right` : "",
                     totals.positive ? `${totals.positive.toLocaleString()} Helpful` : "",
                   ]
                     .filter(Boolean)
-                    .join(", ")}</span
-                >
+                    .join(", ")}
+                </span>
               </h2>
               <ol class="rows">
                 {#each feedback.slice(0, shown.feedback ?? SHORT) as step}{@render event(

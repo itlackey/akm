@@ -372,9 +372,9 @@
   });
 </script>
 
-{#snippet line(at: number | null | undefined)}{#if at}<button type="button" class="btn-link" onclick={() => jumpTo(at)}
-      >Line {at}</button
-    >{/if}{/snippet}
+{#snippet line(at: number | null | undefined)}{#if at}<button type="button" class="btn-link" onclick={() => jumpTo(at)}>
+      Line {at}
+    </button>{/if}{/snippet}
 
 <!-- svelte-ignore a11y_no_static_element_interactions -- the fields inside take the focus; this only hears Ctrl+S. -->
 <div class="document-page document-editor" bind:this={root} onkeydown={editorKey}>
@@ -398,10 +398,11 @@
                 <Diff before={latest.content} after={draft} beforeLabel="The file now" afterLabel="Your draft" />
               </div>
               <div class="btn-row">
-                <button type="button" class="btn-secondary" onclick={() => (comparing = false)}>Keep editing</button
-                ><button type="button" disabled={busy} onclick={() => save(true)}
-                  >{busy ? "Saving…" : "Save my version"}</button
-                >
+                <button type="button" class="btn-secondary" onclick={() => (comparing = false)}>
+                  Keep editing
+                </button><button type="button" disabled={busy} onclick={() => save(true)}>
+                  {busy ? "Saving…" : "Save my version"}
+                </button>
               </div>{:else}<div class="btn-row">
                 <button type="button" onclick={compare}>Compare and save</button>
               </div>{/if}
@@ -417,8 +418,10 @@
               <button type="button" class="btn-secondary" onclick={() => (blocked = null)}>Keep editing</button><button
                 type="button"
                 class="btn-danger"
-                onclick={() => save(!!latest, true)}>Save anyway</button
+                onclick={() => save(!!latest, true)}
               >
+                Save anyway
+              </button>
             </div>
           </div>{/if}
       </div>
@@ -448,26 +451,30 @@
               aria-describedby={refused ? "properties-reason" : undefined}
               tabindex={view === entry.id ? 0 : -1}
               bind:this={tabs[entry.id]}
-              onclick={() => openView(entry.id)}>{entry.label}</button
-            >{/each}
+              onclick={() => openView(entry.id)}
+            >
+              {entry.label}
+            </button>{/each}
         </div>{/if}
       <div class="editor-state">
-        <span class="editor-status" role="status"
-          >{retained ? (recovered ? "Unsaved draft restored" : "Unsaved changes") : ""}</span
-        >
+        <span class="editor-status" role="status">
+          {retained ? (recovered ? "Unsaved draft restored" : "Unsaved changes") : ""}
+        </span>
         {#if retained}<button
             type="button"
             class="btn-quiet"
             aria-label="Discard draft…"
-            onclick={() => (discarding = true)}>Discard…</button
-          >{/if}
+            onclick={() => (discarding = true)}
+          >
+            Discard…
+          </button>{/if}
       </div>
       <div class="editor-actions">
         <!-- Not "Cancel": leaving keeps the draft. -->
         <a class="btn btn-secondary" {href}>Close</a>
-        {#if !latest}<button type="button" disabled={busy || !loaded || !retained} onclick={() => save()}
-            >{busy && loaded ? "Saving…" : "Save changes"}</button
-          >{/if}
+        {#if !latest}<button type="button" disabled={busy || !loaded || !retained} onclick={() => save()}>
+            {busy && loaded ? "Saving…" : "Save changes"}
+          </button>{/if}
       </div>
     </div>
     {#if hasRail}<aside class="rail" aria-label="Properties and checks">

@@ -90,14 +90,15 @@ describe("real CLI config file bootstrap", () => {
     expect(JSON.parse(fs.readFileSync(selected, "utf8")).output.detail).toBe("full");
   });
 
-  test.each(
-    [["--config"], ["--config="], ["--config", "--quiet"]].map((args) => ({ args })),
-  )("missing config value fails clearly: %j", ({ args }) => {
-    const { dir, env } = fixture();
-    const result = cli(["config", "path", ...args], env, dir);
-    expect(result.status).toBe(2);
-    expect(result.stderr).toContain("--config requires a non-empty file path");
-  });
+  test.each([["--config"], ["--config="], ["--config", "--quiet"]].map((args) => ({ args })))(
+    "missing config value fails clearly: %j",
+    ({ args }) => {
+      const { dir, env } = fixture();
+      const result = cli(["config", "path", ...args], env, dir);
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain("--config requires a non-empty file path");
+    },
+  );
 
   test("an empty environment path is warned about once and ignored; a directory instead of a file fails clearly", () => {
     const { dir, env, selected } = fixture();

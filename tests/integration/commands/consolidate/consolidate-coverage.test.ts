@@ -184,24 +184,24 @@ describe("findCoveringKnowledge — neighbours from the index, decided by shared
   test.each([
     { nearer: PAIR_NEIGHBOR_FETCH_K - 1, found: true }, // the guide is the 20th nearest knowledge doc
     { nearer: PAIR_NEIGHBOR_FETCH_K, found: false }, // the guide is the 21st: past the fetch depth, unseen
-  ])("reads only the nearest knowledge docs: with $nearer of them nearer than the guide, it is found: $found", ({
-    nearer,
-    found,
-  }) => {
-    const memoryFile = writeAsset("memory", "release-note", "release note", RELEASE_NOTE);
-    const guideFile = writeAsset("knowledge", "handbook", "handbook", `${GUIDE_INTRO}\n\n${RELEASE_NOTE}`);
-    withIndex((db) => {
-      indexAsset(db, "memory", "release-note", memoryFile, 0);
-      for (let i = 0; i < nearer; i++) {
-        const filler = writeAsset("knowledge", `filler-${i}`, "filler", `Unrelated filler ${i}.`);
-        indexAsset(db, "knowledge", `filler-${i}`, filler, 1 + i * 0.1);
-      }
-      indexAsset(db, "knowledge", "handbook", guideFile, 30);
-      expect(findCoveringKnowledge(db, "stash", memoryFile, RELEASE_NOTE)?.ref).toBe(
-        found ? "knowledge/handbook" : undefined,
-      );
-    });
-  });
+  ])(
+    "reads only the nearest knowledge docs: with $nearer of them nearer than the guide, it is found: $found",
+    ({ nearer, found }) => {
+      const memoryFile = writeAsset("memory", "release-note", "release note", RELEASE_NOTE);
+      const guideFile = writeAsset("knowledge", "handbook", "handbook", `${GUIDE_INTRO}\n\n${RELEASE_NOTE}`);
+      withIndex((db) => {
+        indexAsset(db, "memory", "release-note", memoryFile, 0);
+        for (let i = 0; i < nearer; i++) {
+          const filler = writeAsset("knowledge", `filler-${i}`, "filler", `Unrelated filler ${i}.`);
+          indexAsset(db, "knowledge", `filler-${i}`, filler, 1 + i * 0.1);
+        }
+        indexAsset(db, "knowledge", "handbook", guideFile, 30);
+        expect(findCoveringKnowledge(db, "stash", memoryFile, RELEASE_NOTE)?.ref).toBe(
+          found ? "knowledge/handbook" : undefined,
+        );
+      });
+    },
+  );
 
   test("no stored vector, an unindexed memory or a body too short to shingle: nothing to compare, nothing thrown", () => {
     const noVector = writeAsset("memory", "no-vector", "no vector", RELEASE_NOTE);

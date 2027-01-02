@@ -203,9 +203,9 @@
     <p class="lead">
       The akm plugin lets an agent search your library and save what it learns.
       {#if usable.some((card) => !card.learning.enabled)}
-        <span id="setup-use-hint"
-          >akm can also run tasks on the agents you let it use.{library ? "" : " Create your library first."}</span
-        >{/if}
+        <span id="setup-use-hint">
+          akm can also run tasks on the agents you let it use.{library ? "" : " Create your library first."}
+        </span>{/if}
     </p>
 
     {#if needBun.length}
@@ -218,14 +218,17 @@
             class="btn-secondary"
             aria-label={copied ? "Copied Bun's install command" : "Copy Bun's install command"}
             onclick={() => copy(host?.bun?.installCommand ?? "")}
-            ><Icon name={copied ? "check" : "copy"} />{copied ? "Copied" : "Copy"}</button
           >
+            <Icon name={copied ? "check" : "copy"} />{copied ? "Copied" : "Copy"}
+          </button>
           <button
             class="btn-secondary"
             aria-label="Check again for Bun"
             aria-disabled={hostBusy}
-            onclick={() => !hostBusy && actSoftware("check")}><Icon name="refresh" />Check again</button
+            onclick={() => !hostBusy && actSoftware("check")}
           >
+            <Icon name="refresh" />Check again
+          </button>
           <span class="sr-only" role="status">{copied ? "Bun's install command copied." : ""}</span>
         </div>
       </div>
@@ -355,13 +358,13 @@
     {/if}
 
     <div class="btn-row at-end">
-      <button class={{ "btn-secondary": work > 0 || busy }} onclick={ondone}
-        >{done ? "Continue" : "Skip this step"}</button
-      >
+      <button class={{ "btn-secondary": work > 0 || busy }} onclick={ondone}>
+        {done ? "Continue" : "Skip this step"}
+      </button>
       <!-- Not `disabled`: the button keeps keyboard focus while it works, so the results below can be reached from it. -->
-      <button class={{ "btn-secondary": !work && !busy }} aria-disabled={hostBusy || work === 0} onclick={run}
-        >{busy ? "Working…" : installs || (!work && installable) ? "Install selected" : "Save choices"}</button
-      >
+      <button class={{ "btn-secondary": !work && !busy }} aria-disabled={hostBusy || work === 0} onclick={run}>
+        {busy ? "Working…" : installs || (!work && installable) ? "Install selected" : "Save choices"}
+      </button>
     </div>
     <!-- The region is always there, so each result arriving in it is announced. -->
     <div class="outcomes" aria-live="polite">

@@ -276,17 +276,17 @@ describe("improve plan boundaries", () => {
       expect(reflectOptions?.llmRunner).toBe(plan.processes.reflect.runner);
       expect(reflectOptions).not.toHaveProperty("engine");
       expect(reflectOptions?.config).not.toBe(config);
-      expect((reflectOptions?.config as AkmConfig).connections?.reflect).toMatchObject({
+      expect((reflectOptions!.config as AkmConfig).connections?.reflect).toMatchObject({
         models: { fast: "reflect-model" },
       });
       // Where reflect runs is frozen with the config, so the live swap above does not reach it.
-      expect((reflectOptions?.config as AkmConfig).improve?.processes?.reflect).toMatchObject({
+      expect((reflectOptions!.config as AkmConfig).improve?.processes?.reflect).toMatchObject({
         connection: "reflect",
         model: "process-model",
       });
       expect(dispatchedModels.length).toBeGreaterThan(0);
       expect(new Set(dispatchedModels)).toEqual(new Set(["process-model"]));
-      expect((distillOptions?.llmRunner as { model?: string }).model).toBe("distill-model");
+      expect((distillOptions!.llmRunner as { model?: string }).model).toBe("distill-model");
       expect(distillOptions?.llmConfig).toBeUndefined();
       expect(distillOptions?.config).toBe(config);
     } finally {

@@ -61,8 +61,9 @@
             data-tone={problem.tone}
             role="img"
             aria-label={problem.tone === "fail" ? "Failure" : "Warning"}
-            ><Icon name={problem.tone === "fail" ? "alert" : "warning"} size={20} /></span
           >
+            <Icon name={problem.tone === "fail" ? "alert" : "warning"} size={20} />
+          </span>
           <div>
             {#each more as id (id)}<span {id} tabindex="-1"></span>{/each}
             <h3>{problem.title}</h3>
@@ -74,9 +75,9 @@
                 }}
               />{/if}
           </div>
-          {#if problem.href}<a href={appHref(problem.href)} aria-label={`${problem.action}: ${problem.title}`}
-              >{problem.action}<Icon name="chevron-right" /></a
-            >{/if}
+          {#if problem.href}<a href={appHref(problem.href)} aria-label={`${problem.action}: ${problem.title}`}>
+              {problem.action}<Icon name="chevron-right" />
+            </a>{/if}
         </li>{/each}
     </ul>
     {#if problems.length > limit}<ShowMore bind:shown total={problems.length} step={limit} one="item" />{/if}{/if}

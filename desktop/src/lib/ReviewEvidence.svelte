@@ -50,14 +50,15 @@
       <div class="table-wrap">
         <table>
           <caption>Where each search finds the two assets</caption>
-          <thead><tr><th>Search</th><th class="num">Archived asset</th><th class="num">Kept asset</th></tr></thead
-          ><tbody
-            >{#each ranks as rank}<tr
-                ><th>{text(rank.query)}</th><td class="num">{text(rank.retiredRank)}</td><td class="num"
-                  >{text(rank.successorRank, "Not in the first 10")}</td
-                ></tr
-              >{/each}</tbody
-          >
+          <thead>
+            <tr><th>Search</th><th class="num">Archived asset</th><th class="num">Kept asset</th></tr>
+          </thead><tbody>
+            {#each ranks as rank}<tr>
+                <th>{text(rank.query)}</th><td class="num">{text(rank.retiredRank)}</td><td class="num">
+                  {text(rank.successorRank, "Not in the first 10")}
+                </td>
+              </tr>{/each}
+          </tbody>
         </table>
       </div>{/if}
   </section>{/if}

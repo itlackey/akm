@@ -68,20 +68,20 @@ describe("proposal workflow source-IR boundary", () => {
     expect(fs.readdirSync(root)).toEqual(before);
   });
 
-  test.each([
-    "yaml",
-    "yml",
-  ])("unsupported .%s proposals fail closed with source diagnostics and no workspace leak", (extension) => {
-    const root = workspace();
-    const before = fs.readdirSync(root);
-    const report = validateProposal(workflowProposal(`workflows/source-ir.${extension}`, GITHUB_WORKFLOW));
+  test.each(["yaml", "yml"])(
+    "unsupported .%s proposals fail closed with source diagnostics and no workspace leak",
+    (extension) => {
+      const root = workspace();
+      const before = fs.readdirSync(root);
+      const report = validateProposal(workflowProposal(`workflows/source-ir.${extension}`, GITHUB_WORKFLOW));
 
-    expect(report.ok).toBe(false);
-    expect(report.findings).toHaveLength(1);
-    expect(report.findings[0]).toMatchObject({ kind: "invalid-workflow-structure" });
-    expect(report.findings[0]?.message).toContain("unsupported-workflow-extension");
-    expect(report.findings[0]?.message).toContain(`workflows/source-ir.${extension}:1`);
-    expect(report.findings[0]?.message).not.toContain(root);
-    expect(fs.readdirSync(root)).toEqual(before);
-  });
+      expect(report.ok).toBe(false);
+      expect(report.findings).toHaveLength(1);
+      expect(report.findings[0]).toMatchObject({ kind: "invalid-workflow-structure" });
+      expect(report.findings[0]?.message).toContain("unsupported-workflow-extension");
+      expect(report.findings[0]?.message).toContain(`workflows/source-ir.${extension}:1`);
+      expect(report.findings[0]?.message).not.toContain(root);
+      expect(fs.readdirSync(root)).toEqual(before);
+    },
+  );
 });

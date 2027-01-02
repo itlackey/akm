@@ -29,7 +29,7 @@
     "format": "prettier --write \"src/**/*.svelte\""
   },
   "dependencies": {
-    "@fontsource-variable/jetbrains-mono": "6.0.1",
+    "@fontsource-variable/jetbrains-mono": "6.0.3",
     "akm-cli": "file:.core",
     "electron-updater": "6.8.12",
     "three": "0.188.0"
@@ -37,9 +37,13 @@
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
     "@electron/packager": "20.3.1",
+    "@mermaid-js/layout-elk": "13.0.0",
+    "@mermaid-js/plugin-hand-drawn": "13.0.0",
+    "@mermaid-js/plugin-math": "13.0.0",
     "@playwright/test": "1.66.1",
-    "@sveltejs/adapter-node": "6.0.8",
-    "@sveltejs/kit": "3.6.0",
+    "@sveltejs/adapter-node": "6.0.9",
+    "@sveltejs/kit": "3.7.1",
+    "@sveltejs/ts-content-mapper": "0.2.2",
     "@sveltejs/vite-plugin-svelte": "7.4.0",
     "@types/node": "26.6.12",
     "@types/three": "0.188.0",
@@ -50,16 +54,16 @@
     "@voithos-labs/aragonite-highlight": "0.12.1",
     "@voithos-labs/aragonite-mermaid": "0.12.1",
     "@voithos-labs/aragonite-slash-commands": "0.12.1",
-    "electron": "45.8.2",
+    "electron": "45.8.3",
     "electron-builder": "26.18.0",
     "highlight.js": "11.13.0",
-    "mermaid": "12.4.1",
-    "prettier": "3.8.3",
-    "prettier-plugin-svelte": "4.1.1",
-    "svelte": "5.63.0",
+    "mermaid": "13.0.0",
+    "prettier": "3.10.3",
+    "prettier-plugin-svelte": "4.2.0",
+    "svelte": "5.64.0",
     "svelte-check": "4.8.2",
-    "typescript": "6.0.3",
-    "vite": "8.4.5"
+    "typescript": "7.1.2",
+    "vite": "8.4.6"
   },
   "overrides": {
     "semver": "7.8.6"

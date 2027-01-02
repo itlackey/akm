@@ -447,7 +447,7 @@ test("published task schema's akm: options bag equivalents (timeout/redact) stay
   const schema = readTaskSchema();
   const v4 = v4Schema(schema);
   expect(v4.properties.redact?.maxItems).toBe(TASK_V3_MAX_REDACT_NAMES);
-  expect((v4.properties.timeout?.oneOf as JsonSchema[])[0]?.maximum).toBe(EXECUTION_MAX_TIMEOUT_MS);
+  expect((v4.properties.timeout!.oneOf as JsonSchema[])[0]?.maximum).toBe(EXECUTION_MAX_TIMEOUT_MS);
 });
 
 test("published task schema's inputs: rejects every name akm task run reserves for its own flags (code-review finding)", () => {

@@ -5,7 +5,8 @@
 import { expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript";
+import * as ts from "typescript/ast";
+import { API } from "typescript/async";
 import { main } from "../../src/cli";
 import { loadSubCommands } from "../../src/cli/command-traits";
 import type { UsageCommand } from "../../src/cli/usage";
@@ -16,26 +17,27 @@ await loadSubCommands(main);
 
 const root = main as UsageCommand;
 
-test("every command spawned by the workspace is registered and supported", () => {
+test("every command spawned by the workspace is registered and supported", async () => {
   const directory = path.resolve(import.meta.dir, "../../src/workspace");
   const files = readdirSync(directory, { recursive: true, encoding: "utf8" })
     .filter((file) => file.endsWith(".ts") && file !== "cli-child.ts")
     .map((file) => path.join(directory, file));
-  const program = ts.createProgram(files, { noResolve: true, noLib: true });
-  const types = program.getTypeChecker();
+  await using api = new API();
+  const program = await api.createProgram(files, { noResolve: true, noLib: true });
+  const { checker } = program.getProject();
   let invocations = 0;
 
-  function check(args: ts.Expression, where: string): void {
+  async function check(args: ts.Expression, where: string): Promise<void> {
     if (ts.isIdentifier(args)) {
-      const declaration = types.getSymbolAtLocation(args)?.valueDeclaration;
+      const declaration = await (await checker.getSymbolAtLocation(args))?.valueDeclaration?.resolve();
       if (declaration && ts.isVariableDeclaration(declaration) && declaration.initializer) {
-        check(declaration.initializer, where);
+        await check(declaration.initializer, where);
         return;
       }
     }
     if (ts.isConditionalExpression(args)) {
-      check(args.whenTrue, where);
-      check(args.whenFalse, where);
+      await check(args.whenTrue, where);
+      await check(args.whenFalse, where);
       return;
     }
     if (!ts.isArrayLiteralExpression(args)) throw new Error(`${where}: runCli needs a static command prefix`);
@@ -65,41 +67,38 @@ test("every command spawned by the workspace is registered and supported", () =>
     done();
   }
 
-  for (const source of program.getSourceFiles()) {
-    const imports = new Set<ts.Symbol>();
+  for (const file of files) {
+    const source = await program.getSourceFile(file);
+    if (!source) throw new Error(`${file}: not in the program`);
+    const imported: ts.Identifier[] = [];
+    const identifiers: ts.Identifier[] = [];
     const visit = (node: ts.Node) => {
       if (ts.isStringLiteral(node) && /\/cli-child(?:\.[jt]s)?$/.test(node.text)) {
         const bindings = ts.isImportDeclaration(node.parent) && node.parent.importClause?.namedBindings;
         if (!bindings || !ts.isNamedImports(bindings))
-          throw new Error(
-            `${source.fileName}: use a direct named import from cli-child so command calls can be checked`,
-          );
+          throw new Error(`${file}: use a direct named import from cli-child so command calls can be checked`);
         for (const entry of bindings.elements) {
-          if ((entry.propertyName ?? entry.name).text !== "runCli") continue;
-          const symbol = types.getSymbolAtLocation(entry.name);
-          if (!symbol) throw new Error(`${source.fileName}: cannot resolve runCli import`);
-          imports.add(symbol);
+          if ((entry.propertyName ?? entry.name).text === "runCli") imported.push(entry.name);
         }
       }
-      ts.forEachChild(node, visit);
+      if (ts.isIdentifier(node) && !ts.isImportSpecifier(node.parent)) identifiers.push(node);
+      node.forEachChild(visit);
     };
     visit(source);
-    if (!imports.size) continue;
-    const checkUse = (node: ts.Node) => {
-      if (ts.isIdentifier(node) && !ts.isImportSpecifier(node.parent)) {
-        const symbol = types.getSymbolAtLocation(node);
-        if (symbol && imports.has(symbol)) {
-          const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
-          const where = `${path.relative(directory, source.fileName)}:${line + 1}`;
-          const call = node.parent;
-          if (!ts.isCallExpression(call) || call.expression !== node || !call.arguments[0])
-            throw new Error(`${where}: runCli must be called directly with arguments`);
-          check(call.arguments[0], where);
-        }
-      }
-      ts.forEachChild(node, checkUse);
-    };
-    checkUse(source);
+    if (!imported.length) continue;
+    const imports = new Set(await checker.getSymbolAtLocation(imported));
+    if (imports.has(undefined)) throw new Error(`${file}: cannot resolve runCli import`);
+    const symbols = await checker.getSymbolAtLocation(identifiers);
+    for (const [index, node] of identifiers.entries()) {
+      const symbol = symbols[index];
+      if (!symbol || !imports.has(symbol)) continue;
+      const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
+      const where = `${path.relative(directory, file)}:${line + 1}`;
+      const call = node.parent;
+      if (!ts.isCallExpression(call) || call.expression !== node || !call.arguments[0])
+        throw new Error(`${where}: runCli must be called directly with arguments`);
+      await check(call.arguments[0], where);
+    }
   }
   expect(invocations).toBeGreaterThan(0);
 });

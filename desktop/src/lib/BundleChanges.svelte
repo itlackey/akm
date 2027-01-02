@@ -90,20 +90,26 @@
       aria-disabled={listing ? "true" : undefined}
       aria-busy={listing || undefined}
       aria-label={`Commit ${plural(files, "file")}…`}
-      onclick={askToCommit}><span>Commit<span class="if-room">&nbsp;{plural(files, "file")}</span>…</span></button
-    >{:else if files !== 0}<span class="muted" {id}>akm could not list the files to commit.</span><button
+      onclick={askToCommit}
+    >
+      <span>Commit<span class="if-room">&nbsp;{plural(files, "file")}</span>…</span>
+    </button>{:else if files !== 0}<span class="muted" {id}>akm could not list the files to commit.</span><button
       type="button"
       class="btn-secondary"
       aria-disabled="true"
-      aria-describedby={id}>Commit…</button
-    >{:else if waiting}<button
+      aria-describedby={id}
+    >
+      Commit…
+    </button>{:else if waiting}<button
       type="button"
       class="btn-secondary"
       aria-disabled={pushing ? "true" : undefined}
       aria-busy={pushing || undefined}
       aria-label={`Push ${waiting}`}
-      onclick={push}><span>Push<span class="if-room">&nbsp;{waiting}</span></span></button
-    >{/if}
+      onclick={push}
+    >
+      <span>Push<span class="if-room">&nbsp;{waiting}</span></span>
+    </button>{/if}
 {/if}
 {#if committing}<CommitDialog changes={committing} onDone={done} onCancel={() => (committing = null)} />{/if}
 {#if unsent}<PushFailed {...unsent} onDone={done} onCancel={() => ((unsent = null), void git.refresh())} />{/if}

@@ -595,30 +595,31 @@ describe("whole-set scheduler sync planning — task+workflow composition and CA
     expect(signatures).toBe(0);
   });
 
-  test.each([
-    ["case folding", "Nightly", "nightly"],
-  ] as const)("native ids that differ only by %s are one row: both are reported", async (_label, first, second) => {
-    const contentRoot = root();
-    write(path.join(contentRoot, `${first}.yml`), "version: 4\nrun: echo first\nshell: sh\nschedule: '@daily'\n");
-    write(path.join(contentRoot, `${second}.yml`), "version: 4\nrun: echo second\nshell: sh\nschedule: '@daily'\n");
-    let signatures = 0;
+  test.each([["case folding", "Nightly", "nightly"]] as const)(
+    "native ids that differ only by %s are one row: both are reported",
+    async (_label, first, second) => {
+      const contentRoot = root();
+      write(path.join(contentRoot, `${first}.yml`), "version: 4\nrun: echo first\nshell: sh\nschedule: '@daily'\n");
+      write(path.join(contentRoot, `${second}.yml`), "version: 4\nrun: echo second\nshell: sh\nschedule: '@daily'\n");
+      let signatures = 0;
 
-    const plan = await planSchedulerSync({
-      sourceRoot: contentRoot,
-      adapterId: "akm-task",
-      bundleName: "team",
-      backend: "schtasks",
-      installed: emptyInstalled,
-      expectedSignature: () => {
-        signatures += 1;
-        return "signature";
-      },
-    });
-    expect(plan.operations).toEqual([]);
-    expect(plan.failures).toHaveLength(2);
-    expect(plan.failures.every((failure) => /is claimed by/.test(failure.reason))).toBe(true);
-    expect(signatures).toBe(0);
-  });
+      const plan = await planSchedulerSync({
+        sourceRoot: contentRoot,
+        adapterId: "akm-task",
+        bundleName: "team",
+        backend: "schtasks",
+        installed: emptyInstalled,
+        expectedSignature: () => {
+          signatures += 1;
+          return "signature";
+        },
+      });
+      expect(plan.operations).toEqual([]);
+      expect(plan.failures).toHaveLength(2);
+      expect(plan.failures.every((failure) => /is claimed by/.test(failure.reason))).toBe(true);
+      expect(signatures).toBe(0);
+    },
+  );
 
   test("rejects a single logical/native id ending in a period before signatures", async () => {
     const contentRoot = root();

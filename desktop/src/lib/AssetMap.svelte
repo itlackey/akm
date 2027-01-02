@@ -58,17 +58,19 @@
 
 <div class="asset-map" bind:clientWidth={available} {@attach centreAsset}>
   <svg {width} {height} viewBox={`0 0 ${width} ${height}`} role="group" aria-label={`Links of ${name}`}>
-    <defs
-      ><marker
+    <defs>
+      <marker
         id="asset-map-arrow"
         viewBox="0 0 8 8"
         refX="7"
         refY="4"
         markerWidth="7"
         markerHeight="7"
-        orient="auto-start-reverse"><path d="M0 0 L8 4 L0 8 z" /></marker
-      ></defs
-    >
+        orient="auto-start-reverse"
+      >
+        <path d="M0 0 L8 4 L0 8 z" />
+      </marker>
+    </defs>
     {#each [["left", map.left], ["right", map.right]] as const as [side, groups]}
       {@const x = side === "left" ? leftEdge - reach - 6 : rightEdge + reach + 6}
       {@const anchor = side === "left" ? "end" : "start"}
@@ -85,25 +87,28 @@
             {...arrow(group, side)}
             aria-hidden="true"
           />
-          {#if group.missing}<text class="label missing" {x} y={link.y + PAD} text-anchor={anchor}
-              ><title>{link.ref}</title>{fit(link.label, room)}</text
-            >{:else}<a href={appHref(href(link.ref))} aria-label={`${group.title}: ${link.label}`}
-              ><title>{link.ref}{link.note ? `, ${link.note}` : ""}</title><text
+          {#if group.missing}<text class="label missing" {x} y={link.y + PAD} text-anchor={anchor}>
+              <title>{link.ref}</title>{fit(link.label, room)}
+            </text>{:else}<a href={appHref(href(link.ref))} aria-label={`${group.title}: ${link.label}`}>
+              <title>{link.ref}{link.note ? `, ${link.note}` : ""}</title><text
                 class="label"
                 {x}
                 y={link.y + PAD}
-                text-anchor={anchor}>{fit(link.label, room)}</text
-              ></a
-            >{/if}
+                text-anchor={anchor}
+              >
+                {fit(link.label, room)}
+              </text>
+            </a>{/if}
         {/each}
-        {#if group.more}<text class="more" {x} y={group.moreY + PAD} text-anchor={anchor}>and {group.more} more</text
-          >{/if}
+        {#if group.more}<text class="more" {x} y={group.moreY + PAD} text-anchor={anchor}>
+            and {group.more} more
+          </text>{/if}
       {/each}
     {/each}
     <rect class="self" x={leftEdge} y={centre - 18} width={box} height="36" rx="6" />
-    <text class="self-label" x={width / 2} y={centre} text-anchor="middle"
-      ><title>{ref}</title>{fit(name, Math.floor((box - 16) / 6.8))}</text
-    >
+    <text class="self-label" x={width / 2} y={centre} text-anchor="middle">
+      <title>{ref}</title>{fit(name, Math.floor((box - 16) / 6.8))}
+    </text>
   </svg>
 </div>
 {#if map.similarLeftOut}<p class="muted small left-out">

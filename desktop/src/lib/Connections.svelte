@@ -148,35 +148,38 @@
     <Unread answer={asked} title="Connections could not load" label="Loading connections…" rows={4} />
   {:else if view === "list"}
     <PageHeader level={2} titleHidden title="Connections" />
-    {#if status.kind === "ambiguous"}<Notice tone="warn" title="No default connection"
-        ><p>Name one connection “default”. akm uses it for work that names no connection.</p></Notice
-      >{/if}
-    {#if !rows.length}<Empty text="No connections yet."
-        ><a class="btn" href={appHref(`${LIST}?add`)}><Icon name="plus" /> Add connection</a></Empty
-      >{:else}<div class="table-wrap">
+    {#if status.kind === "ambiguous"}<Notice tone="warn" title="No default connection">
+        <p>Name one connection “default”. akm uses it for work that names no connection.</p>
+      </Notice>{/if}
+    {#if !rows.length}<Empty text="No connections yet.">
+        <a class="btn" href={appHref(`${LIST}?add`)}><Icon name="plus" /> Add connection</a>
+      </Empty>{:else}<div class="table-wrap">
         <table class="one-line" {@attach rowLinks}>
           <caption>Connections</caption>
-          <thead
-            ><tr
-              ><th scope="col">Connection</th><th scope="col" class="wide">Endpoint</th><th scope="col">Models</th><th
+          <thead>
+            <tr>
+              <th scope="col">Connection</th><th scope="col" class="wide">Endpoint</th><th scope="col">Models</th><th
                 scope="col"
-                class="wide">Used by</th
-              ></tr
-            ></thead
-          >
+                class="wide"
+              >
+                Used by
+              </th>
+            </tr>
+          </thead>
           <tbody>
             {#each rows as r (r.name)}<tr>
                 <th scope="row">
-                  <span class="badges"
-                    ><a href={appHref(detailHref(r.name))}>{r.name}</a>
+                  <span class="badges">
+                    <a href={appHref(detailHref(r.name))}>{r.name}</a>
                     {#if marksDefault(r)}<span class="badge">Default</span>{/if}
                     {#if r.inherited}<span class="badge">Inherited</span>{/if}
-                    {#if config?.connectionWarnings?.[r.name]}<span class="badge" data-tone="fail">Cannot be used</span
-                      >{/if}
-                    {#if keyVariable(r)}<span class="badge" data-tone="warn" title="{keyVariable(r)} is not set"
-                        >No key</span
-                      >{/if}</span
-                  >
+                    {#if config?.connectionWarnings?.[r.name]}<span class="badge" data-tone="fail">
+                        Cannot be used
+                      </span>{/if}
+                    {#if keyVariable(r)}<span class="badge" data-tone="warn" title="{keyVariable(r)} is not set">
+                        No key
+                      </span>{/if}
+                  </span>
                   <span class="row-more mono under">{r.endpoint ?? ""}</span>
                 </th>
                 <td class="muted mono wide">{r.endpoint ?? "Not recorded"}</td>
@@ -211,14 +214,16 @@
               class="btn-quiet btn-delete"
               aria-disabled={!!row.inherited}
               aria-describedby={row.inherited ? "connection-remove-reason" : undefined}
-              onclick={() => !row.inherited && (removing = true)}><Icon name="trash" />Remove connection…</button
+              onclick={() => !row.inherited && (removing = true)}
             >
+              <Icon name="trash" />Remove connection…
+            </button>
           {/snippet}
           {#if marksDefault(row)}<span class="badge">Default</span>{/if}
           <span>{usersOf(row)}</span>
-          {#if row.inherited}<span id="connection-remove-reason"
-              >From {inheritedFrom(row)}, which is where it can be removed</span
-            >{/if}
+          {#if row.inherited}<span id="connection-remove-reason">
+              From {inheritedFrom(row)}, which is where it can be removed
+            </span>{/if}
         </PageHeader>
         {#key row.name}<ConnectionCheck {row} {health} />{/key}
         {#if !modelRows(entryOf(row)).length}<Notice tone="warn" title="This connection has no model">

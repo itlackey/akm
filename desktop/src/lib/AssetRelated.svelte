@@ -70,9 +70,9 @@
 {#snippet row(target: string, name: string, about: string)}
   <a href={appHref(href(target))} title={target}>{name}</a>
   <span class="about">{about}</span>
-  <button type="button" class="btn-quiet" aria-label={`Compare with ${name}`} onclick={() => onCompare([ref, target])}
-    >Compare</button
-  >
+  <button type="button" class="btn-quiet" aria-label={`Compare with ${name}`} onclick={() => onCompare([ref, target])}>
+    Compare
+  </button>
 {/snippet}
 
 {#if connections && links.error}<ErrorBlock
@@ -133,13 +133,14 @@
     <!-- With semantic search on, the index leaves this asset out until it is refreshed. -->
     {const gap = $derived(semanticGap("", workspace.semantic === "ready" ? "waiting" : workspace.semantic))}<Empty
       text="akm cannot compare this asset yet. Its text is not in the semantic index."
-      >{#if gap.href}<a href={appHref(gap.href)}>{gap.action}</a>{/if}</Empty
     >
-  {:else}<label
-      >Look in<select bind:value={scope} onchange={look}
-        ><option value="all">All bundles</option><option value="bundle">This bundle</option></select
-      ></label
-    >
+      {#if gap.href}<a href={appHref(gap.href)}>{gap.action}</a>{/if}
+    </Empty>
+  {:else}<label>
+      Look in<select bind:value={scope} onchange={look}>
+        <option value="all">All bundles</option><option value="bundle">This bundle</option>
+      </select>
+    </label>
     {#if similar.matches.length}<ul class="row-list">
         {#each similar.matches as match (match.ref)}<li>
             {@render row(

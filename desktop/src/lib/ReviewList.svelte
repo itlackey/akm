@@ -62,20 +62,21 @@
 
 <section class="review-list" aria-label={recent ? "Recent decisions" : "Suggested changes"} bind:this={list}>
   <div class="list-head">
-    {#if recent}<span class="count">{count}</span>{:else}<label class="count"
-        ><input
+    {#if recent}<span class="count">{count}</span>{:else}<label class="count">
+        <input
           type="checkbox"
           aria-label={selected.length ? `${selected.length} selected` : `Select all ${count}`}
           checked={selected.length > 0 && selected.length === all.length}
           indeterminate={selected.length > 0 && selected.length < all.length}
           disabled={busy}
           onchange={(event) => (selected = event.currentTarget.checked ? all : [])}
-        />{selected.length ? `${selected.length} selected` : count}</label
-      >{/if}
-    {#if selected.length}<span class="batch"
-        ><button type="button" class="btn-delete" aria-disabled={busy} onclick={() => ondecide("reject")}>Reject</button
-        ><button type="button" aria-disabled={busy} onclick={() => ondecide("accept")}>Accept</button></span
-      >{/if}
+        />{selected.length ? `${selected.length} selected` : count}
+      </label>{/if}
+    {#if selected.length}<span class="batch">
+        <button type="button" class="btn-delete" aria-disabled={busy} onclick={() => ondecide("reject")}>
+          Reject
+        </button><button type="button" aria-disabled={busy} onclick={() => ondecide("accept")}>Accept</button>
+      </span>{/if}
   </div>
   {#if drill}<p class="drill">{drill}</p>{/if}
   <ul class="row-list" data-sveltekit-reset="false">
@@ -92,18 +93,19 @@
           title={p.ref}
           aria-current={openId === p.id ? "true" : undefined}
           href={appHref(proposalHref(p.id, query))}
-          ><strong>{title(p)}</strong><span class="row-more about"
-            >{recent
+        >
+          <strong>{title(p)}</strong><span class="row-more about">
+            {recent
               ? p.isRetire && p.status === "accepted"
                 ? "Archived"
                 : outcomeLine(p.status, text(record(p.review).reason, ""))
               : p.isRetire
                 ? "Archives the asset"
-                : conceptLocation(p.ref, p.type)}</span
-          ><span class="when"
-            ><Time value={recent ? text(record(p.review).decidedAt ?? p.updatedAt, "") : p.waitingSince} /></span
-          ></a
-        >
+                : conceptLocation(p.ref, p.type)}
+          </span><span class="when">
+            <Time value={recent ? text(record(p.review).decidedAt ?? p.updatedAt, "") : p.waitingSince} />
+          </span>
+        </a>
       </li>{/each}
   </ul>
   {#if queue.totalCount > queue.proposals.length}<p class="rest">

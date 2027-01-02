@@ -61,9 +61,9 @@
       <option value="">Off</option>
       <option value="internal">On, with a model connection</option>
       {#each allowed as card (card.id)}<option value={card.id}>On, with {card.name}</option>{/each}
-      {#if elsewhere}<option value={detected.learning.harness}
-          >On, with {agentLabel(detected.learning.harness ?? "")}</option
-        >{/if}
+      {#if elsewhere}<option value={detected.learning.harness}>
+          On, with {agentLabel(detected.learning.harness ?? "")}
+        </option>{/if}
     </select>
     <p class="field-hint" id="learn-hint">
       akm improves your assets and learns from finished sessions. This uses your model quota.

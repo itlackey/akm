@@ -106,8 +106,8 @@ describe("startup config file flag", () => {
     }
   });
 
-  test.each(
-    [["--config"], ["--config="], ["--config", " "], ["--config", "--quiet"]].map((args) => ({ args })),
-  )("rejects a missing or empty config path: %j", ({ args }) =>
-    expect(() => consumeConfigFileFlag(root, args)).toThrow("--config requires a non-empty file path"));
+  test.each([["--config"], ["--config="], ["--config", " "], ["--config", "--quiet"]].map((args) => ({ args })))(
+    "rejects a missing or empty config path: %j",
+    ({ args }) => expect(() => consumeConfigFileFlag(root, args)).toThrow("--config requires a non-empty file path"),
+  );
 });

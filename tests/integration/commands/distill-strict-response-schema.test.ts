@@ -75,18 +75,21 @@ describe("distill's response schemas against a strict structured-output provider
   test.each([
     ["lesson", DISTILL_LESSON_JSON_SCHEMA],
     ["knowledge", DISTILL_KNOWLEDGE_JSON_SCHEMA],
-  ])("the %s schema is accepted on the first request, with no fall-back to a schema-free retry", async (_kind, schema) => {
-    const provider = startStrictProvider();
-    const config: ChatCompletionConfig = { endpoint: provider.url, model: "gpt-test" };
-    try {
-      await chatCompletion(config, messages, { responseSchema: schema });
-      expect(provider.requests).toHaveLength(1);
-      expect(provider.requests[0]).toHaveProperty("response_format");
-      expect(isJsonSchemaKnownUnsupported(config)).toBe(false);
-    } finally {
-      provider.stop();
-    }
-  });
+  ])(
+    "the %s schema is accepted on the first request, with no fall-back to a schema-free retry",
+    async (_kind, schema) => {
+      const provider = startStrictProvider();
+      const config: ChatCompletionConfig = { endpoint: provider.url, model: "gpt-test" };
+      try {
+        await chatCompletion(config, messages, { responseSchema: schema });
+        expect(provider.requests).toHaveLength(1);
+        expect(provider.requests[0]).toHaveProperty("response_format");
+        expect(isJsonSchemaKnownUnsupported(config)).toBe(false);
+      } finally {
+        provider.stop();
+      }
+    },
+  );
 
   test("the stub does refuse a schema that leaves a property out of `required`", async () => {
     const provider = startStrictProvider();

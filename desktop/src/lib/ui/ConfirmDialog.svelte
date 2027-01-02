@@ -104,8 +104,10 @@
       <button type="button" class="btn-secondary" aria-disabled={busy} onclick={dismiss}>{cancel}</button><button
         class:btn-danger={danger}
         aria-disabled={busy || disabled}
-        aria-busy={busy}>{confirm}</button
+        aria-busy={busy}
       >
+        {confirm}
+      </button>
     </div>
   </form>
 </dialog>

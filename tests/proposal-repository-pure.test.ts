@@ -344,43 +344,42 @@ describe("proposal repository — pure helpers (post-split)", () => {
   });
 
   // alpha.9: the consolidate pair pass's retire proposals.
-  test.each([
-    undefined,
-    {},
-    { user: "alice", agent: "assistant", run: "batch", channel: "chat" },
-  ])("retirement metadata round-trips judged scope %j without inventing a legacy scope", (judgedScope) => {
-    const retirement = {
-      ...(judgedScope !== undefined ? { judgedScope } : {}),
-      retiredRef: "team//memories/old-note",
-      successorRef: "team//memories/new-note",
-      cosine: 0.94,
-      judgeLabel: "duplicate" as const,
-      judgeReason: "Same durable facts, B adds nothing.",
-      retiredContentHash: "a".repeat(64),
-      successorContentHash: "b".repeat(64),
-      reason: "duplicate" as const,
-    };
-    const metadata = {
-      changes: [{ ref: "team//memories/old-note", op: "delete" }],
-      proposedTarget: { source: "team" },
-      retirement,
-      promotionSource: undefined,
-    };
-    const proposal = proposalRowToProposal({
-      ...historicalRow,
-      ref: "team//memories/old-note",
-      content: "",
-      metadata_json: JSON.stringify(metadata),
-    });
-    expect(proposal.changes).toEqual([{ ref: "team//memories/old-note", op: "delete" }]);
-    expect(proposal.retirement).toEqual(retirement);
+  test.each([undefined, {}, { user: "alice", agent: "assistant", run: "batch", channel: "chat" }])(
+    "retirement metadata round-trips judged scope %j without inventing a legacy scope",
+    (judgedScope) => {
+      const retirement = {
+        ...(judgedScope !== undefined ? { judgedScope } : {}),
+        retiredRef: "team//memories/old-note",
+        successorRef: "team//memories/new-note",
+        cosine: 0.94,
+        judgeLabel: "duplicate" as const,
+        judgeReason: "Same durable facts, B adds nothing.",
+        retiredContentHash: "a".repeat(64),
+        successorContentHash: "b".repeat(64),
+        reason: "duplicate" as const,
+      };
+      const metadata = {
+        changes: [{ ref: "team//memories/old-note", op: "delete" }],
+        proposedTarget: { source: "team" },
+        retirement,
+        promotionSource: undefined,
+      };
+      const proposal = proposalRowToProposal({
+        ...historicalRow,
+        ref: "team//memories/old-note",
+        content: "",
+        metadata_json: JSON.stringify(metadata),
+      });
+      expect(proposal.changes).toEqual([{ ref: "team//memories/old-note", op: "delete" }]);
+      expect(proposal.retirement).toEqual(retirement);
 
-    // Round-trips back through the write path unchanged.
-    const rowValues = proposalToRowValues(proposal, "/tmp/stash");
-    const decoded = proposalRowToProposal({ ...historicalRow, ...rowValues });
-    expect(decoded.retirement).toEqual(retirement);
-    expect(decoded.changes).toEqual([{ ref: "team//memories/old-note", op: "delete" }]);
-  });
+      // Round-trips back through the write path unchanged.
+      const rowValues = proposalToRowValues(proposal, "/tmp/stash");
+      const decoded = proposalRowToProposal({ ...historicalRow, ...rowValues });
+      expect(decoded.retirement).toEqual(retirement);
+      expect(decoded.changes).toEqual([{ ref: "team//memories/old-note", op: "delete" }]);
+    },
+  );
 
   test("retiredArchive, promotionSource and promotionSourceHash round-trip", () => {
     const proposal = proposalRowToProposal({

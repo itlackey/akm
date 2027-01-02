@@ -110,9 +110,9 @@
         />{/key}
     {:else if entry?.unavailable}<PageHeader level={2} title={entry.name} />
       <p class="notice">{entry.unavailable}</p>
-    {:else if entry && entry.assets.length > 1 && !editing}<PageHeader level={2} title={entry.name}
-        >{plural(entry.assets.length, "asset")} in this file</PageHeader
-      >
+    {:else if entry && entry.assets.length > 1 && !editing}<PageHeader level={2} title={entry.name}>
+        {plural(entry.assets.length, "asset")} in this file
+      </PageHeader>
       <ul class="asset-choices">
         {#each entry.assets as { ref: choice } (choice)}<li>
             <a href={appHref(place({ bundle, path, file, ref: choice, open: true }))}>{choice}</a>
@@ -128,11 +128,11 @@
     {:else}
       <!-- Without the file its folder is the place to go on, and without that one the bundle. -->
       {const folder = $derived(missing ? "" : path)}
-      <ErrorBlock title="This file no longer exists" error="It may have been moved, renamed or deleted."
-        ><a class="btn btn-secondary" href={appHref(place({ bundle, path: folder }))}
-          >Open {folder.split("/").at(-1) || bundle}</a
-        ></ErrorBlock
-      >{/if}
+      <ErrorBlock title="This file no longer exists" error="It may have been moved, renamed or deleted.">
+        <a class="btn btn-secondary" href={appHref(place({ bundle, path: folder }))}>
+          Open {folder.split("/").at(-1) || bundle}
+        </a>
+      </ErrorBlock>{/if}
   </section>
 </LibraryFiles>
 

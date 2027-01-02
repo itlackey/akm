@@ -86,19 +86,19 @@
   {#if !choices}<Unread answer={offered} title="The rules could not load" label="Loading the rules…" rows={4} />{:else}
     {#if choices.available.length}
       {#each choices.available as rule (rule.ref)}
-        <label class="check-label rule-choice"
-          ><input
+        <label class="check-label rule-choice">
+          <input
             type="checkbox"
             checked={spellings(rule.ref).length > 0}
             disabled={busy}
             onchange={(event) => toggle(rule.ref, event.currentTarget.checked)}
           />
-          <span
-            ><span class="mono wrap">{rule.ref}</span>{#if rule.description}{" "}<span class="muted small"
-                >{rule.description}</span
-              >{/if}</span
-          ></label
-        >
+          <span>
+            <span class="mono wrap">{rule.ref}</span>{#if rule.description}{" "}<span class="muted small">
+                {rule.description}
+              </span>{/if}
+          </span>
+        </label>
       {/each}
     {:else}<p class="muted">No enabled bundle has rules yet.</p>{/if}
   {/if}
@@ -108,11 +108,12 @@
       {#each rules as ref, index}
         {const problem = $derived(found(ref)?.problem)}
         <li class="rule-item">
-          <span class="rule-text"
-            ><span class="mono wrap">{ref}</span>
-            {#if problem}<span class="field-error" role="status">Not found: {problem}. Remove it.</span
-              >{:else if describe(ref)}<span class="muted small">{describe(ref)}</span>{/if}</span
-          >
+          <span class="rule-text">
+            <span class="mono wrap">{ref}</span>
+            {#if problem}<span class="field-error" role="status">
+                Not found: {problem}. Remove it.
+              </span>{:else if describe(ref)}<span class="muted small">{describe(ref)}</span>{/if}
+          </span>
           <span class="rule-actions">
             <button
               type="button"
@@ -120,24 +121,30 @@
               data-move="up"
               disabled={busy || index === 0}
               aria-label={`Move ${ref} up`}
-              onclick={() => move(index, -1, ref)}>Up</button
+              onclick={() => move(index, -1, ref)}
             >
+              Up
+            </button>
             <button
               type="button"
               class="btn-quiet"
               data-move="down"
               disabled={busy || index === rules.length - 1}
               aria-label={`Move ${ref} down`}
-              onclick={() => move(index, 1, ref)}>Down</button
+              onclick={() => move(index, 1, ref)}
             >
+              Down
+            </button>
             <button
               type="button"
               class="btn-quiet"
               data-drop
               disabled={busy}
               aria-label={`Remove ${ref} from the list`}
-              onclick={() => drop(index, ref)}>Remove</button
+              onclick={() => drop(index, ref)}
             >
+              Remove
+            </button>
           </span>
         </li>
       {/each}
@@ -146,9 +153,9 @@
   <p class="sr-only" role="status">{announce}</p>
   {#if project && choices?.available.length}
     <p class="muted">
-      {#if choices.applies.length}Loads now: <span class="mono wrap"
-          >{choices.applies.map((rule) => rule.ref).join(", ")}</span
-        >{:else}Loads no rules now.{/if}
+      {#if choices.applies.length}Loads now: <span class="mono wrap">
+          {choices.applies.map((rule) => rule.ref).join(", ")}
+        </span>{:else}Loads no rules now.{/if}
     </p>
   {/if}
 </fieldset>

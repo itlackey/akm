@@ -1001,21 +1001,25 @@
         class="group-name"
         class:chosen={selected === g.key}
         bind:this={nameEls[g.key]}
-        onclick={() => onGroup(g.key)}>{@render name(g)}</button
-      >{:else}<span class="group-name" bind:this={nameEls[g.key]}>{@render name(g)}</span>{/if}
+        onclick={() => onGroup(g.key)}
+      >
+        {@render name(g)}
+      </button>{:else}<span class="group-name" bind:this={nameEls[g.key]}>{@render name(g)}</span>{/if}
   {/each}
   {#if !failed}<div class="view-buttons" bind:this={buttonsEl}>
-      <button title="Zoom out (−)" aria-label="Zoom out" onclick={() => world && orbit(0, 0, 1 / ZOOM)}
-        ><Icon name="minus" /></button
-      >
-      <button title="Zoom in (+)" aria-label="Zoom in" onclick={() => world && orbit(0, 0, ZOOM)}
-        ><Icon name="plus" /></button
-      >
+      <button title="Zoom out (−)" aria-label="Zoom out" onclick={() => world && orbit(0, 0, 1 / ZOOM)}>
+        <Icon name="minus" />
+      </button>
+      <button title="Zoom in (+)" aria-label="Zoom in" onclick={() => world && orbit(0, 0, ZOOM)}>
+        <Icon name="plus" />
+      </button>
       <button class="reset" title="The view back to where the map opens" onclick={() => reset()}>Reset view</button>
     </div>{/if}
   {#snippet named(i: number)}<span class="ref" title={o.ref[i]}>{o.title[i]}</span>{#if describe?.(i)}<span
-        class="value">{` · ${describe(i)}`}</span
-      >{/if}{/snippet}
+        class="value"
+      >
+        {` · ${describe(i)}`}
+      </span>{/if}{/snippet}
   {#if picked >= 0}<div class="pick-label" bind:this={pickEl}>{@render named(picked)}</div>{/if}
   {#if tip}<div
       class="tip"

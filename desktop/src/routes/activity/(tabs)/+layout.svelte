@@ -38,11 +38,11 @@
 
 <PageHeader {...head}>
   {#snippet actions()}
-    {#if readAt}<span class="updated muted"
-        >Updated {new Date(readAt).toLocaleTimeString(undefined, { timeStyle: "short" })}</span
-      >{/if}<button class="btn-quiet" bind:this={button} onclick={refresh} disabled={refreshing}
-      ><Icon name="refresh" /> <span class="sr-only-phone">Refresh</span></button
-    ><span id="activity-status" role="status" class="sr-only">{said}</span>
+    {#if readAt}<span class="updated muted">
+        Updated {new Date(readAt).toLocaleTimeString(undefined, { timeStyle: "short" })}
+      </span>{/if}<button class="btn-quiet" bind:this={button} onclick={refresh} disabled={refreshing}>
+      <Icon name="refresh" /> <span class="sr-only-phone">Refresh</span>
+    </button><span id="activity-status" role="status" class="sr-only">{said}</span>
   {/snippet}
 </PageHeader>
 {@render children()}

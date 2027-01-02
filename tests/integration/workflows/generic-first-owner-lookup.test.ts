@@ -155,28 +155,31 @@ describe("generic lookup/show installation-priority ownership", () => {
     ["commands/read-free", "commands/read-free.md", genericDocument("EARLY_COMMAND")],
     ["agents/read-free", "agents/read-free.md", genericDocument("EARLY_AGENT")],
     ["env/prod", "env/prod.env", "READ_FREE_ENV=early"],
-  ])("physical-owner arbitration for %s does not read or parse asset bytes", async (conceptId, relativePath, content) => {
-    const early = fixture(`early-${conceptId.replaceAll("/", "-")}`, "akm");
-    const later = fixture(`later-${conceptId.replaceAll("/", "-")}`, "akm");
-    const earlyPath = write(early.root, relativePath, content);
-    write(later.root, relativePath, content.replaceAll("early", "later").replaceAll("EARLY", "LATER"));
-    configure(early, later);
-    await akmIndex({ stashDir: early.root, full: true });
-    deleteIndexEntry(`early//${conceptId}`);
+  ])(
+    "physical-owner arbitration for %s does not read or parse asset bytes",
+    async (conceptId, relativePath, content) => {
+      const early = fixture(`early-${conceptId.replaceAll("/", "-")}`, "akm");
+      const later = fixture(`later-${conceptId.replaceAll("/", "-")}`, "akm");
+      const earlyPath = write(early.root, relativePath, content);
+      write(later.root, relativePath, content.replaceAll("early", "later").replaceAll("EARLY", "LATER"));
+      configure(early, later);
+      await akmIndex({ stashDir: early.root, full: true });
+      deleteIndexEntry(`early//${conceptId}`);
 
-    const originalReadFileSync = fs.readFileSync;
-    const readSpy = spyOn(fs, "readFileSync").mockImplementation(((candidate, options) => {
-      if (path.resolve(String(candidate)) === path.resolve(earlyPath)) {
-        throw new Error(`physical ownership must not read ${earlyPath}`);
+      const originalReadFileSync = fs.readFileSync;
+      const readSpy = spyOn(fs, "readFileSync").mockImplementation(((candidate, options) => {
+        if (path.resolve(String(candidate)) === path.resolve(earlyPath)) {
+          throw new Error(`physical ownership must not read ${earlyPath}`);
+        }
+        return originalReadFileSync(candidate, options as never);
+      }) as typeof fs.readFileSync);
+      try {
+        expect(await lookupBundleRef(parseBundleRef(conceptId))).toBeNull();
+      } finally {
+        readSpy.mockRestore();
       }
-      return originalReadFileSync(candidate, options as never);
-    }) as typeof fs.readFileSync);
-    try {
-      expect(await lookupBundleRef(parseBundleRef(conceptId))).toBeNull();
-    } finally {
-      readSpy.mockRestore();
-    }
-  });
+    },
+  );
 
   test("an earlier bundle's symlinked placement owns the ref and is indexed (#1237)", async () => {
     const early = fixture("early-linked-skill", "akm");

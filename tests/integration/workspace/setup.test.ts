@@ -261,36 +261,36 @@ describe("setup.apply", () => {
     }
   });
 
-  test.each([
-    "imported",
-    "existing",
-  ])("learning on reports failure to install the %s improve schedule", async (source) => {
-    const dir = library();
-    await setup.apply({ dir });
-    if (source === "existing") {
-      fs.writeFileSync(
-        path.join(dir, "tasks", "improve.yml"),
-        "version: 4\nrun: akm improve\nschedule: '30 3 * * *'\n",
-      );
-    }
-    const cron = fakeCrontab();
-    try {
-      fs.writeFileSync(
-        path.join(ctx.storage.root, "cronbin", "crontab"),
-        '#!/bin/sh\n[ "$1" = "-" ] && echo "cannot install" >&2\nexit 1\n',
-      );
-      await expect(
-        setup.apply({
-          dir,
-          connection: { endpoint: "http://localhost:1234", model: "qwen" },
-          learning: { on: true },
-        }),
-      ).rejects.toThrow(/improve.*could not be scheduled.*cannot install/s);
-      expect(fs.existsSync(path.join(dir, "tasks", "improve.yml"))).toBe(true);
-    } finally {
-      cron.restore();
-    }
-  });
+  test.each(["imported", "existing"])(
+    "learning on reports failure to install the %s improve schedule",
+    async (source) => {
+      const dir = library();
+      await setup.apply({ dir });
+      if (source === "existing") {
+        fs.writeFileSync(
+          path.join(dir, "tasks", "improve.yml"),
+          "version: 4\nrun: akm improve\nschedule: '30 3 * * *'\n",
+        );
+      }
+      const cron = fakeCrontab();
+      try {
+        fs.writeFileSync(
+          path.join(ctx.storage.root, "cronbin", "crontab"),
+          '#!/bin/sh\n[ "$1" = "-" ] && echo "cannot install" >&2\nexit 1\n',
+        );
+        await expect(
+          setup.apply({
+            dir,
+            connection: { endpoint: "http://localhost:1234", model: "qwen" },
+            learning: { on: true },
+          }),
+        ).rejects.toThrow(/improve.*could not be scheduled.*cannot install/s);
+        expect(fs.existsSync(path.join(dir, "tasks", "improve.yml"))).toBe(true);
+      } finally {
+        cron.restore();
+      }
+    },
+  );
 
   test("learning reads on wherever model calls already run, and a new endpoint keeps no old key", async () => {
     await setup.apply({ dir: library() });

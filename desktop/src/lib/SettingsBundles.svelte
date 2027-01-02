@@ -103,19 +103,20 @@
     {#if workspace.unconfigured}
       <Empty text="There is no library yet."><a class="btn" href={appHref("/setup")}>Set up your library</a></Empty>
     {:else if !listing.bundles.length}
-      <Empty text="No bundles yet."
-        ><a class="btn" href={appHref(`${LIST}?add`)}><Icon name="plus" /> Add bundle</a></Empty
-      >
+      <Empty text="No bundles yet.">
+        <a class="btn" href={appHref(`${LIST}?add`)}><Icon name="plus" /> Add bundle</a>
+      </Empty>
     {:else}
       <div class="table-wrap">
         <table class="one-line" {@attach rowLinks}>
           <caption>Bundles</caption>
-          <thead
-            ><tr
-              ><th scope="col">Bundle</th><th scope="col" class="wide">Folder</th><th scope="col" class="num">Assets</th
-              ><th scope="col" class="num">To commit or push</th></tr
-            ></thead
-          >
+          <thead>
+            <tr>
+              <th scope="col">Bundle</th><th scope="col" class="wide">Folder</th><th scope="col" class="num">
+                Assets
+              </th><th scope="col" class="num">To commit or push</th>
+            </tr>
+          </thead>
           <tbody>
             {#each listing.bundles as row (row.name)}<tr>
                 <th scope="row">
@@ -130,8 +131,9 @@
                 </th>
                 <td class="muted mono wide">{row.path ?? "Not recorded"}</td>
                 <td class="num">{number(row.itemCount)}</td>
-                <td class={["num", { muted: !git[row.name]?.current?.uncommitted && !toPush(row) }]}>{toCommit(row)}</td
-                >
+                <td class={["num", { muted: !git[row.name]?.current?.uncommitted && !toPush(row) }]}>
+                  {toCommit(row)}
+                </td>
               </tr>{/each}
           </tbody>
         </table>
@@ -143,8 +145,10 @@
         <div class="btn-row">
           <a
             class="btn btn-secondary"
-            href={appHref(`${LIST}?add&source=${encodeURIComponent(listing.workingStash.path)}`)}>Add it as a bundle</a
+            href={appHref(`${LIST}?add&source=${encodeURIComponent(listing.workingStash.path)}`)}
           >
+            Add it as a bundle
+          </a>
         </div>
       </Notice>
     {/if}
@@ -158,19 +162,19 @@
         <div>
           {plural(index.entryCount, "asset")} indexed <Time value={index.lastBuiltAt} />. <RefreshIndex {reload} link />
         </div>
-        {#if semantic !== "ready"}<span
-            >{semantic === "off"
+        {#if semantic !== "ready"}<span>
+            {semantic === "off"
               ? "Semantic search is off."
               : semantic === "broken"
                 ? "Semantic search is not working."
                 : "Semantic search waits for a refresh."}
-            <a href={appHref(`/settings/config?section=${SEMANTIC_SEARCH}`)}
-              >{semantic === "off" ? "Turn it on" : "See why"}</a
-            ></span
-          >{/if}
-        {#if listing.writeTarget.name}<span
-            >New content is saved in {listing.writeTarget.name}. <a href={appHref("/settings/config")}>Change</a></span
-          >{/if}
+            <a href={appHref(`/settings/config?section=${SEMANTIC_SEARCH}`)}>
+              {semantic === "off" ? "Turn it on" : "See why"}
+            </a>
+          </span>{/if}
+        {#if listing.writeTarget.name}<span>
+            New content is saved in {listing.writeTarget.name}. <a href={appHref("/settings/config")}>Change</a>
+          </span>{/if}
       </div>
     {/if}
   {:else}<Beside
@@ -198,9 +202,9 @@
                 {#each leftover.files as file}<li class="mono">{file}</li>{/each}
               </ul>{/if}
           </Notice>{/if}
-        {#key bundle.name}<SettingsBundle {bundle} git={git[bundle.name]} crumbs={all} reload={reloadAll}
-            ><SettingsBundleEdit {bundle} rename={(to: string) => rename(bundle.name, to)} /></SettingsBundle
-          >{/key}
+        {#key bundle.name}<SettingsBundle {bundle} git={git[bundle.name]} crumbs={all} reload={reloadAll}>
+            <SettingsBundleEdit {bundle} rename={(to: string) => rename(bundle.name, to)} />
+          </SettingsBundle>{/key}
       {:else}
         <PageHeader level={2} title="Bundle not found" crumbs={all} />
         <Empty text={`There is no bundle named “${name}”. It may have been removed or renamed.`} />

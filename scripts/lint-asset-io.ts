@@ -57,7 +57,8 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import ts from "typescript";
+import * as ts from "typescript/ast";
+import { API } from "typescript/async";
 
 const RULES = [
   "asset-io",
@@ -267,11 +268,11 @@ function collectTs(dir: string): string[] {
 
 function moduleSpecifier(node: ts.Node): string | undefined {
   if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) {
-    return ts.isStringLiteralLike(node.moduleSpecifier) ? node.moduleSpecifier.text : undefined;
+    return ts.isStringLiteralLikeNode(node.moduleSpecifier) ? node.moduleSpecifier.text : undefined;
   }
   if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
     const [argument] = node.arguments;
-    return argument && ts.isStringLiteralLike(argument) ? argument.text : undefined;
+    return argument && ts.isStringLiteralLikeNode(argument) ? argument.text : undefined;
   }
   return undefined;
 }
@@ -281,7 +282,7 @@ function fsImports(source: ts.SourceFile): { modules: Set<string>; functions: Ma
   const modules = new Set<string>();
   const functions = new Map<string, string>();
   for (const statement of source.statements) {
-    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteralLike(statement.moduleSpecifier)) continue;
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteralLikeNode(statement.moduleSpecifier)) continue;
     if (!FS_MODULES.has(statement.moduleSpecifier.text)) continue;
     const clause = statement.importClause;
     if (clause?.name) modules.add(clause.name.text);
@@ -334,7 +335,7 @@ function lastName(node: ts.Expression): string | undefined {
   }
   if (ts.isIdentifier(node)) return node.text;
   if (ts.isPropertyAccessExpression(node)) return node.name.text;
-  if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)) {
+  if (ts.isElementAccessExpression(node) && ts.isStringLiteralLikeNode(node.argumentExpression)) {
     return node.argumentExpression.text;
   }
   if (ts.isCallExpression(node)) {
@@ -355,7 +356,7 @@ function isHandBuiltRef(node: ts.Node): boolean {
   return (
     ts.isBinaryExpression(node) &&
     node.operatorToken.kind === ts.SyntaxKind.PlusToken &&
-    ts.isStringLiteralLike(node.right) &&
+    ts.isStringLiteralLikeNode(node.right) &&
     node.right.text === "//" &&
     isStringAddition(node.parent)
   );
@@ -374,9 +375,9 @@ function exportedNames(source: ts.SourceFile): Array<[name: string, line: number
       out.push(["default", lineOf(statement)]);
     } else if (
       ts.canHaveModifiers(statement) &&
-      ts.getModifiers(statement)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)
+      statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)
     ) {
-      const isDefault = ts.getModifiers(statement)?.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword);
+      const isDefault = statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword);
       if (ts.isVariableStatement(statement)) {
         for (const declaration of statement.declarationList.declarations) {
           if (ts.isIdentifier(declaration.name)) out.push([declaration.name.text, lineOf(declaration)]);
@@ -409,7 +410,7 @@ function isStringAddition(node: ts.Node): node is ts.BinaryExpression {
 
 /** Read fixed string and template text, keeping a placeholder for each interpolation. */
 function stringText(node: ts.Node): string | undefined {
-  if (ts.isStringLiteralLike(node)) return node.text;
+  if (ts.isStringLiteralLikeNode(node)) return node.text;
   if (ts.isTemplateExpression(node))
     return [node.head, ...node.templateSpans.map((span) => span.literal)].map((part) => part.text).join("_");
   if (isStringAddition(node)) {
@@ -469,7 +470,12 @@ const isPublicFacadeModule = (module: string) =>
  * Every violation under `<root>/src` and `<root>/desktop/src/lib/server`. `adapterIds` are the registry's ids. The
  * reason of each exemption that covered a violation is pushed onto `exemptions`.
  */
-export function scan(root: string, adapterIds: readonly string[], exemptions: string[] = []): Violation[] {
+export async function scan(
+  root: string,
+  adapterIds: readonly string[],
+  exemptions: string[] = [],
+): Promise<Violation[]> {
+  await using api = new API();
   const ids = new Set(adapterIds);
   const found: Violation[] = [];
   /** Public facade module -> its exports; and the names (or `*`) that code outside the facade imports from each. */
@@ -482,7 +488,7 @@ export function scan(root: string, adapterIds: readonly string[], exemptions: st
     const file = path.relative(root, full).split(path.sep).join("/");
     const text = fs.readFileSync(full, "utf8");
     const lines = text.split("\n");
-    const source = ts.createSourceFile(full, text, ts.ScriptTarget.Latest, true);
+    const { sourceFile: source } = await api.createSourceFile(full, text);
     const inAdapterLayer = ADAPTER_LAYER.some((prefix) => file.startsWith(prefix));
     const mayImportAdapter = ADAPTER_IMPORT_LAYER.some((prefix) => file.startsWith(prefix));
     const inFacade = file.startsWith("src/core/assets/");
@@ -611,8 +617,8 @@ export function scan(root: string, adapterIds: readonly string[], exemptions: st
         if (ts.isPropertyAccessExpression(node) && storeTest(node.name.text))
           report(node, "store-sniff", node.name.text);
         if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
-          const name = (node.propertyName ?? node.name).getText(source);
-          if (storeTest(name)) report(node, "store-sniff", name);
+          const name = (node.propertyName ?? node.name)?.getText(source);
+          if (name && storeTest(name)) report(node, "store-sniff", name);
         }
         if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "addressedBy") {
           report(node, "store-sniff", "addressedBy");
@@ -622,11 +628,11 @@ export function scan(root: string, adapterIds: readonly string[], exemptions: st
         // The string and what it is compared with: a switch case compares with the switch's subject.
         let pair: [ts.Expression, ts.Expression] | undefined;
         if (ts.isBinaryExpression(node) && COMPARISONS.has(node.operatorToken.kind)) {
-          pair = ts.isStringLiteralLike(node.left) ? [node.left, node.right] : [node.right, node.left];
+          pair = ts.isStringLiteralLikeNode(node.left) ? [node.left, node.right] : [node.right, node.left];
         } else if (ts.isCaseClause(node) && ts.isSwitchStatement(node.parent.parent)) {
           pair = [node.expression, node.parent.parent.expression];
         }
-        if (pair && ts.isStringLiteralLike(pair[0])) {
+        if (pair && ts.isStringLiteralLikeNode(pair[0])) {
           const [literal, subject] = pair;
           const name = lastName(subject);
           if (literal.text === "location" && name === "kind") report(node, idRule, "location");
@@ -638,7 +644,7 @@ export function scan(root: string, adapterIds: readonly string[], exemptions: st
           if (!inFacade && isEntryFile(node)) report(node, "entry-file", "entry.file");
         }
       }
-      ts.forEachChild(node, visit);
+      node.forEachChild(visit);
     };
     visit(source);
     if (sqlLimit !== undefined && sqlCount < sqlLimit) {
@@ -657,7 +663,7 @@ export function scan(root: string, adapterIds: readonly string[], exemptions: st
 if (import.meta.main) {
   const { adapterIds } = await import("../src/core/adapter/registry");
   const exemptions: string[] = [];
-  const violations = scan(repoRoot, adapterIds(), exemptions);
+  const violations = await scan(repoRoot, adapterIds(), exemptions);
   for (const file of LEGACY_SQL_LIMITS.keys()) {
     if (!fs.existsSync(path.join(repoRoot, file)))
       violations.push([file, "storage-sql", 1, "remove the stale SQL allowance"]);

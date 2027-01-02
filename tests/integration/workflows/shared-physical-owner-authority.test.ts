@@ -20,15 +20,7 @@ import { loadWorkflowAsset } from "../../../src/workflows/runtime/workflow-asset
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 
 type AdapterId =
-  | "agent-skills"
-  | "akm"
-  | "akm-task"
-  | "akm-workflow"
-  | "claude"
-  | "dotenv"
-  | "generic-files"
-  | "okf"
-  | "opencode";
+  "agent-skills" | "akm" | "akm-task" | "akm-workflow" | "claude" | "dotenv" | "generic-files" | "okf" | "opencode";
 
 interface Fixture {
   root: string;
@@ -130,26 +122,25 @@ const nonExtensionHintShapes = [
 ] as const;
 
 describe("shared adapter physical-owner authority", () => {
-  test.each([
-    "complete",
-    "missing",
-    "stale",
-  ] as const)("loose AKM Markdown preserves the first owner with a %s row; show serves its file", async (state) => {
-    const early = fixture(`early-loose-command-${state}`, "akm");
-    const later = fixture(`later-loose-command-${state}`, "akm-workflow");
-    const earlyPath = write(early.root, "same.md", "Use $ARGUMENTS exactly.\n");
-    const laterPath = write(later.root, "commands/same.md", getWorkflowTemplate());
-    configure(early, later);
-    await akmIndex({ stashDir: early.root, full: true });
-    mutateEntry("early//same", state, path.join(early.root, "stale", "same.md"));
+  test.each(["complete", "missing", "stale"] as const)(
+    "loose AKM Markdown preserves the first owner with a %s row; show serves its file",
+    async (state) => {
+      const early = fixture(`early-loose-command-${state}`, "akm");
+      const later = fixture(`later-loose-command-${state}`, "akm-workflow");
+      const earlyPath = write(early.root, "same.md", "Use $ARGUMENTS exactly.\n");
+      const laterPath = write(later.root, "commands/same.md", getWorkflowTemplate());
+      configure(early, later);
+      await akmIndex({ stashDir: early.root, full: true });
+      mutateEntry("early//same", state, path.join(early.root, "stale", "same.md"));
 
-    const found = await lookupBundleRef(parseBundleRef("same"));
-    if (state === "complete") expect(found).toMatchObject({ filePath: earlyPath, conceptId: "same" });
-    else expect(found).toBeNull();
-    // Show resolves from the files: the first owner's file is served whatever its row says.
-    expect((await showLocal({ ref: "same" })).path).toBe(earlyPath);
-    expect(await lookupBundleRef(parseBundleRef("later//commands/same"))).toMatchObject({ filePath: laterPath });
-  });
+      const found = await lookupBundleRef(parseBundleRef("same"));
+      if (state === "complete") expect(found).toMatchObject({ filePath: earlyPath, conceptId: "same" });
+      else expect(found).toBeNull();
+      // Show resolves from the files: the first owner's file is served whatever its row says.
+      expect((await showLocal({ ref: "same" })).path).toBe(earlyPath);
+      expect(await lookupBundleRef(parseBundleRef("later//commands/same"))).toMatchObject({ filePath: laterPath });
+    },
+  );
 
   test("a stale indexed identity for a workflow falls back to the physical owner instead of aborting", async () => {
     const early = fixture("early-workflow-stale", "akm-workflow");
@@ -167,22 +158,22 @@ describe("shared adapter physical-owner authority", () => {
     expect(resolution.asset?.entry.file).toBe(workflowPath);
   });
 
-  test.each([
-    "missing",
-    "stale",
-  ] as const)("an earlier physical owner with a %s row blocks a lower unsupported-script diagnostic", async (state) => {
-    const early = fixture(`early-script-diagnostic-${state}`, "okf");
-    const later = fixture(`later-script-diagnostic-${state}`, "akm");
-    const earlyPath = write(early.root, "scripts/readme.txt.md", "# EARLY_OWNER\n");
-    write(later.root, "scripts/readme.txt", "LATE_UNSUPPORTED_SECRET\n");
-    configure(early, later);
-    await akmIndex({ stashDir: early.root, full: true });
-    mutateEntry("early//scripts/readme.txt", state, path.join(early.root, "stale", "scripts", "readme.txt.md"));
+  test.each(["missing", "stale"] as const)(
+    "an earlier physical owner with a %s row blocks a lower unsupported-script diagnostic",
+    async (state) => {
+      const early = fixture(`early-script-diagnostic-${state}`, "okf");
+      const later = fixture(`later-script-diagnostic-${state}`, "akm");
+      const earlyPath = write(early.root, "scripts/readme.txt.md", "# EARLY_OWNER\n");
+      write(later.root, "scripts/readme.txt", "LATE_UNSUPPORTED_SECRET\n");
+      configure(early, later);
+      await akmIndex({ stashDir: early.root, full: true });
+      mutateEntry("early//scripts/readme.txt", state, path.join(early.root, "stale", "scripts", "readme.txt.md"));
 
-    const shown = await showLocal({ ref: "scripts/readme.txt" });
-    expect(shown.path).toBe(earlyPath);
-    expect(JSON.stringify(shown)).not.toContain("LATE_UNSUPPORTED_SECRET");
-  });
+      const shown = await showLocal({ ref: "scripts/readme.txt" });
+      expect(shown.path).toBe(earlyPath);
+      expect(JSON.stringify(shown)).not.toContain("LATE_UNSUPPORTED_SECRET");
+    },
+  );
 
   test("show serves a missing index row from its file after one physical-owner probe", async () => {
     const early = fixture("early-single-owner-pass", "opencode");
@@ -209,87 +200,81 @@ describe("shared adapter physical-owner authority", () => {
     ["run", "stale"],
     ["load", "stale"],
   ];
-  test.each(
-    looseOwnerCases,
-  )("%s rejects a loose AKM command owner with a %s row before mutation", async (surface, state) => {
-    const early = fixture(`early-loose-runtime-${surface}-${state}`, "akm");
-    const later = fixture(`later-loose-runtime-${surface}-${state}`, "akm-workflow");
-    const earlyPath = write(early.root, "same.md", "Use $ARGUMENTS exactly.\n");
-    const laterPath = write(later.root, "commands/same.md", getWorkflowTemplate());
-    configure(early, later);
-    await akmIndex({ stashDir: early.root, full: true });
-    mutateEntry("early//same", state, path.join(early.root, "stale", "same.md"));
-    await listWorkflowRuns();
-    const stateBefore = stateDbSnapshot();
-    let dispatches = 0;
+  test.each(looseOwnerCases)(
+    "%s rejects a loose AKM command owner with a %s row before mutation",
+    async (surface, state) => {
+      const early = fixture(`early-loose-runtime-${surface}-${state}`, "akm");
+      const later = fixture(`later-loose-runtime-${surface}-${state}`, "akm-workflow");
+      const earlyPath = write(early.root, "same.md", "Use $ARGUMENTS exactly.\n");
+      const laterPath = write(later.root, "commands/same.md", getWorkflowTemplate());
+      configure(early, later);
+      await akmIndex({ stashDir: early.root, full: true });
+      mutateEntry("early//same", state, path.join(early.root, "stale", "same.md"));
+      await listWorkflowRuns();
+      const stateBefore = stateDbSnapshot();
+      let dispatches = 0;
 
-    // The loose file is typed by its path and the index records it: its bytes are never read to tell it from a workflow.
-    const readSpy = denyAssetRead(earlyPath);
-    try {
-      const operation =
-        surface === "load"
-          ? loadWorkflowAsset("same")
-          : surface === "start"
-            ? startWorkflowRun("same")
-            : runWorkflowSteps({
-                target: "same",
-                summaryJudge: null,
-                dispatcher: async () => {
-                  dispatches++;
-                  return { ok: true as const, text: "unexpected" };
-                },
-              });
-      await expect(operation).rejects.toThrow(/not a native workflow/i);
-    } finally {
-      readSpy.mockRestore();
-    }
-    expect(dispatches).toBe(0);
-    expect(stateDbSnapshot()).toEqual(stateBefore);
-    expect((await listWorkflowRuns()).runs).toHaveLength(0);
-    expect((await loadWorkflowAsset("later//commands/same")).path).toBe(laterPath);
-  });
+      // The loose file is typed by its path and the index records it: its bytes are never read to tell it from a workflow.
+      const readSpy = denyAssetRead(earlyPath);
+      try {
+        const operation =
+          surface === "load"
+            ? loadWorkflowAsset("same")
+            : surface === "start"
+              ? startWorkflowRun("same")
+              : runWorkflowSteps({
+                  target: "same",
+                  summaryJudge: null,
+                  dispatcher: async () => {
+                    dispatches++;
+                    return { ok: true as const, text: "unexpected" };
+                  },
+                });
+        await expect(operation).rejects.toThrow(/not a native workflow/i);
+      } finally {
+        readSpy.mockRestore();
+      }
+      expect(dispatches).toBe(0);
+      expect(stateDbSnapshot()).toEqual(stateBefore);
+      expect((await listWorkflowRuns()).runs).toHaveLength(0);
+      expect((await loadWorkflowAsset("later//commands/same")).path).toBe(laterPath);
+    },
+  );
 
-  test.each([
-    ".md",
-    ".markdown",
-    ".txt",
-    ".text",
-    ".MD",
-    ".MARKDOWN",
-    ".TXT",
-    ".TEXT",
-  ])("generic-files canonical document owner covers %s with a missing row; show serves its file", async (extension) => {
-    const early = fixture(`early-generic-${extension.slice(1)}`, "generic-files");
-    const later = fixture(`later-generic-${extension.slice(1)}`, "akm-workflow");
-    const earlyPath = write(early.root, `docs/format${extension}`, "# generic document\n");
-    const laterPath = write(later.root, "docs/format.md", getWorkflowTemplate());
-    configure(early, later);
-    await akmIndex({ stashDir: early.root, full: true });
-    mutateEntry("early//docs/format", "missing", "");
+  test.each([".md", ".markdown", ".txt", ".text", ".MD", ".MARKDOWN", ".TXT", ".TEXT"])(
+    "generic-files canonical document owner covers %s with a missing row; show serves its file",
+    async (extension) => {
+      const early = fixture(`early-generic-${extension.slice(1)}`, "generic-files");
+      const later = fixture(`later-generic-${extension.slice(1)}`, "akm-workflow");
+      const earlyPath = write(early.root, `docs/format${extension}`, "# generic document\n");
+      const laterPath = write(later.root, "docs/format.md", getWorkflowTemplate());
+      configure(early, later);
+      await akmIndex({ stashDir: early.root, full: true });
+      mutateEntry("early//docs/format", "missing", "");
 
-    expect(await lookupBundleRef(parseBundleRef("docs/format"))).toBeNull();
-    expect((await showLocal({ ref: "docs/format" })).path).toBe(earlyPath);
-    expect(await lookupBundleRef(parseBundleRef("later//docs/format"))).toMatchObject({ filePath: laterPath });
-  });
+      expect(await lookupBundleRef(parseBundleRef("docs/format"))).toBeNull();
+      expect((await showLocal({ ref: "docs/format" })).path).toBe(earlyPath);
+      expect(await lookupBundleRef(parseBundleRef("later//docs/format"))).toMatchObject({ filePath: laterPath });
+    },
+  );
 
-  test.each([
-    "complete",
-    "missing",
-    "stale",
-  ] as const)("dotenv env/.env is canonically env/default with a %s row", async (state) => {
-    const early = fixture(`early-dotenv-default-${state}`, "dotenv");
-    const later = fixture(`later-dotenv-default-${state}`, "akm-workflow");
-    const earlyPath = write(early.root, "env/.env", "TOKEN=hidden\n");
-    write(later.root, "env/default.md", getWorkflowTemplate());
-    configure(early, later);
-    await akmIndex({ stashDir: early.root, full: true });
-    mutateEntry("early//env/default", state, path.join(early.root, "stale", ".env"));
+  test.each(["complete", "missing", "stale"] as const)(
+    "dotenv env/.env is canonically env/default with a %s row",
+    async (state) => {
+      const early = fixture(`early-dotenv-default-${state}`, "dotenv");
+      const later = fixture(`later-dotenv-default-${state}`, "akm-workflow");
+      const earlyPath = write(early.root, "env/.env", "TOKEN=hidden\n");
+      write(later.root, "env/default.md", getWorkflowTemplate());
+      configure(early, later);
+      await akmIndex({ stashDir: early.root, full: true });
+      mutateEntry("early//env/default", state, path.join(early.root, "stale", ".env"));
 
-    const found = await lookupBundleRef(parseBundleRef("env/default"));
-    if (state === "complete") expect(found).toMatchObject({ filePath: earlyPath, conceptId: "env/default" });
-    else expect(found).toBeNull();
-    expect((await showLocal({ ref: "env/default" })).path).toBe(earlyPath);
-  });
+      const found = await lookupBundleRef(parseBundleRef("env/default"));
+      if (state === "complete") expect(found).toMatchObject({ filePath: earlyPath, conceptId: "env/default" });
+      else expect(found).toBeNull();
+      expect((await showLocal({ ref: "env/default" })).path).toBe(earlyPath);
+    },
+  );
 
   test("a nested tool skill manifest cannot claim a deeper queried concept", async () => {
     const early = fixture("early-nested-tool-skill", "opencode");
@@ -341,81 +326,83 @@ describe("shared adapter physical-owner authority", () => {
     expect((await listWorkflowRuns()).runs).toHaveLength(0);
   });
 
-  test.each(
-    toolDirShapes,
-  )("physical-owner lookup honors %s read placement %s; show serves its file", async (adapter, conceptId, relativePath, content) => {
-    const early = fixture(`early-${adapter}-${conceptId.replaceAll("/", "-")}`, adapter);
-    const later = fixture(`later-${adapter}-${conceptId.replaceAll("/", "-")}`, adapter);
-    const earlyPath = write(early.root, relativePath, content);
-    const laterPath = write(later.root, relativePath, content.replaceAll("legacy", "later"));
-    configure(early, later);
-    await akmIndex({ stashDir: early.root, full: true });
-    mutateEntry(`early//${conceptId}`, "missing", "");
+  test.each(toolDirShapes)(
+    "physical-owner lookup honors %s read placement %s; show serves its file",
+    async (adapter, conceptId, relativePath, content) => {
+      const early = fixture(`early-${adapter}-${conceptId.replaceAll("/", "-")}`, adapter);
+      const later = fixture(`later-${adapter}-${conceptId.replaceAll("/", "-")}`, adapter);
+      const earlyPath = write(early.root, relativePath, content);
+      const laterPath = write(later.root, relativePath, content.replaceAll("legacy", "later"));
+      configure(early, later);
+      await akmIndex({ stashDir: early.root, full: true });
+      mutateEntry(`early//${conceptId}`, "missing", "");
 
-    const readSpy = denyAssetRead(earlyPath);
-    try {
-      expect(await lookupBundleRef(parseBundleRef(conceptId))).toBeNull();
-    } finally {
-      readSpy.mockRestore();
-    }
-    expect((await showLocal({ ref: conceptId })).path).toBe(earlyPath);
-    expect(await lookupBundleRef(parseBundleRef(`later//${conceptId}`))).toMatchObject({ filePath: laterPath });
-  });
+      const readSpy = denyAssetRead(earlyPath);
+      try {
+        expect(await lookupBundleRef(parseBundleRef(conceptId))).toBeNull();
+      } finally {
+        readSpy.mockRestore();
+      }
+      expect((await showLocal({ ref: conceptId })).path).toBe(earlyPath);
+      expect(await lookupBundleRef(parseBundleRef(`later//${conceptId}`))).toMatchObject({ filePath: laterPath });
+    },
+  );
 
-  test.each(
-    nonExtensionHintShapes,
-  )("physical-owner lookup honors %s authoritative placement %s; show serves its file", async (adapter, conceptId, relativePath, content) => {
-    const early = fixture(`early-${adapter}-${conceptId.replaceAll("/", "-")}`, adapter);
-    const later = fixture(`later-${adapter}-${conceptId.replaceAll("/", "-")}`, "akm-workflow");
-    const earlyPath = write(early.root, relativePath, content);
-    const laterPath = write(later.root, `${conceptId}.md`, getWorkflowTemplate());
-    configure(early, later);
-    await akmIndex({ stashDir: early.root, full: true });
-    mutateEntry(`early//${conceptId}`, "missing", "");
+  test.each(nonExtensionHintShapes)(
+    "physical-owner lookup honors %s authoritative placement %s; show serves its file",
+    async (adapter, conceptId, relativePath, content) => {
+      const early = fixture(`early-${adapter}-${conceptId.replaceAll("/", "-")}`, adapter);
+      const later = fixture(`later-${adapter}-${conceptId.replaceAll("/", "-")}`, "akm-workflow");
+      const earlyPath = write(early.root, relativePath, content);
+      const laterPath = write(later.root, `${conceptId}.md`, getWorkflowTemplate());
+      configure(early, later);
+      await akmIndex({ stashDir: early.root, full: true });
+      mutateEntry(`early//${conceptId}`, "missing", "");
 
-    const readSpy = denyAssetRead(earlyPath);
-    try {
-      expect(await lookupBundleRef(parseBundleRef(conceptId))).toBeNull();
-    } finally {
-      readSpy.mockRestore();
-    }
-    expect((await showLocal({ ref: conceptId })).path).toBe(earlyPath);
-    expect(await lookupBundleRef(parseBundleRef(`later//${conceptId}`))).toMatchObject({ filePath: laterPath });
-  });
+      const readSpy = denyAssetRead(earlyPath);
+      try {
+        expect(await lookupBundleRef(parseBundleRef(conceptId))).toBeNull();
+      } finally {
+        readSpy.mockRestore();
+      }
+      expect((await showLocal({ ref: conceptId })).path).toBe(earlyPath);
+      expect(await lookupBundleRef(parseBundleRef(`later//${conceptId}`))).toMatchObject({ filePath: laterPath });
+    },
+  );
 
-  test.each([
-    "complete",
-    "missing",
-    "stale",
-  ] as const)("complete/missing/stale first rows preserve the canonical owner and show serves its file: %s", async (state) => {
-    const early = fixture(`early-row-${state}`, "opencode");
-    const later = fixture(`later-row-${state}`, "opencode");
-    const earlyPath = write(early.root, "skills/row-owner/SKILL.md", skill("row-owner"));
-    write(later.root, "skills/row-owner/SKILL.md", skill("row-owner"));
-    configure(early, later);
-    await akmIndex({ stashDir: early.root, full: true });
-    mutateEntry("early//skills/row-owner", state, path.join(early.root, "stale", "SKILL.md"));
+  test.each(["complete", "missing", "stale"] as const)(
+    "complete/missing/stale first rows preserve the canonical owner and show serves its file: %s",
+    async (state) => {
+      const early = fixture(`early-row-${state}`, "opencode");
+      const later = fixture(`later-row-${state}`, "opencode");
+      const earlyPath = write(early.root, "skills/row-owner/SKILL.md", skill("row-owner"));
+      write(later.root, "skills/row-owner/SKILL.md", skill("row-owner"));
+      configure(early, later);
+      await akmIndex({ stashDir: early.root, full: true });
+      mutateEntry("early//skills/row-owner", state, path.join(early.root, "stale", "SKILL.md"));
 
-    const found = await lookupBundleRef(parseBundleRef("skills/row-owner"));
-    if (state === "complete") expect(found).toMatchObject({ filePath: earlyPath });
-    else expect(found).toBeNull();
-    expect((await showLocal({ ref: "skills/row-owner" })).path).toBe(earlyPath);
-  });
+      const found = await lookupBundleRef(parseBundleRef("skills/row-owner"));
+      if (state === "complete") expect(found).toMatchObject({ filePath: earlyPath });
+      else expect(found).toBeNull();
+      expect((await showLocal({ ref: "skills/row-owner" })).path).toBe(earlyPath);
+    },
+  );
 
-  test.each([
-    ["akm-task", "near", "near.yaml", "schedule: '* * * * *'\nprompt: nope\n"],
-  ] as const)("path-level abstention in %s falls through consistently", async (adapter, conceptId, relativePath, content) => {
-    const early = fixture(`early-abstain-${adapter}`, adapter);
-    const later = fixture(`later-abstain-${adapter}`, "akm-workflow");
-    write(early.root, relativePath, content);
-    const laterPath = write(later.root, `${conceptId}.md`, getWorkflowTemplate());
-    configure(early, later);
-    await akmIndex({ stashDir: early.root, full: true });
+  test.each([["akm-task", "near", "near.yaml", "schedule: '* * * * *'\nprompt: nope\n"]] as const)(
+    "path-level abstention in %s falls through consistently",
+    async (adapter, conceptId, relativePath, content) => {
+      const early = fixture(`early-abstain-${adapter}`, adapter);
+      const later = fixture(`later-abstain-${adapter}`, "akm-workflow");
+      write(early.root, relativePath, content);
+      const laterPath = write(later.root, `${conceptId}.md`, getWorkflowTemplate());
+      configure(early, later);
+      await akmIndex({ stashDir: early.root, full: true });
 
-    expect(await lookupBundleRef(parseBundleRef(conceptId))).toMatchObject({ filePath: laterPath });
-    expect((await showLocal({ ref: conceptId })).path).toBe(laterPath);
-    expect((await loadWorkflowAsset(conceptId)).path).toBe(laterPath);
-  });
+      expect(await lookupBundleRef(parseBundleRef(conceptId))).toMatchObject({ filePath: laterPath });
+      expect((await showLocal({ ref: conceptId })).path).toBe(laterPath);
+      expect((await loadWorkflowAsset(conceptId)).path).toBe(laterPath);
+    },
+  );
 
   test("an env file keeps its ref, a leftover `.sensitive` marker beside it ignored: a later bundle's asset does not take it over", async () => {
     const early = fixture("early-sensitive-dotenv", "dotenv");
@@ -434,42 +421,45 @@ describe("shared adapter physical-owner authority", () => {
     ["load", "stale"],
     ["start", "missing"],
     ["run", "stale"],
-  ] as const)("%s rejects the first non-native canonical owner with a %s row before mutation", async (surface, state) => {
-    const early = fixture(`early-runtime-${surface}-${state}`, "opencode");
-    const later = fixture(`later-runtime-${surface}-${state}`, "akm-workflow");
-    const earlyPath = write(early.root, "skills/runtime-owner/SKILL.md", skill("runtime-owner"));
-    const laterPath = write(later.root, "skills/runtime-owner.md", getWorkflowTemplate());
-    configure(early, later);
-    await akmIndex({ stashDir: early.root, full: true });
-    mutateEntry("early//skills/runtime-owner", state, path.join(early.root, "stale", "SKILL.md"));
-    await listWorkflowRuns();
-    const stateBefore = stateDbSnapshot();
-    let dispatches = 0;
+  ] as const)(
+    "%s rejects the first non-native canonical owner with a %s row before mutation",
+    async (surface, state) => {
+      const early = fixture(`early-runtime-${surface}-${state}`, "opencode");
+      const later = fixture(`later-runtime-${surface}-${state}`, "akm-workflow");
+      const earlyPath = write(early.root, "skills/runtime-owner/SKILL.md", skill("runtime-owner"));
+      const laterPath = write(later.root, "skills/runtime-owner.md", getWorkflowTemplate());
+      configure(early, later);
+      await akmIndex({ stashDir: early.root, full: true });
+      mutateEntry("early//skills/runtime-owner", state, path.join(early.root, "stale", "SKILL.md"));
+      await listWorkflowRuns();
+      const stateBefore = stateDbSnapshot();
+      let dispatches = 0;
 
-    // An asset with a row is typed from the index and never read. One with no row is indexed first: the read that
-    // describes it for the index is the only one.
-    const readSpy = state === "missing" ? undefined : denyAssetRead(earlyPath);
-    try {
-      const operation =
-        surface === "load"
-          ? loadWorkflowAsset("skills/runtime-owner")
-          : surface === "start"
-            ? startWorkflowRun("skills/runtime-owner")
-            : runWorkflowSteps({
-                target: "skills/runtime-owner",
-                summaryJudge: null,
-                dispatcher: async () => {
-                  dispatches++;
-                  return { ok: true as const, text: "unexpected" };
-                },
-              });
-      await expect(operation).rejects.toThrow(/not a native workflow/i);
-    } finally {
-      readSpy?.mockRestore();
-    }
-    expect(dispatches).toBe(0);
-    expect(stateDbSnapshot()).toEqual(stateBefore);
-    expect((await listWorkflowRuns()).runs).toHaveLength(0);
-    expect((await loadWorkflowAsset("later//skills/runtime-owner")).path).toBe(laterPath);
-  });
+      // An asset with a row is typed from the index and never read. One with no row is indexed first: the read that
+      // describes it for the index is the only one.
+      const readSpy = state === "missing" ? undefined : denyAssetRead(earlyPath);
+      try {
+        const operation =
+          surface === "load"
+            ? loadWorkflowAsset("skills/runtime-owner")
+            : surface === "start"
+              ? startWorkflowRun("skills/runtime-owner")
+              : runWorkflowSteps({
+                  target: "skills/runtime-owner",
+                  summaryJudge: null,
+                  dispatcher: async () => {
+                    dispatches++;
+                    return { ok: true as const, text: "unexpected" };
+                  },
+                });
+        await expect(operation).rejects.toThrow(/not a native workflow/i);
+      } finally {
+        readSpy?.mockRestore();
+      }
+      expect(dispatches).toBe(0);
+      expect(stateDbSnapshot()).toEqual(stateBefore);
+      expect((await listWorkflowRuns()).runs).toHaveLength(0);
+      expect((await loadWorkflowAsset("later//skills/runtime-owner")).path).toBe(laterPath);
+    },
+  );
 });

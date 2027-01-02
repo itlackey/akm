@@ -564,23 +564,29 @@
         onclick={() => {
           showTree = true;
           void fileTree?.focus(files.focused || selectedKey);
-        }}><Icon name="folder" /><span class="sr-only">Folders</span></button
+        }}
       >
+        <Icon name="folder" /><span class="sr-only">Folders</span>
+      </button>
       <nav aria-label="File location" class="file-breadcrumbs">
         {#each crumbs as { label, folder }, index (folder)}{#if index}<Icon
               name="chevron-right"
-            />{/if}{#if folder === path && !documentOpen}<span title={label} aria-current="location">{label}</span
-            >{:else}<button
+            />{/if}{#if folder === path && !documentOpen}<span title={label} aria-current="location">
+              {label}
+            </span>{:else}<button
               title={label}
               class={{ parent: index === crumbs.length - (documentOpen ? 1 : 2) }}
               onclick={() => void go({ bundle: bundleName, path: folder })}
-              ><Icon name="arrow-left" /><span>{label}</span></button
-            >{/if}{/each}
+            >
+              <Icon name="arrow-left" /><span>{label}</span>
+            </button>{/if}{/each}
       </nav>
       {#if reviewHref}<a class="way-back" href={appHref(reviewHref)}>Back to review</a>{:else if readingHref}<a
           class="way-back"
-          href={appHref(readingHref)}>Back to the asset</a
-        >{/if}
+          href={appHref(readingHref)}
+        >
+          Back to the asset
+        </a>{/if}
       {#if !writing && git}<BundleChanges {git} onDone={committed} />{/if}
     </div>
     {#if gitError && !writing}<div class="files-failure">
@@ -597,9 +603,9 @@
     >
       {#if locationError}<section class="folder-content">
           <PageHeader level={2} title="Files" />
-          <ErrorBlock title="This folder could not open" error={locationError}
-            ><a class="btn btn-secondary" href={appHref("/settings/bundles")}>Open Bundles</a></ErrorBlock
-          >
+          <ErrorBlock title="This folder could not open" error={locationError}>
+            <a class="btn btn-secondary" href={appHref("/settings/bundles")}>Open Bundles</a>
+          </ErrorBlock>
         </section>
       {:else if documentOpen}{@render children?.()}
       {:else if !bundleName}<section class="folder-content">
@@ -607,11 +613,11 @@
           <Empty text="Select a bundle to see its folders." />
         </section>
       {:else if path && isGone(folder?.error)}<section class="folder-content">
-          <ErrorBlock title="This folder no longer exists" error="It may have been moved, renamed or deleted."
-            ><button class="btn-secondary" onclick={() => void go({ bundle: bundleName, path: "" })}
-              >Open {bundleName}</button
-            ></ErrorBlock
-          >
+          <ErrorBlock title="This folder no longer exists" error="It may have been moved, renamed or deleted.">
+            <button class="btn-secondary" onclick={() => void go({ bundle: bundleName, path: "" })}>
+              Open {bundleName}
+            </button>
+          </ErrorBlock>
         </section>
       {:else}<section class="folder-content" aria-label="Folder contents" aria-busy={tree.waiting.has(key)}>
           <!-- The path above names the folder; where it has room only for the way back, the page does. -->
@@ -620,16 +626,20 @@
             <button
               aria-disabled={newFile?.allowed === false ? "true" : undefined}
               aria-describedby={newFile?.allowed === false ? "new-reason" : undefined}
-              onclick={() => startCreate("new-file", bundleName, path)}><Icon name="plus" />Create asset</button
-            ><button
+              onclick={() => startCreate("new-file", bundleName, path)}
+            >
+              <Icon name="plus" />Create asset
+            </button><button
               class="btn-secondary"
               aria-disabled={newPlace?.allowed === false ? "true" : undefined}
               aria-describedby={newPlace?.allowed === false ? "new-reason" : undefined}
-              onclick={() => startCreate("new-folder", bundleName, path)}>New folder</button
+              onclick={() => startCreate("new-folder", bundleName, path)}
             >
-            {#if refusals.length}<span class="muted" id="new-reason"
-                >{refusals.map((reason) => explain(reason).message).join(" ")}</span
-              >{/if}
+              New folder
+            </button>
+            {#if refusals.length}<span class="muted" id="new-reason">
+                {refusals.map((reason) => explain(reason).message).join(" ")}
+              </span>{/if}
             <div class="folder-find">
               <input
                 type="search"
@@ -639,8 +649,9 @@
               /><button
                 class="btn-quiet"
                 onclick={() => navigate(searchHref(new URLSearchParams({ bundle: bundleName })))}
-                ><Icon name="search" /><span class="if-room">Search this bundle</span></button
               >
+                <Icon name="search" /><span class="if-room">Search this bundle</span>
+              </button>
             </div>
           </div>
           {#if listing && folder?.error}<ErrorBlock
@@ -660,15 +671,15 @@
             {#if listing.entries.length}
               <table class="folder-table">
                 <caption>Files in {here}</caption>
-                <thead
-                  ><tr
-                    ><th>Name</th>{#if showKind}<th class="kind">Kind</th>{/if}{#if showSize}<th class="size num"
-                        >Size</th
-                      >{/if}<th class="modified">Modified</th><th class="row-actions"
-                      ><span class="sr-only">Actions</span></th
-                    ></tr
-                  ></thead
-                ><tbody>
+                <thead>
+                  <tr>
+                    <th>Name</th>{#if showKind}<th class="kind">Kind</th>{/if}{#if showSize}<th class="size num">
+                        Size
+                      </th>{/if}<th class="modified">Modified</th><th class="row-actions">
+                      <span class="sr-only">Actions</span>
+                    </th>
+                  </tr>
+                </thead><tbody>
                   {#each visibleEntries as entry (entry.path)}<tr
                       class={{
                         selected: entry.path === file,
@@ -687,8 +698,9 @@
                           event.currentTarget as HTMLElement,
                         );
                       }}
-                      ><td
-                        ><div class="entry-name">
+                    >
+                      <td>
+                        <div class="entry-name">
                           {#if renaming?.where === "list" && renaming.bundle === bundleName && renaming.path === entry.path}<input
                               class="row-rename"
                               aria-label={`New name for ${entry.name}`}
@@ -708,27 +720,31 @@
                               class="file-link"
                               data-path={entry.path}
                               onclick={() => open(bundleName, entry)}
-                              ><Icon name={entry.kind === "directory" ? "folder" : "file"} /><span title={entry.name}
-                                >{entry.name}</span
-                              >{#if entry.symlink}<Icon name="external" />{/if}</button
-                            >{#if remark(entry)}<span class="badge">{remark(entry)}</span>{/if}{/if}
+                            >
+                              <Icon name={entry.kind === "directory" ? "folder" : "file"} /><span title={entry.name}>
+                                {entry.name}
+                              </span>{#if entry.symlink}<Icon name="external" />{/if}
+                            </button>{#if remark(entry)}<span class="badge">{remark(entry)}</span>{/if}{/if}
                         </div>
-                      </td>{#if showKind}<td class="kind">{entryKind(entry)}</td>{/if}{#if showSize}<td class="size num"
-                          >{bytes(entry.size)}</td
-                        >{/if}<td class="modified"
-                        >{#if entry.modified}<Time value={entry.modified} />{/if}</td
-                      ><td class="row-actions"
-                        ><button
+                      </td>{#if showKind}<td class="kind">{entryKind(entry)}</td>{/if}{#if showSize}<td
+                          class="size num"
+                        >
+                          {bytes(entry.size)}
+                        </td>{/if}<td class="modified">
+                        {#if entry.modified}<Time value={entry.modified} />{/if}
+                      </td><td class="row-actions">
+                        <button
                           class="btn-quiet"
                           aria-haspopup="menu"
                           aria-label={`Actions for ${entry.name}`}
                           title={`Actions for ${entry.name}`}
                           onclick={(event) =>
                             openMenu({ bundle: bundleName, ...entry }, null, event.currentTarget as HTMLElement)}
-                          ><Icon name="more" /></button
-                        ></td
-                      ></tr
-                    >{/each}
+                        >
+                          <Icon name="more" />
+                        </button>
+                      </td>
+                    </tr>{/each}
                 </tbody>
               </table>
               <p class={["folder-count", { "sr-only": !filter }]} role="status">

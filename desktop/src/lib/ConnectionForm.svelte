@@ -83,8 +83,9 @@
   const shown = (key: string) => (submitted ? errors[key] : undefined);
 </script>
 
-{#snippet err(key: string)}{#if shown(key)}<span class="field-error" id={`err-${key}`}>{shown(key)}</span
-    >{/if}{/snippet}
+{#snippet err(key: string)}{#if shown(key)}<span class="field-error" id={`err-${key}`}>
+      {shown(key)}
+    </span>{/if}{/snippet}
 
 {#snippet text(key: "name" | "endpoint" | "apiKey" | "model", label: string, hint: string, placeholder = "")}
   <Field {label} {hint} error={shown(key)}>
@@ -142,8 +143,10 @@
           class="btn-quiet"
           disabled={busy}
           aria-label={`Remove model ${index + 1}`}
-          onclick={() => draft.models.splice(index, 1)}>Remove</button
+          onclick={() => draft.models.splice(index, 1)}
         >
+          Remove
+        </button>
         {@render err(`alias-${index}`)}{@render err(`model-${index}`)}{@render err(`modelOptions-${index}`)}
       </div>
     {/each}
@@ -152,23 +155,25 @@
         type="button"
         class="btn-secondary"
         disabled={busy}
-        onclick={() => draft.models.push({ alias: "", model: "", options: "" })}>Add model</button
+        onclick={() => draft.models.push({ alias: "", model: "", options: "" })}
       >
+        Add model
+      </button>
     </div>
   </fieldset>
 {/snippet}
 
 <form class="connection-form" bind:this={form} onsubmit={submit} aria-busy={busy} novalidate>
-  {#if inherited}<Notice
-      ><p>This connection comes from a config file this one extends. Saving makes a copy here.</p></Notice
-    >{/if}
-  {#if original?.apiKeyFile}<Notice tone="warn"
-      ><p>
-        akm no longer reads apiKeyFile. <a href={appHref("/settings/config?section=advanced-settings")}
-          >Remove it in All settings</a
-        >
-      </p></Notice
-    >{/if}
+  {#if inherited}<Notice>
+      <p>This connection comes from a config file this one extends. Saving makes a copy here.</p>
+    </Notice>{/if}
+  {#if original?.apiKeyFile}<Notice tone="warn">
+      <p>
+        akm no longer reads apiKeyFile. <a href={appHref("/settings/config?section=advanced-settings")}>
+          Remove it in All settings
+        </a>
+      </p>
+    </Notice>{/if}
   <section class={["form-group", { first: creating }]}>
     <h3>Service</h3>
     <div>
@@ -211,9 +216,9 @@
             aria-invalid={shown("timeoutMs") ? "true" : undefined}
             aria-describedby={shown("timeoutMs") ? "err-timeoutMs" : undefined}
           />
-          <label class="check-label"
-            ><input type="checkbox" bind:checked={draft.noTimeout} disabled={busy} /> No timeout</label
-          >
+          <label class="check-label">
+            <input type="checkbox" bind:checked={draft.noTimeout} disabled={busy} /> No timeout
+          </label>
           {@render err("timeoutMs")}
         </div>
         <Field label="Requests at once" error={shown("concurrency")}>

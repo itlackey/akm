@@ -23,7 +23,8 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import ts from "typescript";
+import * as ts from "typescript/ast";
+import { API } from "typescript/async";
 
 const repoRoot = path.resolve(import.meta.dir, "..");
 const srcDir = path.join(repoRoot, "src");
@@ -52,7 +53,7 @@ function streamOf(node: ts.Node): string | undefined {
   if (
     ts.isElementAccessExpression(node) &&
     isProcess(node.expression) &&
-    ts.isStringLiteralLike(node.argumentExpression) &&
+    ts.isStringLiteralLikeNode(node.argumentExpression) &&
     STREAMS.has(node.argumentExpression.text)
   ) {
     return node.argumentExpression.text;
@@ -61,7 +62,7 @@ function streamOf(node: ts.Node): string | undefined {
     if (ts.isObjectBindingPattern(node.name)) {
       for (const el of node.name.elements) {
         const key = el.propertyName ?? el.name;
-        if (ts.isIdentifier(key) && STREAMS.has(key.text)) return key.text;
+        if (key && ts.isIdentifier(key) && STREAMS.has(key.text)) return key.text;
       }
     }
   }
@@ -69,16 +70,17 @@ function streamOf(node: ts.Node): string | undefined {
 }
 
 const violations: string[] = [];
+await using api = new API();
 for (const file of collectTs(srcDir)) {
   if (file === owner) continue;
-  const source = ts.createSourceFile(file, fs.readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+  const { sourceFile: source } = await api.createSourceFile(file, fs.readFileSync(file, "utf8"));
   const visit = (node: ts.Node): void => {
     const stream = streamOf(node);
     if (stream) {
       const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
       violations.push(`${path.relative(repoRoot, file)}:${line + 1}: process.${stream}`);
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(source);
 }

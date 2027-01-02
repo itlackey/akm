@@ -267,44 +267,48 @@ describe("projectTaskSourceV4 — every tests/fixtures/execution-contracts/tasks
     expect(FIXTURE_EXPECTATIONS).toHaveLength(10);
   });
 
-  test.each(
-    MANIFEST_FIXTURES.map((fixture) => [fixture.id, fixture] as const),
-  )("%s projects target (uses/run, with, shell, working-directory) identically (spec §3.5)", (_id, fixture) => {
-    const { expectation, projected } = loadCase(fixture);
-    expect(projected.target, fixture.id).toEqual(expectation.target as never);
-  });
+  test.each(MANIFEST_FIXTURES.map((fixture) => [fixture.id, fixture] as const))(
+    "%s projects target (uses/run, with, shell, working-directory) identically (spec §3.5)",
+    (_id, fixture) => {
+      const { expectation, projected } = loadCase(fixture);
+      expect(projected.target, fixture.id).toEqual(expectation.target as never);
+    },
+  );
 
-  test.each(
-    MANIFEST_FIXTURES.map((fixture) => [fixture.id, fixture] as const),
-  )("%s projects schedule[] into triggers.schedules[] as {cron, source, ordinal} ONLY — no enabled, no inputs (D2-N5, B-38, spec §3.5)", (_id, fixture) => {
-    const { expectation, projected } = loadCase(fixture);
-    expect(projected.triggers.schedules, fixture.id).toEqual(expectation.schedules);
-    expect(projected.triggers.manual, fixture.id).toBe(expectation.manual);
-    expect(Object.isFrozen(projected.triggers.schedules), fixture.id).toBe(true);
-    for (const binding of projected.triggers.schedules) {
-      expect(Object.isFrozen(binding), `${fixture.id} binding ${binding.cron}`).toBe(true);
-    }
-  });
+  test.each(MANIFEST_FIXTURES.map((fixture) => [fixture.id, fixture] as const))(
+    "%s projects schedule[] into triggers.schedules[] as {cron, source, ordinal} ONLY — no enabled, no inputs (D2-N5, B-38, spec §3.5)",
+    (_id, fixture) => {
+      const { expectation, projected } = loadCase(fixture);
+      expect(projected.triggers.schedules, fixture.id).toEqual(expectation.schedules);
+      expect(projected.triggers.manual, fixture.id).toBe(expectation.manual);
+      expect(Object.isFrozen(projected.triggers.schedules), fixture.id).toBe(true);
+      for (const binding of projected.triggers.schedules) {
+        expect(Object.isFrozen(binding), `${fixture.id} binding ${binding.cron}`).toBe(true);
+      }
+    },
+  );
 
-  test.each(
-    MANIFEST_FIXTURES.map((fixture) => [fixture.id, fixture] as const),
-  )("%s projects name, env, source.path, and the version: 3 discriminant literal (spec §3.5)", (_id, fixture) => {
-    const { expectation, projected, document } = loadCase(fixture);
-    expect(projected.name, fixture.id).toBe(expectation.name);
-    expect(projected.env, fixture.id).toEqual(expectation.env as never);
-    expect(projected.source, fixture.id).toEqual({ path: document.source.path });
-    expect(projected.version, fixture.id).toBe(3);
-  });
+  test.each(MANIFEST_FIXTURES.map((fixture) => [fixture.id, fixture] as const))(
+    "%s projects name, env, source.path, and the version: 3 discriminant literal (spec §3.5)",
+    (_id, fixture) => {
+      const { expectation, projected, document } = loadCase(fixture);
+      expect(projected.name, fixture.id).toBe(expectation.name);
+      expect(projected.env, fixture.id).toEqual(expectation.env as never);
+      expect(projected.source, fixture.id).toEqual({ path: document.source.path });
+      expect(projected.version, fixture.id).toBe(3);
+    },
+  );
 
-  test.each(
-    MANIFEST_FIXTURES.map((fixture) => [fixture.id, fixture] as const),
-  )("%s projects every akm-mapped field individually (description/when_to_use/tags/agent/connection/model/inference/timeout/redact/maxSteps/maxRetries/outputSchema)", (_id, fixture) => {
-    const { expectation, projected } = loadCase(fixture);
-    const akm = projected.akm as Record<string, unknown> | undefined;
-    for (const [key, value] of Object.entries(expectation.akm)) {
-      expect(akm?.[key], `${fixture.id}.akm.${key}`).toEqual(value);
-    }
-  });
+  test.each(MANIFEST_FIXTURES.map((fixture) => [fixture.id, fixture] as const))(
+    "%s projects every akm-mapped field individually (description/when_to_use/tags/agent/connection/model/inference/timeout/redact/maxSteps/maxRetries/outputSchema)",
+    (_id, fixture) => {
+      const { expectation, projected } = loadCase(fixture);
+      const akm = projected.akm as Record<string, unknown> | undefined;
+      for (const [key, value] of Object.entries(expectation.akm)) {
+        expect(akm?.[key], `${fixture.id}.akm.${key}`).toEqual(value);
+      }
+    },
+  );
 
   test("inputs: (the document's typed input declarations) never appears anywhere on the projected document — delivery is P2b (spec §0, §3.5)", () => {
     const fixture = MANIFEST_FIXTURES.find((entry) => entry.id === "inputs-and-output");

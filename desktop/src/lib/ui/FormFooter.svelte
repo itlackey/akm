@@ -34,13 +34,15 @@
 
 {#if cancelHref || changes || busy}<div class="settings-footer sticky-footer" data-bottom-bar>
     {#if problems}<p class="field-error" role="alert">Fix {plural(problems, "problem")} before saving.</p>
-    {:else if !cancelHref}<span class="muted sr-only-phone" role="status">{plural(changes, "unsaved change")}</span
-      >{/if}
+    {:else if !cancelHref}<span class="muted sr-only-phone" role="status">
+        {plural(changes, "unsaved change")}
+      </span>{/if}
     <div class="btn-row">
       {#if cancelHref}<a class="btn btn-secondary" href={cancelHref} onclick={cancelled}>Cancel</a>
-      {:else}<button type="button" class="btn-secondary" disabled={busy} onclick={discard}>Discard changes</button
-        >{/if}<button type="submit" disabled={busy}
-        >{#if busy}<span class="spinner" aria-hidden="true"></span> Saving…{:else}{save}{/if}</button
-      >
+      {:else}<button type="button" class="btn-secondary" disabled={busy} onclick={discard}>
+          Discard changes
+        </button>{/if}<button type="submit" disabled={busy}>
+        {#if busy}<span class="spinner" aria-hidden="true"></span> Saving…{:else}{save}{/if}
+      </button>
     </div>
   </div>{/if}

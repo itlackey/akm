@@ -65,25 +65,25 @@ function captureWarnings(): { warnings: string[]; restore: () => void } {
 }
 
 describe("show unsupported AKM script extension diagnostics", () => {
-  test.each([
-    "scripts/readme.txt",
-    "primary//scripts/readme.txt",
-  ])("renders an existing unsupported canonical script path as plain text, with a warning, for %s", async (ref) => {
-    write(storage.stashDir, "scripts/readme.txt", "UNSUPPORTED_SCRIPT_SENTINEL\n");
-    await akmIndex({ stashDir: storage.stashDir, full: true });
+  test.each(["scripts/readme.txt", "primary//scripts/readme.txt"])(
+    "renders an existing unsupported canonical script path as plain text, with a warning, for %s",
+    async (ref) => {
+      write(storage.stashDir, "scripts/readme.txt", "UNSUPPORTED_SCRIPT_SENTINEL\n");
+      await akmIndex({ stashDir: storage.stashDir, full: true });
 
-    const { warnings, restore } = captureWarnings();
-    let response: Awaited<ReturnType<typeof showLocal>>;
-    try {
-      response = await showLocal({ ref });
-    } finally {
-      restore();
-    }
+      const { warnings, restore } = captureWarnings();
+      let response: Awaited<ReturnType<typeof showLocal>>;
+      try {
+        response = await showLocal({ ref });
+      } finally {
+        restore();
+      }
 
-    expect(response.type).toBe("script");
-    expect(response.content).toContain("UNSUPPORTED_SCRIPT_SENTINEL");
-    expect(warnings.some((w) => w.includes("readme.txt") && w.includes("plain text"))).toBe(true);
-  });
+      expect(response.type).toBe("script");
+      expect(response.content).toContain("UNSUPPORTED_SCRIPT_SENTINEL");
+      expect(warnings.some((w) => w.includes("readme.txt") && w.includes("plain text"))).toBe(true);
+    },
+  );
 
   test("matches an unsupported extension case-insensitively while requiring the exact authored spelling", async () => {
     write(storage.stashDir, "scripts/report.TxT", "MIXED_CASE_SENTINEL\n");
@@ -113,19 +113,19 @@ describe("show unsupported AKM script extension diagnostics", () => {
     }
   });
 
-  test.each([
-    "scripts/deploy.sh",
-    "primary//scripts/deploy.SH",
-  ])("leaves supported script extension resolution unchanged for %s", async (ref) => {
-    const authored = ref.endsWith(".SH") ? "scripts/deploy.SH" : "scripts/deploy.sh";
-    const scriptPath = write(storage.stashDir, authored, "#!/bin/sh\necho supported\n");
-    await akmIndex({ stashDir: storage.stashDir, full: true });
+  test.each(["scripts/deploy.sh", "primary//scripts/deploy.SH"])(
+    "leaves supported script extension resolution unchanged for %s",
+    async (ref) => {
+      const authored = ref.endsWith(".SH") ? "scripts/deploy.SH" : "scripts/deploy.sh";
+      const scriptPath = write(storage.stashDir, authored, "#!/bin/sh\necho supported\n");
+      await akmIndex({ stashDir: storage.stashDir, full: true });
 
-    await expect(showLocal({ ref })).resolves.toMatchObject({
-      type: "script",
-      path: scriptPath,
-    });
-  });
+      await expect(showLocal({ ref })).resolves.toMatchObject({
+        type: "script",
+        path: scriptPath,
+      });
+    },
+  );
 
   test("reads and renders an unsupported script's body rather than reporting a file that exists as not found", async () => {
     write(storage.stashDir, "scripts/private.txt", "SCRIPT_BODY_IS_SHOWN\n");

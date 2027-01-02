@@ -547,7 +547,7 @@ async function runAttempt(
       failure = { name, reason: reason as string };
     }
   }
-  const finishedAt = context.now() < startedAt ? startedAt : context.now();
+  const finishedAt = new Date(Math.max(startedAt.getTime(), context.now().getTime()));
   const logPath = resolveTaskLogPath(context.options.logDir, record.taskId, startedAt.toISOString());
   persistRunLog({
     taskId: record.taskId,

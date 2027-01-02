@@ -641,10 +641,14 @@
 {#snippet asset(i: number, choice?: () => void)}{#if choice}<button
       class="btn-link name"
       onclick={choice}
-      title={o!.ref[i]}>{o!.title[i]}</button
-    >{:else}<a class="name" href={openAsset(o!.ref[i]!)} title={o!.ref[i]}>{o!.title[i]}</a>{/if}<span class="kind"
-    >{o!.kind[i]}</span
-  >{/snippet}
+      title={o!.ref[i]}
+    >
+      {o!.title[i]}
+    </button>{:else}<a class="name" href={openAsset(o!.ref[i]!)} title={o!.ref[i]}>{o!.title[i]}</a>{/if}<span
+    class="kind"
+  >
+    {o!.kind[i]}
+  </span>{/snippet}
 
 {#snippet assetList(list: number[], note: (i: number) => string, limit: number, id: string)}
   <ul class="rows assets">
@@ -680,11 +684,13 @@
     {#each list.slice(0, shown[id] ?? 8) as d (`${d.a} ${d.b}`)}<li>
         {@render asset(d.a)}
         {@render asset(d.b)}
-        <span class="pair-foot"
-          ><span class="count">{Math.round(d.cosine * 100)}% alike</span><a
-            href={appHref(compare(o!.ref[d.a]!, o!.ref[d.b]!))}>Compare</a
-          ></span
-        >
+        <span class="pair-foot">
+          <span class="count">{Math.round(d.cosine * 100)}% alike</span><a
+            href={appHref(compare(o!.ref[d.a]!, o!.ref[d.b]!))}
+          >
+            Compare
+          </a>
+        </span>
       </li>{/each}
   </ul>
   {@render more(id, list.length, 8, "pair")}
@@ -716,54 +722,54 @@
           class="bundle-pick"
           aria-label="Bundle"
           bind:value={() => bundle, (b) => set({ bundle: o!.bundles[b] ?? null, in: null, asset: null })}
-          ><option value={-1}>All bundles</option>{#each o.bundles as name, b}<option value={b}>{name}</option
-            >{/each}</select
-        >{/if}
-      <details class="show" bind:this={showMenu}>
-        <summary title={finding?.label ?? showing} aria-haspopup="true"
-          ><span class="sr-only">Show:</span>
-          <span class="shown"
-            >{finding ? `${showing} (${(finding.pairs ?? finding.assets).length.toLocaleString()})` : showing}</span
-          ><Icon name="chevron-down" /></summary
         >
+          <option value={-1}>All bundles</option>{#each o.bundles as name, b}<option value={b}>{name}</option>{/each}
+        </select>{/if}
+      <details class="show" bind:this={showMenu}>
+        <summary title={finding?.label ?? showing} aria-haspopup="true">
+          <span class="sr-only">Show:</span>
+          <span class="shown">
+            {finding ? `${showing} (${(finding.pairs ?? finding.assets).length.toLocaleString()})` : showing}
+          </span><Icon name="chevron-down" />
+        </summary>
         <div class="show-menu" role="group" aria-label="Show on the map">
           {#if part}<p class="muted small">In {part.name}</p>{/if}
-          {#each findings as f (f.id)}<label class={{ none: !f.assets.length }}
-              ><input
+          {#each findings as f (f.id)}<label class={{ none: !f.assets.length }}>
+              <input
                 type="checkbox"
                 checked={chosenIds.includes(f.id)}
                 disabled={!f.assets.length}
                 onchange={() =>
                   show(chosenIds.includes(f.id) ? chosenIds.filter((x) => x !== f.id) : [...chosenIds, f.id])}
-              />{f.label}<span class="count">{(f.pairs ?? f.assets).length.toLocaleString()}</span></label
-            >{/each}
-          <button class="btn-quiet" disabled={!chosenIds.length} onclick={() => show([])}
-            >Show all {view === "problems" ? "problems" : "assets"}</button
-          >
+              />{f.label}<span class="count">{(f.pairs ?? f.assets).length.toLocaleString()}</span>
+            </label>{/each}
+          <button class="btn-quiet" disabled={!chosenIds.length} onclick={() => show([])}>
+            Show all {view === "problems" ? "problems" : "assets"}
+          </button>
         </div>
       </details>
-      <label class="map-filter"
-        ><span class="sr-only">Filter</span><input
+      <label class="map-filter">
+        <span class="sr-only">Filter</span><input
           type="search"
           bind:value={filter}
           oninput={typed}
           placeholder="Find assets"
           title="Find by name or tag"
           autocomplete="off"
-        />{#if matching}<span class="muted small num" role="status"
-            >{matching.size.toLocaleString()} of {bundleScope.length.toLocaleString()}<span class="sr-only"
-              >{" "}assets</span
-            ></span
-          >{/if}</label
-      >
+        />{#if matching}<span class="muted small num" role="status">
+            {matching.size.toLocaleString()} of {bundleScope.length.toLocaleString()}<span class="sr-only">
+              {" "}assets
+            </span>
+          </span>{/if}
+      </label>
       {#if !phone.current}<div class="toolbar how">
           {#if points}<select
               aria-label="Group by"
               title="What the points are gathered by"
               bind:value={() => groupBy, (by) => set({ by, in: null, asset: null })}
-              >{#each groupings as g}<option value={g.id} disabled={g.off}>By {g.label.toLowerCase()}</option
-                >{/each}</select
-            >{/if}
+            >
+              {#each groupings as g}<option value={g.id} disabled={g.off}>By {g.label.toLowerCase()}</option>{/each}
+            </select>{/if}
           <Segmented
             label="Drawing"
             options={[...DRAWINGS]}
@@ -775,8 +781,10 @@
             aria-expanded={beside && panel.open}
             aria-label={panel.open && beside ? "Hide panel" : "Show panel"}
             title={beside ? (panel.open ? "Hide panel" : "Show panel") : "The panel lists what you choose on the map"}
-            onclick={() => (panel.open = !panel.open)}><Icon name="panel-right" /></button
+            onclick={() => (panel.open = !panel.open)}
           >
+            <Icon name="panel-right" />
+          </button>
         </div>{/if}
     </div>
   {/if}
@@ -853,9 +861,9 @@
                 <h2 title={o.ref[i]}>{o.title[i]}</h2>
                 <p class="muted">{o.kind[i]}</p>
               </div>
-              <button class="btn-quiet close" onclick={() => set({ asset: null })} aria-label="Close"
-                ><Icon name="close" /></button
-              >
+              <button class="btn-quiet close" onclick={() => set({ asset: null })} aria-label="Close">
+                <Icon name="close" />
+              </button>
             </header>
             <section>
               <div class="toolbar actions">
@@ -864,16 +872,20 @@
                   class="btn-secondary"
                   aria-expanded={near?.ref === o.ref[i]}
                   onclick={() => similar(o!.ref[i]!)}
-                  title="The assets closest to this one in meaning, with their measured similarity">Most similar</button
+                  title="The assets closest to this one in meaning, with their measured similarity"
                 >
+                  Most similar
+                </button>
               </div>
               {#if o.problems[i]!.length}<ul class="wrong">
                   {#if o.problems[i]!.includes("outdated")}<li>
                       <strong>Outdated:</strong>
                       {#each o.outdatedWhy[i]! as x, n}{n ? ", " : ""}{x.why}{#if x.by >= 0}{" by "}<a
                             href={openAsset(o.ref[x.by]!)}
-                            title={o.ref[x.by]}>{o.title[x.by]}</a
-                          >{/if}{/each}. Open it to archive it or fix the link.
+                            title={o.ref[x.by]}
+                          >
+                            {o.title[x.by]}
+                          </a>{/if}{/each}. Open it to archive it or fix the link.
                     </li>{/if}
                   {#if o.problems[i]!.includes("negative")}<li>
                       <strong>Marked Not right</strong>
@@ -882,8 +894,9 @@
                   {#each pairsOf(i) as d}{const other = $derived(d.a === i ? d.b : d.a)}
                     <li>
                       <strong>Nearly the same as</strong>
-                      <button class="btn-link" onclick={() => pick(other)} title={o.ref[other]}>{o.title[other]}</button
-                      >
+                      <button class="btn-link" onclick={() => pick(other)} title={o.ref[other]}>
+                        {o.title[other]}
+                      </button>
                       ({Math.round(d.cosine * 100)}% alike).
                       <a href={appHref(compare(o.ref[i]!, o.ref[other]!))}>Compare</a> and keep one.
                     </li>{/each}
@@ -909,9 +922,9 @@
                   {#if matches?.length === 0}<p class="muted">Nothing similar was found.</p>
                   {:else if matches}<ul class="rows">
                       {#each matches as m (m.ref)}<li>
-                          <a class="name" href={openAsset(m.ref)} title={m.ref}>{m.title}</a><span class="count"
-                            >{Math.round(m.cosine * 100)}% alike</span
-                          ><a class="compare" href={appHref(compare(o.ref[i]!, m.ref))}>Compare</a>
+                          <a class="name" href={openAsset(m.ref)} title={m.ref}>{m.title}</a><span class="count">
+                            {Math.round(m.cosine * 100)}% alike
+                          </span><a class="compare" href={appHref(compare(o.ref[i]!, m.ref))}>Compare</a>
                         </li>{/each}
                     </ul>{/if}
                 </div>{/if}
@@ -945,13 +958,13 @@
                               stroke-width="2"
                             />
                           </svg>
-                          <span
-                            >{style.label}: {plural(f.shown.length, "asset")}{f.off
+                          <span>
+                            {style.label}: {plural(f.shown.length, "asset")}{f.off
                               ? `, ${f.off.toLocaleString()} not on this map`
                               : ""}{f.cut
                               ? `, ${f.cut.toLocaleString()} more not shown (a level shows its ${LEVEL_CAP} most joined assets)`
-                              : ""}</span
-                          >
+                              : ""}
+                          </span>
                         </li>{/if}
                     {/each}
                   </ul>{/if}
@@ -981,9 +994,9 @@
                     {finding?.hint || "Most read first. Open one to check that it is still right."}
                   </p>{/if}
               </div>
-              {#if part}<button class="btn-quiet close" onclick={() => choose(selected)} aria-label="Close"
-                  ><Icon name="close" /></button
-                >{/if}
+              {#if part}<button class="btn-quiet close" onclick={() => choose(selected)} aria-label="Close">
+                  <Icon name="close" />
+                </button>{/if}
             </header>
             {#if finding}<section>
                 {#if part}<h3>{finding.label}</h3>{/if}
@@ -1007,14 +1020,14 @@
                 <ul class="rows">
                   {#each joined.slice(0, 8) as r}<li>
                       <button class="btn-link" onclick={() => choose(r.key)}>{nameOf(r.key)}</button>
-                      <span class="count"
-                        >{[
+                      <span class="count">
+                        {[
                           r.links ? plural(r.links, "link") : "",
                           r.duplicates ? plural(r.duplicates, "near-identical pair") : "",
                         ]
                           .filter(Boolean)
-                          .join(", ")}</span
-                      >
+                          .join(", ")}
+                      </span>
                     </li>{/each}
                 </ul>
               </section>{/if}
@@ -1026,8 +1039,10 @@
                     .sort((a, b) => (finding ? perGroup.get(b.key)! - perGroup.get(a.key)! : 0)) as g (g.key)}<li>
                       {#if named}<span class="swatch round" style={`background:var(${colourOf(g.members[0]!)})`}
                         ></span>{/if}<button class="btn-link name" onclick={() => choose(g.key)}>{g.label}</button><span
-                        class="count">{groupFigure(g)}</span
+                        class="count"
                       >
+                        {groupFigure(g)}
+                      </span>
                     </li>{/each}
                 </ul>
               </section>{/if}

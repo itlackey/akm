@@ -64,7 +64,8 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import ts from "typescript";
+import * as ts from "typescript/ast";
+import { API } from "typescript/async";
 import { KNOWN_TYPES } from "../src/core/recognition-util";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
@@ -168,14 +169,14 @@ function scanLiteralPiece(sf: ts.SourceFile, node: ts.Node, content: string, rel
  * "AST-scanned root" section for why this needs the compiler API rather than
  * `scanFile`'s plain-text approach.
  */
-function scanTsFile(abs: string, rel: string, offenses: Offense[]): void {
+async function scanTsFile(api: API, abs: string, rel: string, offenses: Offense[]): Promise<void> {
   let text: string;
   try {
     text = fs.readFileSync(abs, "utf8");
   } catch {
     return;
   }
-  const sf = ts.createSourceFile(abs, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const { sourceFile: sf } = await api.createSourceFile(abs, text);
   const visit = (node: ts.Node): void => {
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
       scanLiteralPiece(sf, node, node.text, rel, offenses);
@@ -183,7 +184,7 @@ function scanTsFile(abs: string, rel: string, offenses: Offense[]): void {
       scanLiteralPiece(sf, node.head, node.head.text, rel, offenses);
       for (const span of node.templateSpans) scanLiteralPiece(sf, span.literal, span.literal.text, rel, offenses);
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(sf);
 }
@@ -193,7 +194,7 @@ function isAllowedOffense(o: Offense): boolean {
   return ALLOWED_OFFENSES.has(`${o.file}:${o.line}:${o.token}`);
 }
 
-function main(): void {
+async function main(): Promise<void> {
   const verbose = process.argv.includes("--verbose") || process.argv.includes("--list");
   const rawOffenses: Offense[] = [];
   for (const root of SCAN_ROOTS) {
@@ -210,9 +211,10 @@ function main(): void {
     const absRoot = path.join(REPO_ROOT, TS_SCAN_ROOT);
     const files: string[] = [];
     walk(absRoot, files, (name) => name.endsWith(".ts"));
+    await using api = new API();
     for (const file of files.sort()) {
       const rel = path.relative(REPO_ROOT, file).replace(/\\/g, "/");
-      scanTsFile(file, rel, rawOffenses);
+      await scanTsFile(api, file, rel, rawOffenses);
     }
   }
 
@@ -231,4 +233,4 @@ function main(): void {
   process.stdout.write("lint-shipped-assets: OK - 0 dead `type:name` ref token(s) in shipped assets.\n");
 }
 
-main();
+await main();
