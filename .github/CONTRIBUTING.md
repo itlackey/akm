@@ -5,7 +5,7 @@ Thanks for your interest in contributing! This guide will help you get started.
 ## Prerequisites
 
 - [Bun](https://bun.sh/), the version `packageManager` in `package.json` names. CI installs that version from there; a different local Bun can write a `bun.lock` CI cannot read.
-- [Node.js](https://nodejs.org/) >= 22.15 and npm, for `bun run lint` and everything that runs it, npm package acceptance and global-install workflows. `node` must be Node itself: on Bun's stand-in for it, the lint's import check never ends.
+- [Node.js](https://nodejs.org/) >= 22.15 and npm for npm package acceptance and global-install workflows
 
 ## Setting Up the Dev Environment
 
@@ -96,7 +96,7 @@ what each target holds and where a new test goes.
 
 ```bash
 bun run lint:fix   # Biome with --write; read git diff afterwards
-bun run lint       # what CI runs: Biome, the secret-resolver and shipped-assets lints, the doc-example lint, the lockfile lint, the import-direction rules (dependency-cruiser, `.dependency-cruiser.cjs`)
+bun run lint       # what CI runs: Biome, the secret-resolver and shipped-assets lints, the doc-example lint, the lockfile lint, the import-direction rules (`scripts/lint-import-direction.ts`)
 ```
 Every pull request runs the fast gate (`bun run check`: lint, types, the unit
 suite), the three architecture checks (`bun run test:architecture`) and the FTA complexity gate (no new file may score over 100,

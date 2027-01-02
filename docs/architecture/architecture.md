@@ -858,7 +858,7 @@ A module imports from its own layer or a lower one. From top to bottom the layer
 4. storage: `src/storage/`
 5. leaf: the rest of `src/core/` and `src/proposals/`
 
-`bun run lint` runs [dependency-cruiser](https://github.com/sverweij/dependency-cruiser) with `.dependency-cruiser.cjs`. These rules check the following boundaries:
+`bun run lint` runs `scripts/lint-import-direction.ts`. These rules check the following boundaries:
 
 - `proposals-remain-a-leaf` checks that shared proposal records cannot reach storage or higher layers, even indirectly.
 - `R1-storage-points-down`: `src/storage/` imports nothing from hosts, operations or domain.
@@ -868,7 +868,7 @@ A module imports from its own layer or a lower one. From top to bottom the layer
 - `R5-upward-import`: `src/core/adapter/` and `src/core/assets/` do not import `src/commands/`, `src/tasks/` or `src/indexer/`.
 - `R6-core-leaves-point-down`: core leaves import from their own layer.
 
-R1, R2, R3 and R6 list exempt importing files in `.dependency-cruiser.cjs`. R5 lists exempt targets. Remove an exception when its import is gone.
+R1, R2, R3 and R6 list exempt importing files in `scripts/lint-import-direction.ts`. R5 lists exempt targets. Remove an exception when its import is gone.
 
 No layer or rule covers `src/assets/`, `src/runtime.ts`, `src/version.ts` or `src/globals.d.ts` yet.
 
