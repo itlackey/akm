@@ -17,7 +17,7 @@ The document editor is bundled into the web app from these npm packages, unmodif
 ## Fonts
 
 JetBrains Mono is part of the app, unmodified, from the npm package
-`@fontsource-variable/jetbrains-mono` 6.0.1. The original notice follows:
+`@fontsource-variable/jetbrains-mono` 6.0.3. The original notice follows:
 
 ```text
 Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
